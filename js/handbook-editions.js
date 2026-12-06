@@ -58,6 +58,36 @@
     return list;
   }
 
+  // Most recent archived edition before the current academic year, if any
+  function latestArchived() {
+    var current = academicYearStart();
+    var best = null;
+    for (var i = 0; i < ARCHIVED.length; i++) {
+      if (ARCHIVED[i].startYear < current && (!best || ARCHIVED[i].startYear > best.startYear)) {
+        best = ARCHIVED[i];
+      }
+    }
+    return best;
+  }
+
+  // Live page: a single subtle link to the most recent archived edition only
+  function renderArchiveLink(container) {
+    if (!container) return;
+    var prev = latestArchived();
+    if (!prev) return;
+    var a = document.createElement('a');
+    a.href = prev.file;
+    a.textContent = 'Previous Edition: ' + label(prev.startYear) + ' (Archived)';
+    a.style.cssText = 'display:inline-block;background:var(--navy-700);color:var(--gold-300);' +
+      'border:1px solid var(--border-gold);border-radius:var(--radius-sm);padding:8px 16px;' +
+      'font:600 11px Inter,sans-serif;letter-spacing:1.5px;text-transform:uppercase;text-decoration:none;';
+    container.appendChild(a);
+    var note = document.createElement('div');
+    note.style.cssText = 'margin-top:8px;font-size:12px;color:var(--text-muted);';
+    note.textContent = 'Students follow the handbook for the academic year in which they first enrolled.';
+    container.appendChild(note);
+  }
+
   // Live page: fill every [data-hb] placeholder and the document/social titles
   function applyCurrentEdition() {
     var start = academicYearStart();
@@ -88,6 +118,8 @@
     startYearForTerm: startYearForTerm,
     fileForStartYear: fileForStartYear,
     editions: editions,
+    latestArchived: latestArchived,
+    renderArchiveLink: renderArchiveLink,
     applyCurrentEdition: applyCurrentEdition
   };
 })();
