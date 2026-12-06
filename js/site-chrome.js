@@ -489,13 +489,13 @@ function ensureCatalogPickerOverlay() {
           <button class="picker-card" onclick="openCatalogProgram('bsn')" aria-label="View BSN Catalog">
             <div class="picker-card-badge">BSN</div>
             <h3>Bachelor of Science in Nursing</h3>
-            <div class="pick-meta">4 Academic Years · 124 Credits<br>~960–1,050 Clinical Hours</div>
+            <div class="pick-meta"><span data-cur="bsn.years">4</span> Academic Years · <span data-cur="bsn.credits">90</span> Listed Credits<br><span data-cur="bsn.clinical">945</span> Clinical-Course Hours</div>
             <span class="pick-cta">View BSN Catalog</span>
           </button>
           <button class="picker-card" onclick="openCatalogProgram('asn')" aria-label="View ASN Catalog">
             <div class="picker-card-badge">ASN</div>
             <h3>Associate of Science in Nursing</h3>
-            <div class="pick-meta">3 Academic Years · 72–78 Credits<br>~810–850 Clinical Hours</div>
+            <div class="pick-meta"><span data-cur="asn.years">3</span> Academic Years · <span data-cur="asn.credits">73</span> Listed Credits<br><span data-cur="asn.clinical">810</span> Clinical-Course Hours</div>
             <span class="pick-cta">View ASN Catalog</span>
           </button>
         </div>
@@ -503,6 +503,19 @@ function ensureCatalogPickerOverlay() {
     </div>
   `;
   document.body.insertAdjacentHTML('beforeend', pickerHtml);
+
+  // Credit and hour figures come from the single curriculum data source (js/curriculum-data.js)
+  const fillPicker = function () {
+    if (window.ACNHS_CURRICULUM) window.ACNHS_CURRICULUM.fillMetrics(document.getElementById('catalogPickerOverlay'));
+  };
+  if (window.ACNHS_CURRICULUM) {
+    fillPicker();
+  } else {
+    const tag = document.createElement('script');
+    tag.src = 'js/curriculum-data.js';
+    tag.onload = fillPicker;
+    document.head.appendChild(tag);
+  }
 }
 
 let catalogPickerWired = false;
