@@ -26,6 +26,40 @@ function normalizeEmailAddress(value?: string | null) {
   return value.trim().toLowerCase()
 }
 
+// A rule's forward_to_email may hold several addresses separated by commas, semicolons or spaces
+function parseForwardTargets(value?: string | null): string[] {
+  return [...new Set(
+    String(value || '').split(/[,;\s]+/).map(v => v.trim().toLowerCase()).filter(v => v.includes('@'))
+  )]
+}
+
+const ACNHS_DOMAIN_SUFFIXES = ['@acnhs.am', '@acnhs.us', '@ana-us.com']
+
+function isAcnhsAddress(value?: string | null) {
+  return !!value && ACNHS_DOMAIN_SUFFIXES.some(suffix => value.endsWith(suffix))
+}
+
+// Accepts a string or array of "Name <addr>" / "addr" values and returns bare lowercase addresses
+function extractAddresses(field: unknown): string[] {
+  const items = Array.isArray(field) ? field : (field ? [field] : [])
+  const out: string[] = []
+  for (const item of items) {
+    const raw = typeof item === 'string' ? item : (item as any)?.email || (item as any)?.address || ''
+    if (!raw) continue
+    for (const part of String(raw).split(',')) {
+      const match = part.match(/<([^>]+)>/)
+      const address = (match ? match[1] : part).trim().toLowerCase()
+      if (address.includes('@')) out.push(address)
+    }
+  }
+  return out
+}
+
+// Quote the display name and strip characters that would make the From header invalid
+function safeDisplayName(name: string) {
+  return `"${name.replace(/["\\<>\r\n]/g, '').trim()}"`
+}
+
 function base64ToUint8Array(base64: string) {
   let clean = String(base64 || '').trim()
   if (!clean) return new Uint8Array(0)
@@ -894,14 +928,17 @@ serve(async (req: Request) => {
     // AUTO-FORWARDING LOGIC FOR INCOMING EMAILS
     // ========================================
     try {
+      // Every ACNHS address on the message (To + Cc) can have its own rule; the first To address alone is not enough
+      const forwardRecipients = [...new Set([
+        normalizedRecipient || '',
+        ...extractAddresses((emailData as any).to),
+        ...extractAddresses((emailData as any).cc)
+      ])].filter(isAcnhsAddress)
+
       if (DISABLE_EMAIL_FORWARDING) {
         console.log('⛔ Auto-forwarding disabled via DISABLE_EMAIL_FORWARDING=true')
-      } else if (
-        normalizedRecipient?.endsWith('@acnhs.am') ||
-        normalizedRecipient?.endsWith('@acnhs.us') ||
-        normalizedRecipient?.endsWith('@ana-us.com')
-      ) {
-        console.log('📧 Checking auto-forwarding rules for recipient:', normalizedRecipient)
+      } else if (forwardRecipients.length > 0) {
+        console.log('📧 Checking auto-forwarding rules for recipients:', forwardRecipients)
 
         // ── LOOP-BREAK GUARD 1: never forward system-generated emails ──
         // Emails sent BY the system (hub@acnhs.am, do-not-reply@acnhs.am, etc.) or
@@ -934,36 +971,41 @@ serve(async (req: Request) => {
           console.log('⏭️ Skipping forward — email already carries X-Forwarded-From header (forwarding loop detected)')
         } else {
 
+        const forwardedTargets = new Set<string>()
+        for (const forwardRecipient of forwardRecipients) {
+
         // Look up forwarding rule for this specific ACNHS email
         const { data: forwardingRule, error: ruleError } = await supabase
           .from('email_forwarding_rules')
           .select('forward_to_email, enabled, acnhs_email')
-          .eq('acnhs_email', normalizedRecipient)
+          .eq('acnhs_email', forwardRecipient)
           .eq('enabled', true)
           .maybeSingle()
 
-        if (!ruleError && forwardingRule && forwardingRule.forward_to_email) {
-          console.log(`⤴️ Auto-forwarding enabled for ${normalizedRecipient} → ${forwardingRule.forward_to_email}`)
+        if (ruleError) {
+          console.error(`❌ Could not read forwarding rule for ${forwardRecipient}:`, ruleError)
+        } else if (forwardingRule && forwardingRule.forward_to_email) {
+          // A rule may hold several comma-separated addresses; keep only safe, not-yet-used ones
+          const configuredTargets = parseForwardTargets(forwardingRule.forward_to_email)
+          const safeTargets = configuredTargets.filter(target =>
+            !isAcnhsAddress(target) &&
+            target !== forwardRecipient &&
+            target !== normalizedSender &&
+            !forwardedTargets.has(target)
+          )
+          console.log(`⤴️ Auto-forwarding enabled for ${forwardRecipient} → ${configuredTargets.join(', ')} (sending to ${safeTargets.length})`)
 
-          const forwardToNormalized = normalizeEmailAddress(forwardingRule.forward_to_email)
-          const forwardToIsAcnhs = (
-            forwardToNormalized?.endsWith('@acnhs.am') ||
-            forwardToNormalized?.endsWith('@acnhs.us') ||
-            forwardToNormalized?.endsWith('@ana-us.com')
-          ) ?? false
-          const isSelfForward = forwardToNormalized === normalizedRecipient
-          const isSenderForward = forwardToNormalized === normalizedSender
-
-          if (forwardToIsAcnhs || isSelfForward || isSenderForward) {
-            console.log('⛔ Skipping forward — unsafe target (ACNHS domain or self/sender).', {
-              forwardTo: forwardToNormalized,
-              normalizedRecipient,
+          if (safeTargets.length === 0) {
+            console.log('⏭️ Skipping forward — no safe targets (ACNHS domain, self/sender, or already sent).', {
+              configuredTargets,
+              forwardRecipient,
               normalizedSender
             })
           } else {
+          safeTargets.forEach(target => forwardedTargets.add(target))
           
           // Forward the email via Resend API - preserving original sender identity
-          const forwardFromEmail = normalizedRecipient || 'admissions@acnhs.am'
+          const forwardFromEmail = forwardRecipient || 'admissions@acnhs.am'
           const defaultSenderNames: Record<string, string> = {
             'admissions@acnhs.am': 'Admissions Office - ACNHS',
             'info@acnhs.am': 'Information Office - ACNHS',
@@ -987,36 +1029,36 @@ serve(async (req: Request) => {
           const originalFromHeader = (typeof fromField === 'string' && fromField.trim().length > 0)
             ? fromField.trim()
             : actualSender
-          const originalFromAddress = normalizeEmailAddress(originalFromHeader) || actualSender
-          const originalFromForResend = originalFromHeader.includes('<')
-            ? originalFromHeader
-            : originalFromAddress
-
-          const rawDisplayName = originalFromHeader.includes('<')
+          const originalFromAddress = extractAddresses(actualSender)[0] || normalizedSender || actualSender
+          const rawDisplayName = !shouldOverrideSender && originalFromHeader.includes('<')
             ? originalFromHeader.split('<')[0].trim()
             : ''
-          const cleanedDisplayName = rawDisplayName.replace(/^"|"$/g, '').trim()
-          const forwardFromDisplayName = cleanedDisplayName
-            ? `${cleanedDisplayName} (${originalFromAddress})`
-            : originalFromAddress
+          const cleanedDisplayName = rawDisplayName.replace(/["\\<>]/g, '').trim()
+          // The display name must not contain an email address: Gmail treats `"a@b.com" <other@domain>`
+          // as spoofing and silently drops it. The real sender stays visible in Reply-To and the banner below.
+          const nameWithoutAddress = cleanedDisplayName.replace(/\S+@\S+/g, '').replace(/[()]/g, '').trim()
+          const forwardFromDisplayName = `${nameWithoutAddress || originalFromAddress.split('@')[0]} via ACNHS`
+          const escapeForHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+          const forwardBanner = `<div style="font-family:Arial,sans-serif;font-size:13px;color:#555;border-left:3px solid #c9a84c;padding:6px 12px;margin-bottom:16px;">Forwarded from <strong>${escapeForHtml(originalFromAddress)}</strong>, sent to ${escapeForHtml(forwardRecipient)}</div>`
 
           const forwardPayload = {
-            from: `${forwardFromDisplayName} <${forwardFromEmail}>`,
-            to: forwardingRule.forward_to_email,
+            from: `${safeDisplayName(forwardFromDisplayName)} <${forwardFromEmail}>`,
+            to: safeTargets,
             subject: emailData.subject || '(No Subject)',
-            html: fullHtml || emailBody.replace(/\n/g, '<br>'),
+            html: forwardBanner + (fullHtml || emailBody.replace(/\n/g, '<br>')),
             reply_to: originalFromAddress,
             headers: {
-              'X-Forwarded-From': normalizedRecipient,
+              'X-Forwarded-From': forwardRecipient,
               'X-Original-Sender': originalFromAddress,
-              'X-Forwarded-To': recipientEmail,
+              'X-Forwarded-To': forwardRecipient,
               'X-ACNHS-Forwarded': 'true'
             }
           }
 
           if (forwardAttachments.length > 0) {
             console.log(`📎 Re-attaching ${forwardAttachments.length} inbound attachment(s) for forwarding`)
-            ;(forwardPayload as any).attachments = forwardAttachments
+            // Resend's send API names the MIME type field content_type
+            ;(forwardPayload as any).attachments = forwardAttachments.map(item => ({ filename: item.filename, content: item.content, content_type: item.type }))
           }
 
           const forwardResponse = await fetch('https://api.resend.com/emails', {
@@ -1031,34 +1073,49 @@ serve(async (req: Request) => {
           const forwardData = await forwardResponse.json()
 
           if (forwardResponse.ok) {
-            console.log(`✅ Email auto-forwarded successfully to ${forwardingRule.forward_to_email}:`, forwardData.id)
-            
-            // Log the forwarding action in email_history
-            await supabase
-              .from('email_history')
-              .insert([{
-                recipient: forwardingRule.forward_to_email,
-                sender: originalFromAddress,
-                subject: `Fwd: ${emailData.subject || '(No Subject)'}`,
-                body: `Forwarded from ${normalizedRecipient}`,
-                status: 'sent',
-                sent_at: new Date().toISOString(),
-                sent_by_admin: 'system-auto-forward'
-              }])
+            console.log(`✅ Email auto-forwarded successfully to ${safeTargets.join(', ')}:`, forwardData.id)
           } else {
             console.error('❌ Auto-forward failed:', forwardData)
+
+            // Record the failure so it is visible in the email history, not only in function logs
+            const { error: logError } = await supabase
+              .from('email_history')
+              .insert([{
+                recipient: safeTargets.join(', '),
+                sender: originalFromAddress,
+                subject: `Fwd: ${emailData.subject || '(No Subject)'}`,
+                body: `Forwarding from ${forwardRecipient} failed`,
+                status: 'failed',
+                error: JSON.stringify(forwardData).substring(0, 1000),
+                sent_at: new Date().toISOString()
+              }])
+            if (logError) console.error('Could not record forward failure:', logError)
           }
           }
         } else {
-          console.log('⏭️ No auto-forwarding rule enabled for this recipient')
+          console.log(`⏭️ No auto-forwarding rule enabled for ${forwardRecipient}`)
         }
 
+        } // end: for each ACNHS recipient
         } // end: !alreadyForwarded
         } // end: !senderIsAcnhsDomain && !isSystemSender
       }
     } catch (forwardError) {
       console.error('⚠️ Error in auto-forwarding logic (non-fatal):', forwardError)
-      // Don't fail the main function - forwarding is optional
+      // Don't fail the main function - forwarding is optional, but leave a visible trace
+      try {
+        await supabase
+          .from('email_history')
+          .insert([{
+            recipient: normalizedRecipient,
+            sender: normalizedSender,
+            subject: `Fwd: ${emailData.subject || '(No Subject)'}`,
+            body: 'Auto-forwarding threw an error',
+            status: 'failed',
+            error: String((forwardError as Error)?.stack || forwardError).substring(0, 1000),
+            sent_at: new Date().toISOString()
+          }])
+      } catch (_logError) { /* ignore */ }
     }
     // ========================================
     // END AUTO-FORWARDING LOGIC

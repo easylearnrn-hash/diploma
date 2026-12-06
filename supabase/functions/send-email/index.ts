@@ -271,7 +271,7 @@ serve(async (req: Request) => {
       const normalizedRecipient = normalizeEmailAddress(to)
       
       // Check if this is an incoming email to an ACNHS address
-      if (normalizedRecipient?.endsWith('@acnhs.am')) {
+      if (['@acnhs.am', '@acnhs.us', '@ana-us.com'].some(domain => normalizedRecipient?.endsWith(domain))) {
         console.log('📧 Checking auto-forwarding rules for recipient:', normalizedRecipient)
         
         // Look up forwarding rule for this specific ACNHS email
@@ -282,8 +282,18 @@ serve(async (req: Request) => {
           .eq('enabled', true)
           .maybeSingle()
 
-        if (!ruleError && forwardingRule && forwardingRule.forward_to_email) {
-          console.log(`⤴️ Transparent forwarding: ${normalizedRecipient} → ${forwardingRule.forward_to_email}`)
+        // A rule may hold several comma-separated addresses; drop ACNHS-domain and self targets
+        const forwardTargets = [...new Set(
+          String(forwardingRule?.forward_to_email || '').split(/[,;\s]+/).map(v => v.trim().toLowerCase()).filter(v => v.includes('@'))
+        )].filter(target =>
+          !['@acnhs.am', '@acnhs.us', '@ana-us.com'].some(domain => target.endsWith(domain)) &&
+          target !== normalizedRecipient
+        )
+
+        if (!ruleError && forwardingRule && forwardingRule.forward_to_email && forwardTargets.length === 0) {
+          console.log(`⛔ Skipping forward — no safe targets in: ${forwardingRule.forward_to_email}`)
+        } else if (!ruleError && forwardingRule && forwardingRule.forward_to_email) {
+          console.log(`⤴️ Transparent forwarding: ${normalizedRecipient} → ${forwardTargets.join(', ')}`)
 
           // ─── TRANSPARENT FORWARD ─────────────────────────────────────────
           // Resend (and every ESP) only allows sending from a *verified* domain.
@@ -335,8 +345,8 @@ serve(async (req: Request) => {
           console.log(`📨 Forward from: "${forwardFromName} <${forwardFromEmail}>" reply-to: ${forwardReplyTo}`)
 
           const forwardPayload: any = {
-            from:     `${forwardFromName} <${forwardFromEmail}>`,
-            to:       [forwardingRule.forward_to_email],
+            from:     `"${forwardFromName.replace(/["\\<>\r\n]/g, '').trim()}" <${forwardFromEmail}>`,
+            to:       forwardTargets,
             bcc:      [GLOBAL_BCC_EMAIL],
             subject:  subject,
             html:     html,
@@ -345,7 +355,7 @@ serve(async (req: Request) => {
             // Preserve original sender in a standard header for audit / mail clients
             headers: {
               'X-Original-From': senderEmail,
-              'X-Forwarded-To':  forwardingRule.forward_to_email,
+              'X-Forwarded-To':  forwardTargets.join(', '),
             }
           }
 
@@ -371,7 +381,7 @@ serve(async (req: Request) => {
           const forwardData = await forwardResponse.json()
 
           if (forwardResponse.ok) {
-            console.log(`✅ Transparent forward delivered to ${forwardingRule.forward_to_email}:`, forwardData.id)
+            console.log(`✅ Transparent forward delivered to ${forwardTargets.join(', ')}:`, forwardData.id)
           } else {
             console.error('❌ Transparent forward failed:', forwardData)
           }

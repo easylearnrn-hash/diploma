@@ -3706,13 +3706,33 @@ We're here to support you every step of the way. Welcome to ACNHS!`
         // Check if email already exists in database
         const { data: existing } = await db
           .from('email_forwarding_rules')
-          .select('acnhs_email')
+          .select('*')
           .eq('acnhs_email', newEmail)
           .maybeSingle();
 
         if (existing) {
-          showNotification(`${newEmail} already exists. Configure it from the list below.`, 'info');
+          forwardingDataCache = null;
+          const searchInput = document.getElementById('forwardingSearchInput');
+          if (studentForwardingRulesData.some(r => r.acnhs_email === newEmail)) {
+            switchForwardingTab('students');
+          } else {
+            // Rule exists in DB but isn't listed yet: surface it in the staff tab
+            if (!forwardingRulesData.some(r => r.acnhs_email === newEmail)) {
+              forwardingRulesData.push({
+                acnhs_email: newEmail,
+                forward_to_email: existing.forward_to_email || '',
+                enabled: Boolean(existing.enabled),
+                id: existing.id || null,
+                custom: true
+              });
+              renderForwardingRulesList();
+            }
+            switchForwardingTab('staff');
+          }
+          searchInput.value = newEmail;
+          filterForwardingRules(newEmail);
           closeAddEmailModal();
+          showNotification(`${newEmail} already exists. It is shown in the list below.`, 'info');
           return;
         }
 
@@ -3750,10 +3770,12 @@ We're here to support you every step of the way. Welcome to ACNHS!`
           acnhs_email: newEmail,
           forward_to_email: '',
           enabled: false,
-          id: null
+          id: null,
+          custom: true
         });
 
         // Re-render the list
+        forwardingDataCache = null;
         renderForwardingRulesList();
 
         // Close the add email modal
@@ -3857,12 +3879,15 @@ We're here to support you every step of the way. Welcome to ACNHS!`
         ];
         const departmentalSet = new Set(DEPARTMENTAL_EMAILS);
 
-        // Extra custom staff emails from DB: non-departmental AND not the
-        // student pattern (single-letter.lastname@acnhs.am)
-        const studentPattern = /^[a-z]\.[a-z]+@acnhs\.am$/i;
-        const customStaffEmails = (allUserRules || [])
-          .map(r => r.acnhs_email)
-          .filter(e => !departmentalSet.has(e) && !studentPattern.test(e));
+        // Extra custom staff emails from DB: anything that is neither departmental
+        // nor an actual student address (checked against the students table, not
+        // an address pattern, so manually added x.lastname@acnhs.am rules still show).
+        const studentEmailSet = await fetchStudentEmailSet();
+        const customStaffEmails = [...new Set(
+          (allUserRules || [])
+            .map(r => (r.acnhs_email || '').toLowerCase().trim())
+            .filter(e => e && !departmentalSet.has(e) && !studentEmailSet.has(e))
+        )];
 
         const allStaffEmails = [...DEPARTMENTAL_EMAILS, ...customStaffEmails];
 
@@ -3873,7 +3898,8 @@ We're here to support you every step of the way. Welcome to ACNHS!`
             acnhs_email: acnhsEmail,
             forward_to_email: existingRule?.forward_to_email || '',
             enabled: existingRule?.enabled || false,
-            id: existingRule?.id || null
+            id: existingRule?.id || null,
+            custom: !departmentalSet.has(acnhsEmail)
           };
         });
 
@@ -3920,6 +3946,21 @@ We're here to support you every step of the way. Welcome to ACNHS!`
       // Re-apply combined search + domain filter
       filterForwardingRules(document.getElementById('forwardingSearchInput').value);
     };
+
+    // Lightweight lookup of student institutional emails (students, then legacy acnhs_students)
+    async function fetchStudentEmailSet() {
+      for (const table of ['students', 'acnhs_students']) {
+        const { data, error } = await db
+          .from(table)
+          .select('email')
+          .not('email', 'is', null)
+          .ilike('email', '%@acnhs.am');
+        if (!error) {
+          return new Set((data || []).map(s => s.email.toLowerCase().trim()));
+        }
+      }
+      return new Set();
+    }
 
     // Load student emails from students table (fallback to acnhs_students if legacy)
     async function loadStudentEmails() {
@@ -4091,6 +4132,151 @@ We're here to support you every step of the way. Welcome to ACNHS!`
       filterForwardingRules('');
     };
 
+    // ── Multi-address helpers shared by the staff and student forwarding lists ──
+    // A rule stores its targets as one comma-separated string in forward_to_email
+    // (rule.targets is the editable array behind the address rows).
+    function parseForwardTargets(value) {
+      return String(value || '').split(/[,;\s]+/).map(v => v.trim()).filter(Boolean);
+    }
+
+    function ruleKindConfig(kind) {
+      return kind === 'student'
+        ? { list: studentForwardingRulesData, prefix: 'student-rule', border: 'rgba(139,92,246,0.25)', accent: '#a78bfa' }
+        : { list: forwardingRulesData, prefix: 'rule', border: 'rgba(201,168,76,0.2)', accent: '#c9a84c' };
+    }
+
+    function getRuleTargets(rule) {
+      if (!Array.isArray(rule.targets)) {
+        const parsed = parseForwardTargets(rule.forward_to_email);
+        rule.targets = parsed.length ? parsed : [''];
+      }
+      return rule.targets;
+    }
+
+    function syncRuleTargets(rule) {
+      rule.forward_to_email = [...new Set(getRuleTargets(rule).flatMap(parseForwardTargets))].join(',');
+    }
+
+    function renderRuleTargetRows(kind, index) {
+      const cfg = ruleKindConfig(kind);
+      const rule = cfg.list[index];
+      const placeholder = kind === 'student' ? (rule.personal_email || 'No personal email on file') : 'personal@gmail.com';
+      const rows = getRuleTargets(rule).map((target, pos) => `
+        <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+          <input
+            type="email"
+            class="form-input"
+            id="${cfg.prefix}-forward-to-${index}-${pos}"
+            value="${escapeHtml(target)}"
+            placeholder="${escapeHtml(placeholder)}"
+            oninput="updateRuleTarget('${kind}', ${index}, ${pos}, this.value)"
+            style="flex: 1; padding: 10px; background: rgba(2,6,23,0.7); border: 1px solid ${cfg.border}; border-radius: 6px; color: #e8edf5; font-size: 14px; box-sizing: border-box;">
+          <button type="button" title="Remove this address" onclick="removeRuleTarget('${kind}', ${index}, ${pos})"
+            style="padding: 0 12px; background: rgba(239,68,68,0.08); color: #ef4444; border: 1px solid rgba(239,68,68,0.3); border-radius: 6px; cursor: pointer; font-size: 14px;">✕</button>
+        </div>
+      `).join('');
+      return rows + `
+        <button type="button" onclick="addRuleTarget('${kind}', ${index})"
+          style="padding: 6px 12px; background: transparent; color: ${cfg.accent}; border: 1px dashed ${cfg.border}; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;">
+          + Add another address
+        </button>`;
+    }
+
+    function renderRuleDeleteButton(kind, index, isCustom) {
+      const label = isCustom ? '🗑 Delete' : '🗑 Clear';
+      const title = isCustom ? 'Delete this email address and its forwarding rule' : 'Clear this forwarding rule';
+      return `<button type="button" title="${title}" onclick="deleteForwardingRule('${kind}', ${index})"
+        style="padding: 4px 10px; background: rgba(239,68,68,0.08); color: #ef4444; border: 1px solid rgba(239,68,68,0.3); border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600; white-space: nowrap;">${label}</button>`;
+    }
+
+    function styleRuleTargetInputs(kind, index) {
+      const cfg = ruleKindConfig(kind);
+      const rule = cfg.list[index];
+      getRuleTargets(rule).forEach((target, pos) => {
+        const input = document.getElementById(`${cfg.prefix}-forward-to-${index}-${pos}`);
+        if (!input) return;
+        const isAcnhs = /@(acnhs\.am|acnhs\.us|ana-us\.com)$/i.test(target.trim());
+        const bad = rule.enabled && (!target.trim() || isAcnhs);
+        input.style.border = bad ? '1px solid rgba(239,68,68,0.6)' : `1px solid ${cfg.border}`;
+        input.title = isAcnhs ? 'Forward to an external personal address, not an ACNHS address' : '';
+      });
+    }
+
+    function refreshRuleTargets(kind, index) {
+      const cfg = ruleKindConfig(kind);
+      const container = document.getElementById(`${cfg.prefix}-targets-${index}`);
+      if (container) {
+        container.innerHTML = renderRuleTargetRows(kind, index);
+        styleRuleTargetInputs(kind, index);
+      }
+    }
+
+    window.updateRuleTarget = function(kind, index, pos, value) {
+      const rule = ruleKindConfig(kind).list[index];
+      getRuleTargets(rule)[pos] = value.trim();
+      syncRuleTargets(rule);
+      styleRuleTargetInputs(kind, index);
+    };
+
+    window.addRuleTarget = function(kind, index) {
+      const rule = ruleKindConfig(kind).list[index];
+      getRuleTargets(rule).push('');
+      refreshRuleTargets(kind, index);
+      const cfg = ruleKindConfig(kind);
+      const input = document.getElementById(`${cfg.prefix}-forward-to-${index}-${rule.targets.length - 1}`);
+      if (input) input.focus();
+    };
+
+    window.removeRuleTarget = function(kind, index, pos) {
+      const rule = ruleKindConfig(kind).list[index];
+      const targets = getRuleTargets(rule);
+      if (targets.length > 1) targets.splice(pos, 1); else targets[0] = '';
+      syncRuleTargets(rule);
+      refreshRuleTargets(kind, index);
+    };
+
+    // Custom staff addresses are removed entirely; departmental and student addresses
+    // are fixed entries, so "Clear" only removes their saved forwarding rule.
+    window.deleteForwardingRule = async function(kind, index) {
+      const cfg = ruleKindConfig(kind);
+      const rule = cfg.list[index];
+      const isCustom = kind === 'staff' && rule.custom;
+      const message = isCustom
+        ? `Delete ${rule.acnhs_email} and its forwarding rule?`
+        : `Clear the forwarding rule for ${rule.acnhs_email}? Its forwarding addresses will be removed.`;
+      if (!confirm(message)) return;
+
+      try {
+        showLoading(true);
+        const { error } = await db
+          .from('email_forwarding_rules')
+          .delete()
+          .eq('acnhs_email', rule.acnhs_email.toLowerCase().trim());
+        if (error) throw error;
+
+        if (isCustom) {
+          cfg.list.splice(index, 1);
+          try { await AdminAuth.setEmailPermissions(cfg.list.map(r => r.acnhs_email)); } catch (e) { console.warn('Could not update email_permissions:', e); }
+        } else {
+          rule.enabled = false;
+          rule.forward_to_email = '';
+          rule.targets = [''];
+          rule.has_saved_rule = false;
+          rule.id = null;
+        }
+
+        forwardingDataCache = null;
+        if (kind === 'student') renderStudentForwardingRulesList(); else renderForwardingRulesList();
+        filterForwardingRules(document.getElementById('forwardingSearchInput').value);
+        showNotification(isCustom ? `🗑 Deleted ${rule.acnhs_email}` : `🗑 Cleared forwarding for ${rule.acnhs_email}`, 'success');
+      } catch (error) {
+        console.error('Error deleting forwarding rule:', error);
+        showNotification('Error deleting forwarding rule: ' + error.message, 'error');
+      } finally {
+        showLoading(false);
+      }
+    };
+
     function renderStudentForwardingRulesList() {
       const container = document.getElementById('studentForwardingRulesList');
       
@@ -4111,16 +4297,11 @@ We're here to support you every step of the way. Welcome to ACNHS!`
       container.innerHTML = studentForwardingRulesData.map((rule, index) => {
         const hasPersonal = Boolean(rule.personal_email);
         const hasSavedRule = rule.has_saved_rule;
-        // If saved rule differs from the on-file personal email, show the hint
-        const showOnFileHint = hasSavedRule && hasPersonal && rule.forward_to_email !== rule.personal_email;
+        // If saved rule doesn't include the on-file personal email, show the hint
+        const showOnFileHint = hasSavedRule && hasPersonal &&
+          !parseForwardTargets(rule.forward_to_email.toLowerCase()).includes(rule.personal_email.toLowerCase());
         // Warning: enabled but no email at all
         const isMissingEmail = rule.enabled && !rule.forward_to_email;
-
-        const inputBorder = isMissingEmail
-          ? '1px solid rgba(239,68,68,0.6)'
-          : hasPersonal && !hasSavedRule
-            ? '1px solid rgba(201,168,76,0.4)'   // pre-filled from applications → gold
-            : '1px solid rgba(139,92,246,0.25)';  // saved rule → purple
 
         return `
         <div class="forwarding-rule-item student-rule" data-email="${rule.acnhs_email.toLowerCase()}" style="padding: 16px; background: rgba(2,6,23,0.5); border: 1px solid rgba(139, 92, 246, 0.25); border-radius: 8px;">
@@ -4139,21 +4320,10 @@ We're here to support you every step of the way. Welcome to ACNHS!`
                 ${rule.student_name} &bull; ID: ${rule.student_id} &bull; ${rule.enrollment_status}
               </div>
             </div>
+            ${renderRuleDeleteButton('student', index, false)}
           </div>
           <div style="display: ${rule.enabled ? 'block' : 'none'};" id="student-rule-input-${index}">
-            <div style="position: relative;">
-              <input 
-                type="email" 
-                class="form-input" 
-                id="student-rule-forward-to-${index}"
-                value="${rule.forward_to_email}"
-                placeholder="${hasPersonal ? rule.personal_email : 'No personal email on file'}"
-                oninput="updateStudentForwardingRuleEmail(${index}, this.value)"
-                style="width: 100%; padding: 10px 10px 10px ${hasPersonal && !hasSavedRule ? '36px' : '10px'}; background: rgba(2,6,23,0.7); border: ${inputBorder}; border-radius: 6px; color: #e8edf5; font-size: 14px; box-sizing: border-box;">
-              ${hasPersonal && !hasSavedRule ? `
-              <span title="Pre-filled from student application" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 13px; pointer-events: none; opacity: 0.7;">📋</span>
-              ` : ''}
-            </div>
+            <div id="student-rule-targets-${index}">${renderRuleTargetRows('student', index)}</div>
             ${isMissingEmail ? `
             <p style="color: #ef4444; font-size: 12px; margin-top: 5px; font-weight: 600;">
               ⚠ A valid forwarding address is required to save this rule.
@@ -4168,7 +4338,7 @@ We're here to support you every step of the way. Welcome to ACNHS!`
             </p>
             ` : `
             <p style="color: #8a9ec0; font-size: 12px; margin-top: 6px;">
-              Forward this student's emails to their personal address
+              Forward this student's emails to their personal address(es)
             </p>
             `}
           </div>
@@ -4181,36 +4351,8 @@ We're here to support you every step of the way. Welcome to ACNHS!`
       studentForwardingRulesData[index].enabled = enabled;
       const inputBlock = document.getElementById(`student-rule-input-${index}`);
       if (inputBlock) inputBlock.style.display = enabled ? 'block' : 'none';
-      // Re-evaluate warning state after toggle
-      if (enabled) {
-        const rule = studentForwardingRulesData[index];
-        const inputEl = document.getElementById(`student-rule-forward-to-${index}`);
-        if (inputEl) _updateStudentRuleValidation(index, inputEl.value, rule);
-      }
+      styleRuleTargetInputs('student', index);
     };
-
-    window.updateStudentForwardingRuleEmail = function(index, email) {
-      const trimmed = email.trim();
-      studentForwardingRulesData[index].forward_to_email = trimmed;
-      const rule = studentForwardingRulesData[index];
-      const inputEl = document.getElementById(`student-rule-forward-to-${index}`);
-      if (inputEl) _updateStudentRuleValidation(index, trimmed, rule);
-    };
-
-    // Live validation: update border color + warning message without full re-render
-    function _updateStudentRuleValidation(index, emailVal, rule) {
-      const inputEl = document.getElementById(`student-rule-forward-to-${index}`);
-      if (!inputEl) return;
-      const isEmpty = !emailVal;
-      const isEnabled = rule.enabled;
-      if (isEmpty && isEnabled) {
-        inputEl.style.border = '1px solid rgba(239,68,68,0.6)';
-      } else if (rule.personal_email && !rule.has_saved_rule) {
-        inputEl.style.border = '1px solid rgba(201,168,76,0.4)';
-      } else {
-        inputEl.style.border = '1px solid rgba(139,92,246,0.25)';
-      }
-    }
 
     function renderForwardingRulesList() {
       const container = document.getElementById('forwardingRulesList');
@@ -4227,18 +4369,12 @@ We're here to support you every step of the way. Welcome to ACNHS!`
             <label for="rule-enabled-${index}" style="font-weight: 600; font-size: 14px; color: #c9a84c; cursor: pointer; flex: 1;">
               ${rule.acnhs_email}
             </label>
+            ${renderRuleDeleteButton('staff', index, Boolean(rule.custom))}
           </div>
           <div style="display: ${rule.enabled ? 'block' : 'none'};" id="rule-input-${index}">
-            <input 
-              type="email" 
-              class="form-input" 
-              id="rule-forward-to-${index}"
-              value="${rule.forward_to_email}"
-              placeholder="personal@gmail.com"
-              onchange="updateForwardingRuleEmail(${index}, this.value)"
-              style="width: 100%; padding: 10px; background: rgba(2,6,23,0.7); border: 1px solid rgba(201,168,76,0.2); border-radius: 6px; color: #e8edf5; font-size: 14px;">
+            <div id="rule-targets-${index}">${renderRuleTargetRows('staff', index)}</div>
             <p style="color: #8a9ec0; font-size: 12px; margin-top: 6px;">
-              Forward incoming emails to this address
+              Forward incoming emails to these addresses
             </p>
           </div>
         </div>
@@ -4285,10 +4421,7 @@ We're here to support you every step of the way. Welcome to ACNHS!`
     window.toggleForwardingRule = function(index, enabled) {
       forwardingRulesData[index].enabled = enabled;
       document.getElementById(`rule-input-${index}`).style.display = enabled ? 'block' : 'none';
-    };
-
-    window.updateForwardingRuleEmail = function(index, email) {
-      forwardingRulesData[index].forward_to_email = email.trim();
+      styleRuleTargetInputs('staff', index);
     };
 
     function closeForwardingSettingsModal() {
@@ -4317,14 +4450,14 @@ We're here to support you every step of the way. Welcome to ACNHS!`
     async function saveForwardingSettings() {
       try {
         // Validate all enabled staff rules have forward_to_email
-        const invalidStaffRules = forwardingRulesData.filter(rule => 
-          rule.enabled && (!rule.forward_to_email || !validateEmail(rule.forward_to_email))
-        );
+        const hasInvalidTargets = rule => {
+          const targets = parseForwardTargets(rule.forward_to_email);
+          return rule.enabled && (targets.length === 0 || targets.some(target => !validateEmail(target)));
+        };
+        const invalidStaffRules = forwardingRulesData.filter(hasInvalidTargets);
 
         // Validate all enabled student rules have forward_to_email
-        const invalidStudentRules = studentForwardingRulesData.filter(rule => 
-          rule.enabled && (!rule.forward_to_email || !validateEmail(rule.forward_to_email))
-        );
+        const invalidStudentRules = studentForwardingRulesData.filter(hasInvalidTargets);
 
         if (invalidStaffRules.length > 0 || invalidStudentRules.length > 0) {
           const totalInvalid = invalidStaffRules.length + invalidStudentRules.length;
@@ -4333,8 +4466,25 @@ We're here to support you every step of the way. Welcome to ACNHS!`
           if (invalidStudentRules.length > 0) {
             renderStudentForwardingRulesList();
             // Switch to student tab if that's where the errors are
-            if (currentForwardingTab !== 'student') switchForwardingTab('student');
+            if (currentForwardingTab !== 'students') switchForwardingTab('students');
           }
+          return;
+        }
+
+        // The mail server refuses to forward to ACNHS-domain addresses (it would loop back
+        // into an ACNHS inbox), so such a rule would be saved but never deliver.
+        const isAcnhsAddress = addr => /@(acnhs\.am|acnhs\.us|ana-us\.com)$/i.test((addr || '').trim());
+        const acnhsTargetRule = [...forwardingRulesData, ...studentForwardingRulesData]
+          .find(rule => rule.enabled && parseForwardTargets(rule.forward_to_email).some(isAcnhsAddress));
+        if (acnhsTargetRule) {
+          const badTarget = parseForwardTargets(acnhsTargetRule.forward_to_email).find(isAcnhsAddress);
+          showNotification(`${acnhsTargetRule.acnhs_email} must forward to an external personal address, not ${badTarget}`, 'error');
+          const isStudentRule = studentForwardingRulesData.includes(acnhsTargetRule);
+          const targetTab = isStudentRule ? 'students' : 'staff';
+          if (currentForwardingTab !== targetTab) switchForwardingTab(targetTab);
+          const searchInput = document.getElementById('forwardingSearchInput');
+          searchInput.value = acnhsTargetRule.acnhs_email;
+          filterForwardingRules(acnhsTargetRule.acnhs_email);
           return;
         }
 
@@ -4344,16 +4494,22 @@ We're here to support you every step of the way. Welcome to ACNHS!`
         showLoading(true);
 
         // Combine staff and student rules
+        // A disabled rule keeps its target address (if valid) so toggling it back on loses nothing
+        const targetFor = rule => {
+          const targets = [...new Set(parseForwardTargets(rule.forward_to_email).map(t => t.toLowerCase()))];
+          const usable = rule.enabled ? targets : targets.filter(validateEmail);
+          return usable.length ? usable.join(',') : null;
+        };
         const rawRules = [
           ...forwardingRulesData.map(rule => ({
-            acnhs_email: rule.acnhs_email,
-            forward_to_email: rule.enabled ? rule.forward_to_email : null,
+            acnhs_email: rule.acnhs_email.toLowerCase().trim(),
+            forward_to_email: targetFor(rule),
             enabled: rule.enabled,
             created_by: userEmail
           })),
           ...studentForwardingRulesData.map(rule => ({
-            acnhs_email: rule.acnhs_email,
-            forward_to_email: rule.enabled ? rule.forward_to_email : null,
+            acnhs_email: rule.acnhs_email.toLowerCase().trim(),
+            forward_to_email: targetFor(rule),
             enabled: rule.enabled,
             created_by: userEmail
           }))
