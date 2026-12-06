@@ -3,15 +3,14 @@
  *
  * The academic year rolls over automatically on September 1 (2026–2027 starts
  * 1 Sep 2026, 2027–2028 starts 1 Sep 2027, ...). The live page help-handbook.html
- * always shows the current academic year; earlier editions stay available as
- * frozen copies for students from those cohorts.
+ * always shows the current academic year (no edition picker); earlier editions
+ * are kept as frozen copies that can be opened by direct link.
  *
- * BEFORE each September 1 rollover, archive the outgoing edition:
- *   1. Copy help-handbook.html to help-handbook-YYYY-YYYY.html (the outgoing year),
- *      then follow the "archived edition" markers in help-handbook-2025-2026.html
- *      (static year text, noindex, data-handbook-edition on <body>).
+ * Optional, BEFORE each September 1 rollover, to keep the outgoing edition:
+ *   1. Copy help-handbook.html to help-handbook-YYYY-YYYY.html (the outgoing year) and
+ *      make it static like help-handbook-2025-2026.html (fixed year text, noindex,
+ *      no applyCurrentEdition call, archived banner).
  *   2. Add { startYear: YYYY, file: 'help-handbook-YYYY-YYYY.html' } to ARCHIVED below.
- *   3. Update the live help-handbook.html policy text for the new year, if it changed.
  */
 (function () {
   var ARCHIVED = [
@@ -59,35 +58,6 @@
     return list;
   }
 
-  function renderSelector(container, selectedStartYear) {
-    if (!container) return;
-    var list = editions();
-    var wrap = document.createElement('label');
-    wrap.style.cssText = 'display:inline-flex;align-items:center;gap:10px;font-size:11px;font-weight:700;' +
-      'letter-spacing:1.5px;text-transform:uppercase;color:var(--text-muted);';
-    wrap.appendChild(document.createTextNode('Handbook Edition'));
-
-    var select = document.createElement('select');
-    select.setAttribute('aria-label', 'Select handbook edition by academic year');
-    select.style.cssText = 'background:var(--navy-700);color:var(--gold-300);border:1px solid var(--border-gold);' +
-      'border-radius:var(--radius-sm);padding:8px 12px;font:600 13px Inter,sans-serif;cursor:pointer;';
-    list.forEach(function (e) {
-      var opt = document.createElement('option');
-      opt.value = e.file;
-      opt.textContent = label(e.startYear) + (e.current ? ' (Current)' : ' (Archived)');
-      if (e.startYear === selectedStartYear) opt.selected = true;
-      select.appendChild(opt);
-    });
-    select.addEventListener('change', function () { window.location.href = select.value; });
-    wrap.appendChild(select);
-    container.appendChild(wrap);
-
-    var note = document.createElement('div');
-    note.style.cssText = 'margin-top:8px;font-size:12px;color:var(--text-muted);';
-    note.textContent = 'Students follow the handbook for the academic year in which they first enrolled.';
-    container.appendChild(note);
-  }
-
   // Live page: fill every [data-hb] placeholder and the document/social titles
   function applyCurrentEdition() {
     var start = academicYearStart();
@@ -118,7 +88,6 @@
     startYearForTerm: startYearForTerm,
     fileForStartYear: fileForStartYear,
     editions: editions,
-    renderSelector: renderSelector,
     applyCurrentEdition: applyCurrentEdition
   };
 })();
