@@ -85,9 +85,10 @@ async function verifyTranscriptCode(verificationCode) {
     throw new Error('Supabase client not initialized');
   }
   
+  // Public verification: request only what the result page may display (never DOB, GPA, credits, student ID)
   const { data, error } = await client
     .from('transcripts')
-    .select('*')
+    .select('verification_code, status, student_name, program, issue_date')
     .eq('verification_code', verificationCode)
     .single();
   
@@ -106,7 +107,7 @@ async function verifyTranscriptCode(verificationCode) {
 /**
  * Update transcript status (e.g., revoke)
  * @param {string} verificationCode - The code to update
- * @param {string} newStatus - New status: 'valid', 'invalid', or 'revoked'
+ * @param {string} newStatus - New status: 'valid', 'invalid', 'revoked' or 'superseded'
  * @returns {Promise<Object>} - Updated transcript
  */
 async function updateTranscriptStatus(verificationCode, newStatus) {
@@ -229,9 +230,10 @@ async function verifyCertificateCode(certNumber) {
   const client = initSupabase();
   if (!client) throw new Error('Supabase client not initialized');
 
+  // Public verification: request only what the result page may display (no score, grade or student ID)
   const { data, error } = await client
     .from('certificates')
-    .select('*')
+    .select('cert_number, status, student_name, program, exam_title, issue_date')
     .eq('cert_number', certNumber)
     .single();
 

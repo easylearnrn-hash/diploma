@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS public.certificates (
     signatory2       TEXT,
     signatory2_title TEXT,
     status           TEXT        NOT NULL DEFAULT 'valid'
-                                 CHECK (status IN ('valid', 'revoked')),
+                                 CHECK (status IN ('valid', 'revoked', 'superseded')),
     created_at       TIMESTAMPTZ DEFAULT NOW(),
     updated_at       TIMESTAMPTZ DEFAULT NOW()
 );

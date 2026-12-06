@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS public.transcripts (
     program TEXT NOT NULL,
     issue_date DATE NOT NULL DEFAULT CURRENT_DATE,
     transcript_type TEXT NOT NULL CHECK (transcript_type IN ('standard', 'ministry', 'us-evaluation')),
-    status TEXT NOT NULL DEFAULT 'valid' CHECK (status IN ('valid', 'invalid', 'revoked')),
+    status TEXT NOT NULL DEFAULT 'valid' CHECK (status IN ('valid', 'invalid', 'revoked', 'superseded')),
     cumulative_gpa DECIMAL(3,2),
     total_credits DECIMAL(5,2),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
