@@ -1,14 +1,14 @@
 # Google Analytics 4 Setup Guide for ACNHS Website
 
 ## Overview
-Comprehensive analytics tracking with GDPR/CCPA compliance has been implemented across the ACNHS website.
+Comprehensive analytics tracking with privacy controls (cookie consent, IP anonymization) has been implemented across the ACNHS website.
 
 ## What's Included
 
 ### ✅ Components Implemented
 1. **Google Analytics 4 Tracking** - Core analytics platform with IP anonymization
 2. **Custom Event Tracking** - Advanced tracking for user interactions
-3. **Cookie Consent Banner** - GDPR/CCPA compliant consent management
+3. **Cookie Consent Banner** - consent management for analytics cookies
 4. **Privacy Policy** - Complete legal documentation
 5. **Automatic Tracking** - Scroll depth, time on page, form submissions, external links
 
@@ -283,7 +283,9 @@ Users can:
 - **Manage Cookie Preferences**: Click footer link or banner button
 - **Delete Their Data**: Contact privacy@acnhs.am
 
-### GDPR/CCPA Compliance
+### Privacy Controls
+These controls support privacy compliance but do not by themselves establish compliance with any specific law; applicability should be assessed individually.
+
 - ✅ Cookie consent banner
 - ✅ Privacy policy with retention schedules
 - ✅ User opt-out mechanism

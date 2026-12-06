@@ -1,6 +1,6 @@
 /**
  * ACNHS Cookie Consent Banner
- * GDPR/CCPA Compliant Cookie Consent Management
+ * Cookie Consent Management
  */
 
 const CookieConsent = {
