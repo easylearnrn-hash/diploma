@@ -11403,6 +11403,7 @@ The table needs to be created before registrations can be stored.`;
       console.log(`✅ Loaded ${data?.length || 0} registrations:`, data);
       
       registrationsData = data || [];
+      syncStartDateFilterOptions();
       tabsLoaded.registrations = true; // ✅ Mark as loaded
       document.getElementById('registrationsCount').textContent = registrationsData.length;
       renderRegistrations();
@@ -11557,7 +11558,10 @@ The table needs to be created before registrations can be stored.`;
         'Fall Semester 2027': 'Fall Semester 2027', 'Spring Semester 2028': 'Spring Semester 2028',
         'spring2026': 'Spring Semester 2026', 'Spring Semester 2026': 'Spring Semester 2026'
       };
-      const semester = semesterMap[preferredStart] || preferredStart || 'the upcoming semester';
+      const termMatch = /^(spring|fall)(\d{4})$/i.exec(preferredStart);
+      const semester = semesterMap[preferredStart]
+        || (termMatch ? `${termMatch[1][0].toUpperCase()}${termMatch[1].slice(1).toLowerCase()} Semester ${termMatch[2]}` : '')
+        || preferredStart || 'the upcoming semester';
 
       const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body style="margin:0;padding:0;background:#f5f3ee;font-family:Arial,sans-serif;">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px;">
@@ -11786,13 +11790,26 @@ The table needs to be created before registrations can be stored.`;
       return Number.isNaN(fallbackDate.getTime()) ? value : formatWithIntl(fallbackDate);
     }
 
+    // Intakes are generated dynamically on the public forms (e.g. "fall2027"), so format any term/year value
     function formatStartDate(value) {
       if (!value) return '—';
-      const map = {
-        'fall2026': 'Fall 2026',
-        'spring2027': 'Spring 2027'
-      };
-      return map[value] || value;
+      const m = /^(spring|fall)(\d{4})$/i.exec(value);
+      if (!m) return value;
+      return `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}`;
+    }
+
+    // Keep the filter and edit dropdowns in sync with every intake present in saved records
+    function ensureStartDateOption(select, value) {
+      if (!select || !value || [...select.options].some(o => o.value === value)) return;
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = formatStartDate(value);
+      select.appendChild(opt);
+    }
+
+    function syncStartDateFilterOptions() {
+      const filter = document.getElementById('startDateFilter');
+      (registrationsData || []).forEach(reg => ensureStartDateOption(filter, reg.preferred_start_date));
     }
 
     function formatPhone(phoneNumber) {
@@ -12213,7 +12230,8 @@ The table needs to be created before registrations can be stored.`;
       
       document.getElementById('drawerPreferredStart').style.display = 'none';
       document.getElementById('drawerPreferredStartEdit').style.display = 'block';
-      document.getElementById('drawerPreferredStartEdit').value = reg.preferred_start_date || 'fall2026';
+      ensureStartDateOption(document.getElementById('drawerPreferredStartEdit'), reg.preferred_start_date);
+      document.getElementById('drawerPreferredStartEdit').value = reg.preferred_start_date || '';
       
       // Toggle button visibility
       document.getElementById('defaultButtons').style.display = 'none';

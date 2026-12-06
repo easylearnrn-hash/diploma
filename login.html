@@ -529,8 +529,6 @@ body{
         <label for="startDate">When do you want to start?</label>
         <select id="startDate" name="startDate" required style="width:100%;padding:13px 16px;background:rgba(4,17,31,0.6);border:1.5px solid var(--border-gold);border-radius:var(--radius-sm);color:var(--text-primary);font-size:14px;font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased;-webkit-appearance:none;appearance:none;">
           <option value="" disabled selected>Select start date</option>
-          <option value="fall2026">Fall Semester 2026</option>
-          <option value="spring2027">Spring Semester 2027 (Early – Mid January)</option>
         </select>
         
         <div class="deadline-note">
@@ -1945,6 +1943,30 @@ async function handleDocumentUpload(event) {
     }
   }
 }
+
+// Offer only upcoming intakes (same cutoffs as admission-form.html): Spring until Feb 15, Fall until Sep 15
+function populateStartDateOptions() {
+  const select = document.getElementById('startDate');
+  if (!select) return;
+  const now = new Date();
+  const labels = { spring: 'Spring Semester', fall: 'Fall Semester' };
+  const suffix = { spring: ' (Early – Mid January)', fall: '' };
+  const cutoff = (term, y) => term === 'spring'
+    ? new Date(y, 1, 15, 23, 59, 59, 999)
+    : new Date(y, 8, 15, 23, 59, 59, 999);
+  let count = 0;
+  for (let y = now.getFullYear(); count < 3 && y <= now.getFullYear() + 20; y++) {
+    for (const term of ['spring', 'fall']) {
+      if (count >= 3 || now > cutoff(term, y)) continue;
+      const opt = document.createElement('option');
+      opt.value = term + y;
+      opt.textContent = `${labels[term]} ${y}${suffix[term]}`;
+      select.appendChild(opt);
+      count++;
+    }
+  }
+}
+populateStartDateOptions();
 
 // Handle registration form submission
 document.getElementById('registrationForm').addEventListener('submit', async function(e) {
