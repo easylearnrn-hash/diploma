@@ -606,6 +606,19 @@ const MAX_UPLOAD_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 // The test account's e-mail is public; its password is verified by the server (AdminAuth.viewerLogin) and is not stored in this page
 const STUDENT_VIEWER_TEST_ACCOUNT = { email: 'test@acnhs.am' };
 const STUDENT_VIEWER_SELECTION_PAGE = 'student-viewer.html';
+// Demonstration student (fictional record). Opens a sandboxed portal filled with sample data; it cannot reach any real student or data.
+const DEMO_STUDENT_LOGIN = { email: 'test@acnhs.am', password: 'admin' };
+
+function loadDemoStudentModule() {
+  if (window.ACNHS_DEMO) return Promise.resolve();
+  return new Promise(function (resolve, reject) {
+    const tag = document.createElement('script');
+    tag.src = 'js/demo-student.js';
+    tag.onload = resolve;
+    tag.onerror = reject;
+    document.head.appendChild(tag);
+  });
+}
 
 function isStudentViewerSession() {
   return sessionStorage.getItem('isStudentViewer') === 'true' || localStorage.getItem('isStudentViewer') === 'true';
@@ -689,6 +702,7 @@ window.addEventListener('DOMContentLoaded', function() {
     localStorage.removeItem('isLoggedIn');
     localStorage.removeItem('isAdmin');
     localStorage.removeItem('isStudentViewer');
+    localStorage.removeItem('demoStudent');
     localStorage.removeItem('userEmail');
     localStorage.removeItem('viewerAccountEmail');
     localStorage.removeItem('adminToken');
@@ -718,6 +732,26 @@ document.getElementById('loginForm').addEventListener('submit', async function(e
   if (typeof gtag !== 'undefined') {
     const role = ['hrachfilm@gmail.com'].includes(normalizedEmail) ? 'admin' : 'student';
     gtag('event', 'login_submit', { method: 'email_password', role, page_path: window.location.pathname });
+  }
+
+  // Any other sign-in ends a previous demo session
+  sessionStorage.removeItem('demoStudent');
+  localStorage.removeItem('demoStudent');
+
+  if (normalizedEmail === DEMO_STUDENT_LOGIN.email && password === DEMO_STUDENT_LOGIN.password) {
+    try {
+      await loadDemoStudentModule();
+      window.ACNHS_DEMO.startSession();
+      showLoginAlert('Demo student account. Opening the student portal...', 'success');
+      submitBtn.textContent = 'Opening student portal...';
+      setTimeout(() => { window.location.href = 'Student-page.html'; }, 600);
+    } catch (demoError) {
+      console.error('Demo student unavailable:', demoError);
+      showLoginAlert('The demo student account is temporarily unavailable.', 'error');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Sign In';
+    }
+    return;
   }
 
   // Check for primary admin (hrachfilm@gmail.com) - use database check

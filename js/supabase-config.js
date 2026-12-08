@@ -58,6 +58,44 @@ const PROXIED_TABLES = new Set([
 // Tables whose reads go through the gateway (admin session) while inserts still go straight to the database (activity logs)
 const PROXIED_READ_ONLY = new Set(['user_activity_log']);
 
+// ── Demonstration student (test@acnhs.am) ──
+// While the demo session is active every Supabase request is answered in the browser from fixture data (js/demo-student.js);
+// nothing reaches the real database or Edge Functions. See js/demo-student.js.
+const ACNHS_JS_BASE = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src)
+  ? document.currentScript.src.replace(/[^/?#]*([?#].*)?$/, '') : 'js/';
+let acnhsDemoLoading = null;
+
+function acnhsDemoActive() {
+  try {
+    const flag = sessionStorage.getItem('demoStudent') === 'true' || localStorage.getItem('demoStudent') === 'true';
+    return flag && String(sessionStorage.getItem('userEmail') || localStorage.getItem('userEmail') || '').toLowerCase() === 'test@acnhs.am';
+  } catch (_) { return false; }
+}
+
+function acnhsLoadDemo() {
+  if (typeof window !== 'undefined' && window.ACNHS_DEMO) return Promise.resolve();
+  if (!acnhsDemoLoading) {
+    const load = function (file) {
+      return new Promise(function (resolve) {
+        const tag = document.createElement('script');
+        tag.src = ACNHS_JS_BASE + file;
+        tag.onload = resolve;
+        tag.onerror = resolve;
+        document.head.appendChild(tag);
+      });
+    };
+    acnhsDemoLoading = (window.ACNHS_CURRICULUM ? Promise.resolve() : load('curriculum-data.js'))
+      .then(function () { return load('demo-student.js'); })
+      .then(function () { return load('demo-student-content.js'); });
+  }
+  return acnhsDemoLoading;
+}
+
+// Load the demo data while the page is still being parsed, so it is ready before the page's own scripts run
+if (typeof document !== 'undefined' && document.readyState === 'loading' && !window.ACNHS_DEMO && acnhsDemoActive()) {
+  document.write('<script src="' + ACNHS_JS_BASE + 'curriculum-data.js"><\/script><script src="' + ACNHS_JS_BASE + 'demo-student.js"><\/script><script src="' + ACNHS_JS_BASE + 'demo-student-content.js"><\/script>');
+}
+
 function acnhsPortalToken() {
   try { return sessionStorage.getItem('portalToken') || localStorage.getItem('portalToken') || ''; } catch (_) { return ''; }
 }
@@ -67,7 +105,7 @@ function acnhsSessionExpired(message) {
   try {
     ['isLoggedIn', 'isAdmin', 'primaryAdmin', 'userEmail', 'userName', 'userId', 'userRole', 'isStudentViewer', 'viewerAccountEmail',
       'studentRecordId', 'studentApplicationId', 'studentInstitutionalEmail', 'studentPersonalEmail', 'isApplicationLogin',
-      'adminToken', 'portalToken'].forEach(function (k) { sessionStorage.removeItem(k); localStorage.removeItem(k); });
+      'adminToken', 'portalToken', 'demoStudent'].forEach(function (k) { sessionStorage.removeItem(k); localStorage.removeItem(k); });
   } catch (_) { /* ignore */ }
   if (message) { try { alert(message); } catch (_) { /* ignore */ } }
   location.href = 'login.html';
@@ -80,6 +118,10 @@ function acnhsAdminToken() {
 async function acnhsRestFetch(input, init) {
   let url = '';
   try { url = typeof input === 'string' ? input : (input && input.url) || String(input); } catch (_) { url = ''; }
+  if (acnhsDemoActive() && url.startsWith(SUPABASE_CONFIG.url + '/')) {
+    await acnhsLoadDemo();
+    if (window.ACNHS_DEMO) return window.ACNHS_DEMO.handle(input, init);
+  }
   const prefix = SUPABASE_CONFIG.url + '/rest/v1/';
   if (!url.startsWith(prefix)) return fetch(input, init);
 
@@ -126,6 +168,11 @@ SUPABASE_CONFIG.options.global = Object.assign({}, SUPABASE_CONFIG.options.globa
   window.fetch = function (input, init) {
     try {
       const url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (acnhsDemoActive() && url.indexOf(SUPABASE_CONFIG.url + '/') === 0) {
+        return acnhsLoadDemo().then(function () {
+          return window.ACNHS_DEMO ? window.ACNHS_DEMO.handle(input, init) : nativeFetch(input, init);
+        });
+      }
       if (url.indexOf('/functions/v1/send-email') !== -1) {
         const headers = new Headers((init && init.headers) || (typeof input !== 'string' && input && input.headers) || undefined);
         const adminToken = stored('adminToken');
