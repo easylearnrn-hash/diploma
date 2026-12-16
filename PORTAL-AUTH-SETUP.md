@@ -141,3 +141,18 @@ never cuts a page in the middle of a row. Page sizes and margins are set in `TRA
 - **The "END OF ACADEMIC RECORD / TRANSCRIPT" line** never starts a page on its own. It goes over with the last rows of the
   block above it.
 - **Print** uses `@page` with the same paper size and no margin, and puts one sheet on each page.
+
+## Admin hub → Grades & GPA (same rules as the transcript)
+
+`admin-hub.html` (Grade Manager) writes `student_grades` rows in the shape the transcripts and the `portal-auth` fingerprint
+read:
+- `grade` and `letter_grade` are the letter (or `IP`), `grade_points` comes from the ACNHS scale, and the row carries
+  `term` (e.g. `Fall 2026`) and `academic_year` (`2026-2027`). Fall Y belongs to Y–Y+1; Spring and Summer Y belong to Y−1–Y.
+- Rows are updated by `id` or inserted. The table has no unique key on `(student_id, course_code)`, so upsert cannot be used.
+- The scale (`GM_GRADE_SCALE`) matches the transcript grading keys: A 4.00 … D+ 1.30, D 1.00, F 0.00, IP, with the national
+  5/4/3/2 equivalents. The percent cut-offs only turn component scores into a letter.
+- An admin can also record a letter or IP directly, without component scores.
+- The student's record is grouped as on the transcript: transfer credit, then each term with its credits and term GPA.
+- **Overall GPA** = (institution quality points + approved transfer quality points) ÷ graded credits. IP is excluded. The
+  result is saved to `students.metadata.cumulative_gpa` / `credits_earned`. Transcript codes are re-issued on the student's
+  next portal visit, because the record changed.
