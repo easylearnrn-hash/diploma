@@ -860,6 +860,32 @@ async function buildPdfStage(k) {
       cv.replaceWith(img);
     });
 
+    // object-fit is ignored by the canvas renderer (it stretches the image): pre-crop images whose shape
+    // differs from their box, at export resolution, so the PDF matches the screen
+    const srcImgs = [...card.querySelectorAll('img')];
+    [...copy.querySelectorAll('img')].forEach((img, i) => {
+      const src = srcImgs[i], cs = src && getComputedStyle(src);
+      if (!cs || !src.naturalWidth || !/^(cover|contain)$/.test(cs.objectFit)) return;
+      const bw = src.offsetWidth, bh = src.offsetHeight;
+      if (!bw || !bh || Math.abs(src.naturalWidth / src.naturalHeight - bw / bh) < 0.01) return;
+      try {
+        const c = document.createElement('canvas');
+        c.width = Math.round(bw * k); c.height = Math.round(bh * k);
+        const x = c.getContext('2d');
+        const fit = cs.objectFit === 'cover' ? Math.max : Math.min;
+        const sc = fit(c.width / src.naturalWidth, c.height / src.naturalHeight);
+        const dw = src.naturalWidth * sc, dh = src.naturalHeight * sc;
+        const [px, py] = cs.objectPosition.split(' ').map(v => v.endsWith('%') ? parseFloat(v) / 100 : 0.5);
+        x.imageSmoothingQuality = 'high';
+        x.drawImage(src, (c.width - dw) * px, (c.height - dh) * (py ?? 0.5), dw, dh);
+        img.src = c.toDataURL('image/jpeg', 0.95);
+      } catch (_) {
+        // cross-origin image without CORS: fall back to a background with the same fit
+        img.style.background = `url("${src.currentSrc}") ${cs.objectPosition} / ${cs.objectFit} no-repeat`;
+        img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      }
+    });
+
     copy.querySelectorAll('.guilloche').forEach(el => {
       el.style.background = `url("${guilloche}") center / 100% 100% no-repeat`;
     });
@@ -920,7 +946,7 @@ async function downloadCardPdf(btn) {
   const label = btn?.querySelector('span');
   const reset = () => { if (btn) { btn.disabled = false; if (label) label.textContent = 'Download PDF'; } };
   if (btn) { btn.disabled = true; if (label) label.textContent = 'Preparing…'; }
-  let holder = null;
+  let holder = null, restoreScroll = null;
   try {
     if (typeof html2pdf === 'undefined') await loadScriptOnce('js/html2pdf.bundle.min.js');
     if (document.fonts) {
@@ -929,6 +955,9 @@ async function downloadCardPdf(btn) {
       await document.fonts.ready;
     }
     const k = 6;
+    // The capture is offset by the page's scroll position, so export from the top
+    restoreScroll = [window.scrollX, window.scrollY];
+    window.scrollTo(0, 0);
     const built = await buildPdfStage(k);
     holder = built.holder;
     const rect = built.stage.getBoundingClientRect();
@@ -938,7 +967,7 @@ async function downloadCardPdf(btn) {
       margin: 0,
       filename: `ACNHS-Student-ID-${id}.pdf`,
       image: { type: 'png' },
-      html2canvas: { scale: k, useCORS: true, backgroundColor: '#050b18', logging: false, letterRendering: true },
+      html2canvas: { scale: k, useCORS: true, scrollX: 0, scrollY: 0, backgroundColor: '#050b18', logging: false, letterRendering: true },
       jsPDF: { unit: 'mm', format: [wMm, hMm], orientation: 'portrait', compress: true },
       pagebreak: { mode: [] }
     }).from(built.stage).save();
@@ -949,6 +978,7 @@ async function downloadCardPdf(btn) {
       : 'The PDF could not be created. Please try again.');
   } finally {
     if (holder) holder.remove();
+    if (restoreScroll) window.scrollTo(restoreScroll[0], restoreScroll[1]);
     reset();
   }
 }
