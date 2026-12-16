@@ -101,6 +101,12 @@
       // opts.mustChange: the student has to create their own password at the next sign-in (use it for default / admin-set passwords)
       set: async (applicationId, password, opts) => { await call('student-credentials-set', { applicationId, password, latest: !!(opts && opts.latest), mustChange: !!(opts && opts.mustChange) }); },
     },
+    // Every student who can sign in, each with loginDisabled (student portal) and applicationDisabled (application status) flags
+    students: {
+      list: async () => (await call('students-list')).students,
+      // field: 'portal' | 'application'; applicationIds: one id or an array (up to 500)
+      setAccess: async (applicationIds, field, disabled) => { await call('student-login-set', { applicationIds: [].concat(applicationIds), field, disabled: !!disabled }); },
+    },
     teachers: {
       setPassword: async (teacherId, password) => { await call('teacher-set-password', { teacherId, password }); },
     },

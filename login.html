@@ -1010,8 +1010,9 @@ document.getElementById('applicationLoginForm').addEventListener('submit', async
     }
 
     // The password is checked on the server; the stored hash never reaches the browser
-    const check = await PortalAuth.verifyStudent(application.id, passwordHash);
+    const check = await PortalAuth.verifyStudent(application.id, passwordHash, 'application');
     if (!check.ok) {
+      if (check.reason === 'application_disabled') throw new Error(check.message);
       throw new Error(check.reason === 'too_many_attempts' ? check.message : 'Login is temporarily unavailable. Please try again in a moment.');
     }
     if (!check.hasCredentials) {
@@ -1022,7 +1023,7 @@ document.getElementById('applicationLoginForm').addEventListener('submit', async
     }
     if (check.mustChange) {
       // temporary password: the student creates their own before continuing
-      const changed = await PortalAuth.promptNewPassword({ applicationId: application.id, currentPassword: password });
+      const changed = await PortalAuth.promptNewPassword({ applicationId: application.id, currentPassword: password, scope: 'application' });
       if (!changed.ok) throw new Error('Please create a new password to continue.');
     }
 
@@ -1039,6 +1040,7 @@ document.getElementById('applicationLoginForm').addEventListener('submit', async
     sessionStorage.setItem('applicationUsername', resolvedUsername);
     sessionStorage.setItem('applicationReference', resolvedReference);
     sessionStorage.setItem('applicantName', resolvedApplicantName);
+    sessionStorage.setItem('applicationId', application.id);
 
     if (isEnrollmentLockedStatus(application.status)) {
       let studentRecord = null;
@@ -1174,6 +1176,7 @@ async function authenticateStudentPortalLogin(supabase, email, password, submitB
   // The password is checked on the server; the stored hash never reaches the browser
   const check = await PortalAuth.verifyStudent(application.id, passwordHash);
   if (!check.ok) {
+    if (check.reason === 'account_disabled') throw createStudentLoginError(check.message, 'STUDENT_ACCOUNT_DISABLED');
     throw createStudentLoginError(check.reason === 'too_many_attempts' ? check.message : 'Login is temporarily unavailable. Please try again in a moment.', 'STUDENT_AUTH_UNAVAILABLE');
   }
   if (!check.hasCredentials) {

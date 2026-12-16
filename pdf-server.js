@@ -11,9 +11,6 @@
  *   npx playwright install chromium
  *
  * Then open http://localhost:8000/documents.html and use PDF / Word export.
- *
- * NOTE: production rendering now runs in the cloud (supabase/functions/render-pdf + Browserless, see
- * RENDER-PDF-SETUP.md). This server is only an optional local fallback for developer machines.
  */
 
 const fs = require('fs');
@@ -26,48 +23,6 @@ const { chromium } = require('playwright');
 const PORT = 8001;
 const ORIGIN = 'http://localhost:8000';
 const MAX_BYTES = 12 * 1024 * 1024; // 12 MB body limit
-
-// Fonts are read from disk and inlined so exports never depend on the :8000 dev server being up
-// (a missing font silently falls back to Times/Georgia/Helvetica).
-const FONTS_DIR = path.join(__dirname, 'assets', 'fonts');
-const FONTS_LINK_RE = /<link[^>]+href=["']assets\/fonts\/fonts\.css["'][^>]*>/i;
-let inlineFontsCss = null;
-
-function getInlineFontsCss() {
-  if (inlineFontsCss !== null) return inlineFontsCss;
-  try {
-    const css = fs.readFileSync(path.join(FONTS_DIR, 'fonts.css'), 'utf8');
-    inlineFontsCss = css.replace(/url\('([^']+)'\)/g, (_, file) => {
-      const data = fs.readFileSync(path.join(FONTS_DIR, file)).toString('base64');
-      return `url(data:font/woff;base64,${data})`;
-    });
-  } catch (e) {
-    console.warn('[pdf-server] Could not inline fonts:', e.message);
-    inlineFontsCss = '';
-  }
-  return inlineFontsCss;
-}
-
-// Header/footer templates are separate pages that cannot see the document's fonts: Armenian text needs its own face
-let footerFontsCss = null;
-function getFooterFontsCss() {
-  if (footerFontsCss !== null) return footerFontsCss;
-  try {
-    footerFontsCss = [400, 700].map(w => {
-      const data = fs.readFileSync(path.join(FONTS_DIR, `NotoSansArmenian-${w}.woff`)).toString('base64');
-      return `@font-face{font-family:'Noto Sans Armenian';font-weight:${w};src:url(data:font/woff;base64,${data}) format('woff');}`;
-    }).join('');
-  } catch (e) {
-    console.warn('[pdf-server] Could not load footer fonts:', e.message);
-    footerFontsCss = '';
-  }
-  return footerFontsCss;
-}
-
-function inlineLocalFonts(html) {
-  const css = getInlineFontsCss();
-  return css ? html.replace(FONTS_LINK_RE, () => `<style>${css}</style>`) : html;
-}
 
 function resolveAllowedOrigin(requestOrigin) {
   if (!requestOrigin) return ORIGIN;
@@ -87,7 +42,7 @@ const SCREEN_A4_H = 1123;
 // ── Read request body as string ──────────────────────────────────────────────
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    const chunks = [];
+    let data = '';
     let size = 0;
     req.on('data', chunk => {
       size += chunk.length;
@@ -95,10 +50,9 @@ function readBody(req) {
         req.destroy();
         return reject(new Error('Request body too large'));
       }
-      chunks.push(chunk);
+      data += chunk;
     });
-    // Decode once: a multi-byte character (Armenian letters) can straddle two chunks, and decoding each chunk separately corrupts it
-    req.on('end',   () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end',   () => resolve(data));
     req.on('error', reject);
   });
 }
@@ -286,10 +240,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ── Parse body ──
-  let html, filename, refNo, pageNumbers, lang;
+  let html, filename, refNo;
   try {
     const raw = await readBody(req);
-    ({ html, filename = isWordRoute ? 'document.docx' : 'document.pdf', refNo = '', pageNumbers = true, lang = 'en' } = JSON.parse(raw));
+    ({ html, filename = isWordRoute ? 'document.docx' : 'document.pdf', refNo = '' } = JSON.parse(raw));
   } catch (e) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ error: e.message || 'Invalid request' }));
@@ -299,7 +253,6 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(400, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ error: 'html field is required' }));
   }
-  html = inlineLocalFonts(html);
 
   const safeFilename = isWordRoute
     ? sanitizeFilename(filename, 'document', 'docx')
@@ -315,9 +268,7 @@ const server = http.createServer(async (req, res) => {
   let browser;
   try {
     if (isWordRoute) {
-      const pngPages = await renderA4PngPages(
-        html.replace('</head>', '<style>.pdf-flow-bottom { height: 19mm !important; }</style></head>')
-      );
+      const pngPages = await renderA4PngPages(html);
       const docxBuffer = createDocxFromPngPages(pngPages);
 
       res.writeHead(200, {
@@ -353,34 +304,25 @@ const server = http.createServer(async (req, res) => {
       },
       headerTemplate: '<div></div>',
       footerTemplate: `
-        <style>${getFooterFontsCss()}</style>
         <div style="
-          font-size: 9pt;
+          font-size: 8px;
           width: 100%;
           text-align: center;
-          font-family: Arial, Helvetica, 'Noto Sans Armenian', sans-serif;
+          font-family: Arial, Helvetica, sans-serif;
           color: rgba(10,15,30,0.52);
-          padding: 0;
+          padding: 5mm 0 0 0;
           margin: 0;
-          position: relative;
-          top: -8mm;
           box-sizing: border-box;
           line-height: 1.2;
           white-space: nowrap;
         ">
-          <div style="
-            margin: 1.5mm 12mm 0 12mm;
-            padding: 6.47mm 0 0 0;
-            border-top: 1px solid rgba(10,15,30,0.18);
-          ">
-            <strong style="color:rgba(10,15,30,0.62);">www.acnhs.am</strong>
-            &nbsp;&bull;&nbsp;
-            info@acnhs.am
-            &nbsp;&bull;&nbsp;
-            Ref:&nbsp;${safeRef}${pageNumbers === false ? '' : `
-            &nbsp;&bull;&nbsp;
-            ${lang === 'hy' ? '\u0537\u057B' : 'Page'}&nbsp;<span class="pageNumber"></span>&nbsp;${lang === 'hy' ? '/' : 'of'}&nbsp;<span class="totalPages"></span>`}
-          </div>
+          <strong style="color:rgba(10,15,30,0.62);">www.acnhs.am</strong>
+          &nbsp;&bull;&nbsp;
+          info@acnhs.am
+          &nbsp;&bull;&nbsp;
+          Ref:&nbsp;${safeRef}
+          &nbsp;&bull;&nbsp;
+          Page&nbsp;<span class="pageNumber"></span>&nbsp;of&nbsp;<span class="totalPages"></span>
         </div>`,
     });
 
