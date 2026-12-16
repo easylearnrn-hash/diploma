@@ -73,6 +73,10 @@ Secret `PORTAL_AUTH_ORIGINS` (comma list, default: the site + local dev origins)
 
 ## Transcript verification codes (QR)
 
+The verification page answers at both `www.acnhs.am/verify-transcript` and `www.acnhs.am/verify`. `verify.html` is an exact copy
+of `verify-transcript.html` rather than a redirect, so both open the page directly with `?code=` / `?ctrl=` / `?fp=` intact.
+After editing the page, run `cp verify-transcript.html verify.html`.
+
 The code printed on a transcript and encoded in its QR is issued by the server, never by the browser.
 
 - `portal-auth` action `transcript-codes`: the portal sends the student's session token (or, for an admin viewing a student,
