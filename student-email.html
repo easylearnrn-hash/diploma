@@ -627,6 +627,7 @@
 
     .side-account { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 12px 10px 2px; border-top: 1px solid var(--hairline); }
     .acct-avatar { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--gold-200); background: linear-gradient(135deg, rgba(201,168,76,.28), rgba(201,168,76,.08)); border: 1px solid rgba(201,168,76,.30); }
+    .acct-avatar.has-photo, .cmp-from-avatar.has-photo { background-size: cover; background-position: center 30%; background-repeat: no-repeat; color: transparent; }
     .acct-info { min-width: 0; }
     .acct-name { font-size: 12.5px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .acct-mail { font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1057,6 +1058,7 @@
   <script src="js/supabase.min.js"></script>
   <script src="js/supabase-config.js"></script>
   <script src="js/acnhs-seal-base64.js"></script>
+  <script src="js/student-photo.js"></script>
   <script>
     let db;
     let currentStudent = null;
@@ -1107,7 +1109,7 @@
       try {
         const { data, error } = await db
           .from('students')
-          .select('student_id, full_name, program, email, metadata')
+          .select('student_id, full_name, program, email, metadata, application_id')
           .eq('student_id', studentId)
           .single();
 
@@ -1137,6 +1139,12 @@
         document.getElementById('acctName').textContent = studentName;
         document.getElementById('acctMail').textContent = institutionalEmail;
         document.getElementById('acctAvatar').textContent = initialsFrom(studentName);
+        if (window.StudentPhoto) {
+          StudentPhoto.get(db, data.application_id).then(src => {
+            StudentPhoto.apply(document.getElementById('acctAvatar'), src);
+            StudentPhoto.apply(document.getElementById('composeAvatar'), src);
+          });
+        }
         document.getElementById('fromEmail').value = institutionalEmail;
         renderSignaturePreview();
       } catch (error) {

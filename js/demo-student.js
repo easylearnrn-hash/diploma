@@ -256,13 +256,8 @@
     credentials: { default_password: false, must_change_password: false, password_last_changed: ts(addDays(NOW, -150)) }
   };
 
-  // Placeholder portrait (initials on the ACNHS navy/gold palette)
-  var PHOTO = 'data:image/svg+xml;base64,' + btoa(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="380" viewBox="0 0 300 380">' +
-    '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c2444"/><stop offset="1" stop-color="#04111f"/></linearGradient></defs>' +
-    '<rect width="300" height="380" fill="url(#g)"/><circle cx="150" cy="140" r="62" fill="#c9a84c" opacity="0.9"/>' +
-    '<path d="M40 380c0-82 50-122 110-122s110 40 110 122z" fill="#c9a84c" opacity="0.9"/>' +
-    '<text x="150" y="156" text-anchor="middle" font-family="Georgia,serif" font-size="46" font-weight="700" fill="#04111f">HV</text></svg>');
+  // Demo student's portrait (served with the site)
+  var PHOTO = 'assets/test@acnhs.am.jpg';
 
   var student = {
     id: DEMO.recordId,
