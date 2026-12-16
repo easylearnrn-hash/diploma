@@ -106,4 +106,6 @@ The demo student ACNHS-9000001 has three real records in `public.transcripts` (m
 verify on any device: `TR-2026-ACNHS-9000001-20C370F6` (standard), `TR-2026-ACNHS-9000001-AC04DC39` (ministry) and
 `TR-2026-ACNHS-9000001-F1EDD07E` (US evaluation). The codes are fixed in `js/demo-student.js` (`DEMO_TRANSCRIPT`); keep them in
 sync if the records are ever replaced. Their SHA-256 fingerprints (`DEMO_TRANSCRIPT.fingerprints`) are stored in
-`document_fingerprint`, so the QR and manual fingerprint checks work too. To withdraw them: `update public.transcripts set status = 'revoked' where student_id = 'ACNHS-9000001';`
+`document_fingerprint`, so the QR and manual fingerprint checks work too.
+Its acceptance letter (control number `ACNHS-CTRL-9000001`, also in `js/demo-student.js`) is answered by
+`public.verify_application` (`supabase/application-verification.sql`), because the demo has no row in `applications`. To withdraw them: `update public.transcripts set status = 'revoked' where student_id = 'ACNHS-9000001';`

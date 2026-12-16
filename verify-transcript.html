@@ -444,13 +444,17 @@ async function checkApplicationStatus() {
       throw new Error('Failed to initialize Supabase client');
     }
     
-    // Query database - check both control_number and reference_number
-    // First try control_number (if column exists after migration)
-    let { data, error } = await supabase
-      .from('applications')
-      .select('reference_number, control_number, status')
-      .or(`control_number.eq.${controlNumber},reference_number.eq.${controlNumber}`)
-      .maybeSingle();
+    // One exact control or reference number (public.verify_application, supabase/application-verification.sql);
+    // the direct table lookup is kept only for a database where the function has not been created yet
+    let { data, error } = await supabase.rpc('verify_application', { p_control: controlNumber });
+    if (error && /verify_application|PGRST202|42883/.test(`${error.code} ${error.message}`)) {
+      ({ data, error } = await supabase
+        .from('applications')
+        .select('reference_number, control_number, status')
+        .or(`control_number.eq.${controlNumber},reference_number.eq.${controlNumber}`)
+        .maybeSingle());
+    }
+    if (Array.isArray(data)) data = data[0] || null;
     
     loading.classList.remove('active');
     

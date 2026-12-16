@@ -532,6 +532,12 @@
       }
       return [];
     },
+    verify_application: function (args) {
+      var v = String((args && args.p_control) || '').trim().toUpperCase();
+      return v === application.control_number || v === application.reference_number
+        ? [{ reference_number: application.reference_number, control_number: application.control_number, status: 'ENROLLED' }]
+        : [];
+    },
     verify_transcript_document: function (args) {
       var code = String((args && args.p_code) || '').trim().toUpperCase();
       var given = String((args && args.p_fingerprint) || '').replace(/[^0-9a-f]/gi, '').toUpperCase();
