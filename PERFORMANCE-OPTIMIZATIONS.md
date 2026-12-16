@@ -191,6 +191,26 @@ function closePreviewModal() {
 
 ---
 
+## 📄 Document generation (ID card, transcripts, acceptance letter)
+
+Measured on the demo student and a real student (December 2026):
+
+| Step | Before | After |
+|------|--------|-------|
+| ID card "Download PDF" | 4.8 s (PNG, re-compressed by jsPDF in JavaScript) | 0.3–0.6 s (JPEG q=0.98, same 6× resolution) |
+| ID card opened from the portal, real student | 3–6 s (the whole application row, up to ~10 MB) | 0.5–0.8 s |
+| Acceptance letter data | ~3 s (full row, or 30 `payload->>key` extractions) | ~0.4 s (`application_light` view) |
+| Transcript "Download Secure PDF" | fixed 0.5 s pause, up to 5 s waiting for the remote QR image | ~0.35 s |
+
+What changed:
+- **No PNG in PDFs.** jsPDF compresses PNG images in JavaScript, which takes seconds. JPEG is embedded as is. Use `image: { type: 'jpeg', quality: 0.97–0.98 }`.
+- **QR codes drawn in the browser** (`js/qrcode.min.js` + `js/qr-local.js`, `ACNHS_QR.dataUrl(text, px)`), not downloaded from api.qrserver.com. They are instant, work offline, and the PDF renderer can always draw them. Remote QR remains a fallback only.
+- **Never `select('*')` from `applications` for a document.** `payload` holds the uploaded documents and the photo as base64. Read `public.application_light` instead (`supabase/application-light-view.sql`): it returns the payload without them. Many `payload->>key` selects are also slow, because each one decompresses the whole payload.
+- **Photo once per session.** `js/student-photo.js` keeps the portrait in sessionStorage, and windows opened from the portal (the ID card) reuse it. It is cleared on logout or when the tab closes.
+- **PDF library preloaded.** `js/html2pdf.bundle.min.js` (~900 KB) starts loading in the background when the Transcript/Documents tab, the ID card or the letter is shown, so Download starts at once.
+- **JsBarcode served locally** (`js/JsBarcode.all.min.js`) instead of from a CDN.
+- **Transcript PDF fixes.** The capture is made from the top of the page with the copy at the left edge, without `windowWidth`; with it, pages came out shifted or blank when the page was scrolled. Inline-block image boxes and filtered or nested-opacity watermarks are adjusted on the export copy only, so the QR and watermark print correctly.
+
 ## 🎛️ Advanced: Manual Control
 
 Users who prefer visual effects can keep `prefers-reduced-motion` disabled. The page will:

@@ -3785,6 +3785,8 @@ function showStudentPhoto(profile) {
 <!-- Transcript Verification Service -->
 <script src="js/transcript-verification.js"></script>
 <script src="js/acceptance-letter-data.js"></script>
+<script src="js/qrcode.min.js"></script>
+<script src="js/qr-local.js"></script>
 <script src="js/student-photo.js"></script>
 
 <script>
@@ -3798,7 +3800,8 @@ function generateQRCode(text, imageId, size = 100) {
   img.alt = 'Generating QR…';
   img.style.opacity = '0.4';
 
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(text)}&format=png&margin=0&cacheBust=${Date.now()}`;
+  const localQr = window.ACNHS_QR ? ACNHS_QR.dataUrl(text, size) : '';
+  const qrUrl = localQr || `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(text)}&format=png&margin=0`;
 
   img.onload = () => {
     img.dataset.qrLoaded = 'true';
@@ -3814,9 +3817,25 @@ function generateQRCode(text, imageId, size = 100) {
     img.src = 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="100%" height="100%" fill="#f8fafc"/><text x="50%" y="50%" font-family='monospace' font-size='10' fill='#0f172a' text-anchor='middle'>QR ERR</text></svg>`);
   };
 
-  img.crossOrigin = 'anonymous';
-  img.referrerPolicy = 'no-referrer';
+  if (!localQr) { img.crossOrigin = 'anonymous'; img.referrerPolicy = 'no-referrer'; }
   img.src = qrUrl;
+}
+
+// The PDF library (~900 KB) is fetched in the background as soon as a page that produces documents is opened,
+// so Download does not wait for it
+let pdfLibraryPromise = null;
+function preloadPdfLibrary() {
+  if (typeof html2pdf !== 'undefined') return Promise.resolve();
+  if (!pdfLibraryPromise) {
+    pdfLibraryPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'js/html2pdf.bundle.min.js';
+      s.onload = resolve;
+      s.onerror = () => { pdfLibraryPromise = null; reject(new Error('PDF library failed to load')); };
+      document.head.appendChild(s);
+    });
+  }
+  return pdfLibraryPromise;
 }
 
 const TODAY_ISO = new Date().toISOString().split('T')[0];
@@ -5634,12 +5653,7 @@ function renderFinancialPanels(financial = {}) {
   }
 }
 
-// The student's application row, fetched once (only the columns the acceptance letter needs; the payload's large uploads are skipped)
-const ACCEPTANCE_APP_COLUMNS = ['id', 'reference_number', 'control_number', 'document_id', 'verification_hash', 'applicant_name', 'program', 'start_term',
-  'submission_date', 'status', 'status_updated_at', 'status_history', 'date_of_birth',
-  ...['applicantName', 'firstName', 'lastName', 'gender', 'nationality', 'addressLine', 'address', 'address2', 'city', 'state', 'zipCode', 'country',
-    'isTransferStudent', 'startTerm', 'startDate', 'programChoice', 'program', 'dob', 'dobIso', 'dateOfBirth', 'studentId', 'controlNumber', 'referenceNumber', 'submissionDate']
-    .map(k => `p_${k}:payload->>${k}`)].join(',');
+// The student's application row, fetched once with only the columns the acceptance letter needs (ACCEPTANCE_LETTER_APP_COLUMNS)
 
 function loadAcceptanceApplication() {
   if (!portalState.acceptanceApplication) {
@@ -5652,12 +5666,7 @@ function loadAcceptanceApplication() {
         appId = data?.application_id;
       }
       if (!appId) return null;
-      const { data, error } = await supabase.from('applications').select(ACCEPTANCE_APP_COLUMNS).eq('id', appId).maybeSingle();
-      if (error) throw error;
-      if (!data) return null;
-      const payload = { ...(data.payload && typeof data.payload === 'object' ? data.payload : {}) };
-      Object.keys(data).filter(k => k.startsWith('p_')).forEach(k => { if (data[k] != null && data[k] !== '') payload[k.slice(2)] = data[k]; delete data[k]; });
-      return { ...data, payload };
+      return fetchAcceptanceApplication(supabase, appId);
     })().catch(err => { portalState.acceptanceApplication = null; throw err; });
   }
   return portalState.acceptanceApplication;
@@ -5855,7 +5864,8 @@ function handleDocumentAction(action = 'view', documentId) {
     const left = (screen.width - width) / 2;
     const top = (screen.height - height) / 2;
     window.open(
-      `student-card.html?studentId=${encodeURIComponent(studentId || '')}`,
+      `student-card.html?studentId=${encodeURIComponent(studentId || '')}` +
+        (portalState.profile?.application_id ? `&app=${encodeURIComponent(portalState.profile.application_id)}` : ''),
       'StudentIDCard',
       `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
     );
@@ -6702,6 +6712,10 @@ function showTab(eventOrName, maybeTabName) {
   const trigger = triggerEvent?.currentTarget || triggerEvent?.target || null;
   const requestedTab = inferredTab || trigger?.dataset?.tab || 'dashboard';
   if (trigger && trigger.disabled) return;
+  if (requestedTab === 'transcript' || requestedTab === 'documents') {
+    const warm = () => preloadPdfLibrary().catch(() => {});
+    if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 2000 }); else setTimeout(warm, 300);
+  }
 
   document.querySelectorAll('.portal-panel').forEach(panel => {
     const isActive = panel.id === requestedTab;
@@ -6844,10 +6858,8 @@ async function downloadTranscript(){
   printWindow.document.close();
   printWindow.focus();
 
-  // Trigger PDF download after layout settles
-  setTimeout(()=>{
-    requestAnimationFrame(()=>generateTranscriptPDF(template.templateId, template.pdfFilename));
-  },500);
+  // Capture once the popup has laid out (two frames), not after a fixed pause
+  requestAnimationFrame(() => requestAnimationFrame(() => generateTranscriptPDF(template.templateId, template.pdfFilename)));
 
   logPortalActivity('download', 'transcript', `Downloaded ${describeTranscriptVersion(version)}`, {
     version,
@@ -8118,11 +8130,9 @@ async function submitProfileRequest() {
 
 function generateTranscriptPDF(transcriptId='transcriptDocument', filename='ACNHS_Official_Transcript'){
   if(typeof html2pdf==='undefined'){
-    const s = document.createElement('script');
-    s.src = 'js/html2pdf.bundle.min.js';
-    s.onload = () => generateTranscriptPDF(transcriptId, filename);
-    s.onerror = () => showCustomAlert('⚠️ Failed to load PDF library. Please refresh and try again.', 'error');
-    document.head.appendChild(s);
+    preloadPdfLibrary()
+      .then(() => generateTranscriptPDF(transcriptId, filename))
+      .catch(() => showCustomAlert('⚠️ Failed to load PDF library. Please refresh and try again.', 'error'));
     return;
   }
 
@@ -8140,33 +8150,34 @@ function generateTranscriptPDF(transcriptId='transcriptDocument', filename='ACNH
   }
 
   const clone=transcript.cloneNode(true);
-  clone.style.display='block';
-  clone.style.position='relative';
-  clone.style.margin='0 auto';
-  clone.style.width='816px';
-  clone.style.maxWidth='816px';
-  clone.style.minHeight='1056px';
-  clone.style.height='auto';
+  clone.style.cssText='display:block;position:relative;margin:0;width:816px;max-width:816px;min-height:1056px;height:auto';
+  // The canvas renderer drops an element's opacity when it also has a CSS filter (the watermark would print solid)
+  clone.querySelectorAll('[style*="filter"]').forEach(el=>{ el.style.filter='none'; });
 
+  // Laid out at its real width at the left edge: a centred copy (or a windowWidth override) shifts the capture sideways
   const wrapper=document.createElement('div');
-  wrapper.style.position='fixed';
-  wrapper.style.top='0';
-  wrapper.style.left='0';
-  wrapper.style.width='100%';
-  wrapper.style.height='100%';
-  wrapper.style.padding='0';
-  wrapper.style.background='#ffffff';
-  wrapper.style.zIndex='-1';
-  wrapper.style.display='flex';
-  wrapper.style.alignItems='flex-start';
-  wrapper.style.justifyContent='center';
+  wrapper.style.cssText='position:fixed;top:0;left:0;width:816px;padding:0;background:#ffffff;z-index:-1';
   wrapper.appendChild(clone);
   document.body.appendChild(wrapper);
+  // Canvas-renderer workarounds, applied to the export copy only (the printed design is unchanged):
+  //  - an image inside an inline-block box is not drawn (the QR codes): the box becomes a centred block of the same size
+  //  - nested opacity (watermark box + image) is not multiplied: folded into the box
+  clone.querySelectorAll('img').forEach(img=>{
+    const box=img.parentElement;
+    if(box && box!==clone && getComputedStyle(box).display==='inline-block'){
+      box.style.display='block'; box.style.width='fit-content'; box.style.marginLeft='auto'; box.style.marginRight='auto';
+    }
+    const own=parseFloat(img.style.opacity);
+    const holder=img.parentElement;
+    if(own<1 && holder && holder!==clone && parseFloat(holder.style.opacity)<1){
+      holder.style.opacity=String(parseFloat(holder.style.opacity)*own); img.style.opacity='1';
+    }
+  });
 
   const options={
     filename:`${filename}.pdf`,
     margin:[0,0,0,0],
-    image:{type:'jpeg',quality:1},
+    image:{type:'jpeg',quality:0.97},
     html2canvas:{
       scale:3,
       useCORS:true,
@@ -8174,16 +8185,21 @@ function generateTranscriptPDF(transcriptId='transcriptDocument', filename='ACNH
       letterRendering:true,
       allowTaint:false,
       logging:false,
-      windowWidth:816,
-      windowHeight:1056
+      scrollX:0,
+      scrollY:0
     },
     jsPDF:{unit:'pt',format:'letter',orientation:'portrait'},
     pagebreak:{mode:['css','legacy'],avoid:['tr','h2']}
   };
 
+  // The capture is offset by the page's scroll position (the Transcript tab is usually scrolled), so export from the top
+  const restoreScroll=[window.scrollX, window.scrollY];
+  window.scrollTo(0,0);
   html2pdf().set(options).from(clone).save().then(()=>{
+    window.scrollTo(restoreScroll[0], restoreScroll[1]);
     document.body.removeChild(wrapper);
   }).catch(err=>{
+    window.scrollTo(restoreScroll[0], restoreScroll[1]);
     console.error('Transcript PDF download failed', err);
     
     // Check if it's a security error

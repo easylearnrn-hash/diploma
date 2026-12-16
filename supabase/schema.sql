@@ -194,6 +194,8 @@ GRANT EXECUTE ON FUNCTION public.verify_transcript(text) TO anon, authenticated,
 ALTER TABLE public.transcripts ADD COLUMN IF NOT EXISTS content_hash text;
 ALTER TABLE public.transcripts ADD COLUMN IF NOT EXISTS document_fingerprint text;
 
+-- Application without its uploaded documents/photo (several MB per row) for document pages: see supabase/application-light-view.sql
+
 -- Insert sample transcript for testing (idempotent)
 INSERT INTO public.transcripts (
     verification_code,

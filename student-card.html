@@ -278,7 +278,7 @@ body{
 </style>
 
 <!-- JsBarcode Library for Barcode Generation -->
-<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+<script src="js/JsBarcode.all.min.js"></script>
 
 </head>
 
@@ -388,6 +388,7 @@ body{
 <!-- Supabase CDN -->
 <script src="js/supabase.min.js"></script>
 <script src="js/supabase-config.js"></script>
+<script src="js/student-photo.js"></script>
 <script>
 // Get student data from URL parameters or parent window
 async function loadStudentData() {
@@ -406,6 +407,30 @@ async function loadStudentData() {
     // If we have a studentId, fetch from database
     if (studentId) {
       const supabase = initSupabase();
+
+      // Only the fields the card shows (the full application row also carries the uploaded documents, several MB). The photo comes
+      // from js/student-photo.js, which keeps it for the session, so a card opened from the portal shows it without downloading it again.
+      const cardKeys = ['applicantPhotoUrl', 'photo', 'photoUpload', 'group', 'card_number', 'dateOfBirth', 'date_of_birth', 'dob'];
+      // application_light = the application without its uploaded documents and photo (supabase/application-light-view.sql)
+      const cardFields = (id) => supabase.from('application_light').select('id,payload').eq('id', id).maybeSingle()
+        .then(res => {
+          if (!res.error) {
+            const p = res.data?.payload || {};
+            const row = { id: res.data?.id, photoMetaUrl: p.applicantPhotoMeta?.url, };
+            cardKeys.forEach(k => { row[k] = p[k]; });
+            return { data: res.data ? row : null };
+          }
+          return supabase.from('applications')
+            .select(['id', ...cardKeys.map(k => `${k}:payload->>${k}`), 'photoMetaUrl:payload->applicantPhotoMeta->>url'].join(','))
+            .eq('id', id).maybeSingle();
+        });
+      const loadApplication = (id) => Promise.all([
+        cardFields(id),
+        window.StudentPhoto ? StudentPhoto.get(supabase, id) : Promise.resolve('')
+      ]);
+      // The portal passes the application id, so the application is requested together with the student record
+      const appHint = urlParams.get('app');
+      const early = /^[0-9a-f-]{36}$/i.test(appHint || '') ? loadApplication(appHint) : null;
       
       // Fetch student data
       const { data: studentData, error: studentError } = await supabase
@@ -427,11 +452,22 @@ async function loadStudentData() {
       let photoFromApp = null;
       
       if (studentData.application_id) {
-        const { data: appData } = await supabase
-          .from('applications')
-          .select('*')
-          .eq('id', studentData.application_id)
-          .single();
+        const [{ data: slim }, sharedPhoto] = await (early && appHint === studentData.application_id
+          ? early
+          : loadApplication(studentData.application_id));
+        let appData = null;
+        if (slim) {
+          const payload = {};
+          cardKeys.forEach(k => { if (slim[k] != null && slim[k] !== '') payload[k] = slim[k]; });
+          if (slim.photoMetaUrl) payload.applicantPhotoMeta = { url: slim.photoMetaUrl };
+          if (sharedPhoto && !payload.applicantPhotoUrl) payload.applicantPhoto = sharedPhoto;
+          appData = { payload };
+          // Old records kept the portrait only in the credentials screenshot column: fetched only when nothing else exists
+          if (!payload.applicantPhotoUrl && !payload.applicantPhoto && !payload.photo && !payload.photoUpload && !payload.applicantPhotoMeta) {
+            const { data: shot } = await supabase.from('applications').select('credentials_screenshot').eq('id', studentData.application_id).maybeSingle();
+            if (shot?.credentials_screenshot) appData.credentials_screenshot = shot.credentials_screenshot;
+          }
+        }
         
         if (appData) {
           applicationData = appData.payload;
@@ -942,18 +978,32 @@ async function buildPdfStage(k) {
   return { holder, stage };
 }
 
+// Fetched in the background once the card is shown, so Download PDF starts immediately
+const PDF_FONTS = ["700 10px 'Playfair Display'", "800 10px 'Playfair Display'", "700 10px Inter", "800 10px Inter",
+  "600 10px 'IBM Plex Mono'", "20px 'Mrs Saint Delafield'"];
+let pdfToolsReady = null;
+function warmPdfTools() {
+  if (!pdfToolsReady) {
+    pdfToolsReady = Promise.all([
+      typeof html2pdf === 'undefined' ? loadScriptOnce('js/html2pdf.bundle.min.js') : null,
+      document.fonts ? Promise.all(PDF_FONTS.map(f => document.fonts.load(f).catch(() => null))) : null
+    ]).catch(err => { pdfToolsReady = null; throw err; });
+  }
+  return pdfToolsReady;
+}
+window.addEventListener('load', () => {
+  const warm = () => warmPdfTools().catch(() => {});
+  if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 2500 }); else setTimeout(warm, 500);
+});
+
 async function downloadCardPdf(btn) {
   const label = btn?.querySelector('span');
   const reset = () => { if (btn) { btn.disabled = false; if (label) label.textContent = 'Download PDF'; } };
   if (btn) { btn.disabled = true; if (label) label.textContent = 'Preparing…'; }
   let holder = null, restoreScroll = null;
   try {
-    if (typeof html2pdf === 'undefined') await loadScriptOnce('js/html2pdf.bundle.min.js');
-    if (document.fonts) {
-      await Promise.all(["700 10px 'Playfair Display'", "800 10px 'Playfair Display'", "700 10px Inter", "800 10px Inter",
-        "600 10px 'IBM Plex Mono'", "20px 'Mrs Saint Delafield'"].map(f => document.fonts.load(f).catch(() => null)));
-      await document.fonts.ready;
-    }
+    await warmPdfTools();
+    if (document.fonts) await document.fonts.ready;
     const k = 6;
     // The capture is offset by the page's scroll position, so export from the top
     restoreScroll = [window.scrollX, window.scrollY];
@@ -966,7 +1016,7 @@ async function downloadCardPdf(btn) {
     await html2pdf().set({
       margin: 0,
       filename: `ACNHS-Student-ID-${id}.pdf`,
-      image: { type: 'png' },
+      image: { type: 'jpeg', quality: 0.98 },
       html2canvas: { scale: k, useCORS: true, scrollX: 0, scrollY: 0, backgroundColor: '#050b18', logging: false, letterRendering: true },
       jsPDF: { unit: 'mm', format: [wMm, hMm], orientation: 'portrait', compress: true },
       pagebreak: { mode: [] }

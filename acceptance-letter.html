@@ -33,6 +33,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Mrs+Saint+Delafield&family=Noto+Serif+Armenian:wght@400;600;700&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/cookie-consent.css">
   <script src="./js/acnhs-logo-base64.js"></script>
+  <script src="js/qrcode.min.js"></script>
+  <script src="js/qr-local.js"></script>
 
   <style>
     * { box-sizing: border-box; }
@@ -343,9 +345,10 @@
 
         const qr = document.getElementById('qrCodeImage');
         if (qr) {
-          const url = d.qrCodeUrl || (d.controlNumber
-            ? `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=0&data=${encodeURIComponent('https://www.acnhs.am/verify?ctrl=' + d.controlNumber)}`
-            : '');
+          // Drawn in the page (instant, offline); the remote QR service is only a fallback
+          const verifyUrl = d.controlNumber ? 'https://www.acnhs.am/verify?ctrl=' + d.controlNumber : '';
+          const url = (verifyUrl && window.ACNHS_QR && ACNHS_QR.dataUrl(verifyUrl, 88)) || d.qrCodeUrl ||
+            (verifyUrl ? `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=0&data=${encodeURIComponent(verifyUrl)}` : '');
           if (url) qr.src = url; else qr.removeAttribute('src');
           qr.alt = `Verification QR for ${d.controlNumber || 'this letter'}`;
         }
@@ -409,10 +412,16 @@
         return img;
       }
 
+      let pdfLibrary = null;
+      function loadPdfLibrary() {
+        if (typeof html2pdf !== 'undefined') return Promise.resolve();
+        if (!pdfLibrary) pdfLibrary = loadScript('js/html2pdf.bundle.min.js').catch(err => { pdfLibrary = null; throw err; });
+        return pdfLibrary;
+      }
+
       // A4 PDF of the page exactly as shown (also used by the admin page to store the generated letter)
       async function acceptanceLetterPdfBlob() {
-        await window.acceptanceLetterReady;
-        if (typeof html2pdf === 'undefined') await loadScript('js/html2pdf.bundle.min.js');
+        await Promise.all([window.acceptanceLetterReady, loadPdfLibrary()]);
         const page = document.getElementById('acceptancePage');
         const sig = page.querySelector('.signature');
         const sigImg = sig ? signatureAsImage(sig, 4) : null;
@@ -466,6 +475,12 @@
       window.acceptanceLetterReady = renderAcceptanceLetter(letterData)
         .then(() => Promise.all([document.fonts ? document.fonts.ready : null, waitForImages()]))
         .catch(err => console.error('Acceptance letter render failed', err));
+
+      // Fetched in the background once the letter is shown, so Download PDF starts immediately
+      window.acceptanceLetterReady.then(() => {
+        const warm = () => loadPdfLibrary().catch(() => {});
+        if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 2000 }); else setTimeout(warm, 300);
+      });
 
       if (/(^|[#&])download\b/.test(location.hash.slice(1))) {
         window.acceptanceLetterReady.then(() => window.downloadAcceptanceLetterPdf());

@@ -173,6 +173,42 @@
     };
   }
 
+  // Only the columns the letter needs: application rows also hold the uploaded documents and screenshots (up to ~10 MB)
+  var APP_COLUMNS = ['id', 'reference_number', 'control_number', 'document_id', 'verification_hash', 'applicant_name', 'program', 'start_term',
+    'submission_date', 'status', 'status_updated_at', 'status_history', 'date_of_birth'].concat(
+    ['applicantName', 'firstName', 'middleName', 'lastName', 'full_name', 'gender', 'nationality', 'addressLine', 'address', 'address2', 'city', 'state',
+      'zipCode', 'country', 'isTransferStudent', 'startTerm', 'startDate', 'programChoice', 'program', 'dob', 'dobIso', 'date_of_birth', 'dateOfBirth',
+      'studentId', 'documentId', 'controlNumber', 'referenceNumber', 'submissionDate', 'verificationHash']
+      .map(function (k) { return 'p_' + k + ':payload->>' + k; })).join(',');
+
+  // Folds the p_* columns of a row selected with ACCEPTANCE_LETTER_APP_COLUMNS back into row.payload
+  function normalizeAcceptanceApplication(row) {
+    if (!row) return null;
+    var out = {}, payload = Object.assign({}, obj(row.payload));
+    Object.keys(row).forEach(function (k) {
+      if (k.indexOf('p_') === 0) { if (row[k] != null && row[k] !== '') payload[k.slice(2)] = row[k]; }
+      else out[k] = row[k];
+    });
+    out.payload = payload;
+    return out;
+  }
+
+  // The application without its uploaded documents and photo (view public.application_light, supabase/application-light-view.sql);
+  // falls back to selecting the letter's fields from public.applications if the view is not there
+  function fetchAcceptanceApplication(client, id) {
+    if (!client || !id) return Promise.resolve(null);
+    return client.from('application_light').select('*').eq('id', id).maybeSingle().then(function (res) {
+      if (!res.error) return normalizeAcceptanceApplication(res.data);
+      return client.from('applications').select(APP_COLUMNS).eq('id', id).maybeSingle().then(function (old) {
+        if (old.error) throw old.error;
+        return normalizeAcceptanceApplication(old.data);
+      });
+    });
+  }
+
+  root.ACCEPTANCE_LETTER_APP_COLUMNS = APP_COLUMNS;
+  root.fetchAcceptanceApplication = fetchAcceptanceApplication;
+  root.normalizeAcceptanceApplication = normalizeAcceptanceApplication;
   root.buildAcceptanceLetterData = buildAcceptanceLetterData;
   root.acceptanceLetterDecisionDate = function (application, studentRecord) {
     var d = decisionDate(obj(application), obj(studentRecord));

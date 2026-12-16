@@ -402,6 +402,7 @@
   var TABLES = {
     students: [student],
     applications: [application],
+    application_light: [application],
     student_grades: grades,
     transfer_credits: transfers,
     certificates: certificates,
