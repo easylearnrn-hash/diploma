@@ -167,7 +167,7 @@
       officerTitle: 'Chief Executive Officer',
       hash: first(app.verification_hash, p.verificationHash),
       qrCodeUrl: control
-        ? 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=0&data=' + encodeURIComponent('https://www.acnhs.am/verify-transcript?ctrl=' + control)
+        ? 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=0&data=' + encodeURIComponent('https://www.acnhs.am/verify?ctrl=' + control)
         : '',
       isVoid: VOID_STATUSES.indexOf(status) !== -1
     };

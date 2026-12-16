@@ -6,7 +6,7 @@ The acceptance letter system uses **ONE SINGLE TEMPLATE** (`acceptance-letter.ht
 ## Current design (December 2026)
 
 - **Template:** `acceptance-letter.html` is a bilingual (Armenian / English) state-format A4 letter. It has guilloche borders, a seal
-  watermark, microprint and the CEO signature. It also shows the College seal, a verification QR (`verify-transcript?ctrl=<control no.>`)
+  watermark, microprint and the CEO signature. It also shows the College seal, a verification QR (`www.acnhs.am/verify?ctrl=<control no.>`, which forwards to `verify-transcript.html`)
   and a SHA-256 content digest of the particulars. With no data it shows a "SPECIMEN" overlay instead of sample applicant details.
   It has **Print** and **Download PDF** buttons. The PDF is an exact one-page A4 capture, also used by the admin "Generate" button
   through `window.acceptanceLetterPdfBlob()`.
