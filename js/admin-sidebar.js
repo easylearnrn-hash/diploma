@@ -53,155 +53,62 @@
     const userRole = sessionStorage.getItem('userRole') || localStorage.getItem('userRole') || 'Administrator';
     const initials = userName.split(' ').map(n => n.charAt(0)).join('').toUpperCase().slice(0, 2);
 
-    // Define menu items with their required permissions
-    const menuItems = [
-      { 
-        href: 'admin-home.html', 
-        icon: '🏠', 
-        text: 'Dashboard', 
-        permission: null // Always visible
-      },
-      { 
-        href: 'admin-applications.html', 
-        icon: '📋', 
-        text: 'Applications', 
-        permission: 'view_applications'
-      },
-      { 
-        href: 'info.html', 
-        icon: '🗂️', 
-        text: 'All Applicants', 
-        permission: 'view_applications'
-      },
-      { 
-        href: 'admin-forms.html', 
-        icon: '📝', 
-        text: 'Student Services', 
-        permission: 'view_applications'
-      },
-      { 
-        href: 'email-system.html', 
-        icon: '💬', 
-        text: 'Email System', 
-        permission: 'send_emails'
-      },
-      { 
-        href: 'verify-transcript.html', 
-        icon: '✓', 
-        text: 'Verification', 
-        permission: 'view_applications' // Same as applications
-      },
-      { 
-        href: 'admin-students.html', 
-        icon: '📖', 
-        text: 'Students', 
-        permission: 'view_applications'
-      },
-      { 
-        href: 'admin-payments.html', 
-        icon: '💳', 
-        text: 'Payments', 
-        permission: 'view_applications'
-      },
-      { 
-        href: 'admin-hub.html', 
-        icon: '🎯', 
-        text: 'Admin Hub', 
-        permission: null, // Checks internally for specific admins
-        allowedEmails: ['hrachfilm@gmail.com', 's.gharibyan@acnhs.am']
-      },
-      { 
-        href: 'admin-users.html', 
-        icon: '👥', 
-        text: 'User Management', 
-        permission: 'manage_users'
-      },
-      { 
-        href: 'help-grading.html', 
-        icon: '📊', 
-        text: 'Grading Calc', 
-        permission: 'view_reports'
-      },
-      { 
-        href: 'admin-test-grades.html', 
-        icon: '🏆', 
-        text: 'Test Grades', 
-        permission: 'view_reports'
-      },
-      { 
-        href: 'certificate.html', 
-        icon: '🏅', 
-        text: 'Certificates', 
-        permission: 'view_reports'
-      },
-      { 
-        href: 'documents.html', 
-        icon: '📜', 
-        text: 'Documents', 
-        permission: 'view_reports'
-      }, 
-      {
-        href: 'Export.html',
-        icon: '📤',
-        text: 'Export',
-        permission: 'view_reports'
-      },
-      { 
-        href: 'admin-analytics.html', 
-        icon: '📈', 
-        text: 'Analytics', 
-        permission: null, // Admin-only via email check
-        allowedEmails: ['hrachfilm@gmail.com', 's.gharibyan@acnhs.am', 'Hrachfilm@gmail.com']
-      },
-      { 
-        href: 'help-appeals.html', 
-        icon: '⚖️', 
-        text: 'Appeals', 
-        permission: 'edit_applications'
-      },
-      { 
-        href: 'notes.html', 
-        icon: '📚', 
-        text: 'All Notes', 
-        permission: null,
-        allowedEmails: ['hrachfilm@gmail.com', 'Hrachfilm@gmail.com']
-      },
-      { 
-        href: '#', 
-        icon: '⚙️', 
-        text: 'Settings', 
-        permission: null, // Always visible
-        id: 'settingsMenuItem'
-      }
+    // Menu items grouped by workflow (admissions → students → academics → records → system), each with its required permission
+    const ADMIN_HUB_EMAILS = ['hrachfilm@gmail.com', 's.gharibyan@acnhs.am'];
+    const menuSections = [
+      { title: 'Overview', items: [
+        { href: 'admin-home.html', icon: '🏠', text: 'Dashboard', permission: null },
+        { href: 'admin-analytics.html', icon: '📈', text: 'Analytics', permission: null, allowedEmails: ADMIN_HUB_EMAILS }
+      ] },
+      { title: 'Admissions', items: [
+        { href: 'admin-applications.html', icon: '📋', text: 'Applications', permission: 'view_applications' },
+        { href: 'info.html', icon: '🗂️', text: 'All Applicants', permission: 'view_applications' },
+        { href: 'admin-payments.html', icon: '💳', text: 'Payments', permission: 'view_applications' }
+      ] },
+      { title: 'Students', items: [
+        { href: 'admin-students.html', icon: '📖', text: 'Students', permission: 'view_applications' },
+        { href: 'admin-forms.html', icon: '📝', text: 'Student Services', permission: 'view_applications' },
+        { href: 'help-appeals.html', icon: '⚖️', text: 'Appeals', permission: 'edit_applications' }
+      ] },
+      { title: 'Academics', items: [
+        { href: 'admin-hub.html', icon: '🎯', text: 'Admin Hub', permission: null, allowedEmails: ADMIN_HUB_EMAILS },
+        { href: 'admin-test-grades.html', icon: '🏆', text: 'Test Grades', permission: 'view_reports' },
+        { href: 'help-grading.html', icon: '📊', text: 'Grading Calc', permission: 'view_reports' },
+        { href: 'notes.html', icon: '📚', text: 'All Notes', permission: null, allowedEmails: ['hrachfilm@gmail.com'] }
+      ] },
+      { title: 'Records & Documents', items: [
+        { href: 'documents.html', icon: '📜', text: 'Documents', permission: 'view_reports' },
+        { href: 'certificate.html', icon: '🏅', text: 'Certificates', permission: 'view_reports' },
+        { href: 'verify-transcript.html', icon: '✓', text: 'Verification', permission: 'view_applications' },
+        { href: 'Export.html', icon: '📤', text: 'Export', permission: 'view_reports' }
+      ] },
+      { title: 'System', items: [
+        { href: 'email-system.html', icon: '💬', text: 'Email System', permission: 'send_emails' },
+        { href: 'admin-users.html', icon: '👥', text: 'User Management', permission: 'manage_users' },
+        { href: '#', icon: '⚙️', text: 'Settings', permission: null, id: 'settingsMenuItem' }
+      ] }
     ];
 
-    // Filter menu items based on permissions
-    console.log('🔧 Filtering menu items...');
-    const navItemsHTML = menuItems
-      .filter(item => {
-        // Check for email-specific access
-        if (item.allowedEmails) {
-          const currentEmail = (sessionStorage.getItem('userEmail') || localStorage.getItem('userEmail') || '').toLowerCase();
-          const hasEmailAccess = item.allowedEmails.some(email => email.toLowerCase() === currentEmail);
-          console.log(`${hasEmailAccess ? '✅' : '❌'} ${item.text}: ${hasEmailAccess ? 'VISIBLE' : 'HIDDEN'} (email check: ${currentEmail})`);
-          return hasEmailAccess;
-        }
-        
-        if (!item.permission) {
-          console.log(`✅ ${item.text}: Always visible (no permission required)`);
-          return true;
-        }
-        const hasAccess = hasPermission(item.permission) || isMainAdmin();
-        console.log(`${hasAccess ? '✅' : '❌'} ${item.text}: ${hasAccess ? 'VISIBLE' : 'HIDDEN'} (requires: ${item.permission})`);
-        return hasAccess;
-      })
-      .map(item => `
+    const currentEmail = (sessionStorage.getItem('userEmail') || localStorage.getItem('userEmail') || '').toLowerCase();
+    const canSee = (item) => {
+      if (item.allowedEmails) return item.allowedEmails.some(email => email.toLowerCase() === currentEmail);
+      if (!item.permission) return true;
+      return hasPermission(item.permission) || isMainAdmin();
+    };
+    const itemHTML = (item) => `
         <a href="${item.href}" class="nav-item ${currentPage === item.href ? 'active' : ''}" data-tooltip="${item.text}" ${item.id ? `id="${item.id}"` : ''}>
           <span class="icon">${item.icon}</span>
           <span class="text">${item.text}</span>
           ${item.href === 'admin-forms.html' ? '<span class="nav-badge" id="formsNavBadge" style="display:none">0</span>' : ''}
-        </a>
-      `).join('');
+        </a>`;
+    // A section heading appears only when the user can open at least one of its pages
+    const navItemsHTML = menuSections.map(section => {
+      const visible = section.items.filter(canSee);
+      if (!visible.length) return '';
+      return `<div class="nav-section" role="group" aria-label="${section.title}">
+          <div class="nav-section-title">${section.title}</div>${visible.map(itemHTML).join('')}
+        </div>`;
+    }).join('');
 
     const logoSrc = window.ACNHS_LOGO_DATA_URL
       || window.ACNHS_LOGO_EMAIL_URL
