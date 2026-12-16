@@ -58,4 +58,5 @@ supabase db query --linked -f supabase/grades-rbac.sql
 
 ## Not covered
 `students` and `applications` are still readable with the public key (names, contact details, and the cumulative GPA in
-`students.metadata`). `test_grade_history` (Test Platform exam attempts) and attendance are not limited to an instructor's offerings.
+`students.metadata`). `test_grade_history` (Test Platform exam attempts) is not limited to an instructor's offerings. Attendance follows the same
+rules as grades (see [ATTENDANCE-SETUP.md](ATTENDANCE-SETUP.md)).

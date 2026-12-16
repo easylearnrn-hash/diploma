@@ -4,8 +4,8 @@
 //   teacher  student_grades, student_grade_items: only the course offerings they are the instructor of (course_offerings.instructor_id)
 //            and only for the students on that offering's roster (the members of the offering's group). They may read, enter,
 //            change and remove those grades; offerings of a closed semester are read-only. grade_audit_log: read, same scope.
-//            transfer_credits: never.
-//   student  read their own student_grades, student_grade_items and transfer_credits
+//            transfer_credits: never. attendance_records: read, record and correct, same scope and rules as grades.
+//   student  read their own student_grades, student_grade_items, transfer_credits and attendance_records
 //   viewer   (test account) read-only
 //
 // The scope is not taken from the request: the gateway appends its own filter (PostgREST ANDs every filter, so the page's own
@@ -20,7 +20,7 @@ export interface GradeDeps {
 
 export type GradeRole = 'teacher' | 'student' | 'viewer'
 
-export const GRADE_TABLES = new Set(['student_grades', 'student_grade_items', 'transfer_credits', 'grade_audit_log'])
+export const GRADE_TABLES = new Set(['student_grades', 'student_grade_items', 'transfer_credits', 'grade_audit_log', 'attendance_records'])
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const READ = new Set(['GET', 'HEAD'])
@@ -190,7 +190,7 @@ export async function gradeAccess(
   }
 
   if (role === 'student') {
-    if (!read || table === 'grade_audit_log') return refuse('Students can only read their own grades')
+    if (!read || table === 'grade_audit_log') return refuse(table === 'attendance_records' ? 'Students can only read their own attendance' : 'Students can only read their own grades')
     const me = await studentOf(deps, subject, now)
     if (me === null) return null
     if (me === 'none') return { ok: true, filters: [], empty: true }
@@ -210,8 +210,12 @@ export async function gradeAccess(
     return f ? { ok: true, filters: [['or', f]] } : { ok: true, filters: [], empty: true }
   }
   const filter = teacherFilter(scope, table, true)
-  if (!filter) return refuse('You have no course offerings open for grading')
+  const attendance = table === 'attendance_records'
+  if (!filter) return refuse(attendance ? 'You have no course offerings open for attendance' : 'You have no course offerings open for grading')
   const key = table === 'student_grade_items' ? 'course_code' : 'offering_id'
+  const outOfScope = attendance
+    ? 'You can only record attendance for the students of your own course offerings (open semesters only)'
+    : 'You can only grade the students of your own course offerings (open semesters only)'
 
   const list = parseBody(body)
   if (list === null) return refuse('Invalid request body', 400, 'bad_request')
@@ -221,8 +225,8 @@ export async function gradeAccess(
     if (method === 'PUT') return refuse('Not allowed')
     if (!list.length) return refuse('Nothing to save', 400, 'bad_request')
     for (const r of list) {
-      if ('id' in r) return refuse('Grade rows are identified by the server')
-      if (!canWrite(scope, table, r)) return refuse('You can only grade the students of your own course offerings (open semesters only)')
+      if ('id' in r) return refuse('Rows are identified by the server')
+      if (!canWrite(scope, table, r)) return refuse(outOfScope)
     }
     // An upsert must resolve on a key that contains the offering (or course) and the student, so it cannot reach another row
     const onConflict = params.get('on_conflict') ?? ''
@@ -237,7 +241,7 @@ export async function gradeAccess(
   if (method === 'PATCH') {
     if (list.length !== 1) return refuse('Invalid request body', 400, 'bad_request')
     const patch = list[0]
-    if ('id' in patch) return refuse('Grade rows are identified by the server')
+    if ('id' in patch) return refuse('Rows are identified by the server')
     // Moving a grade to another offering or student: the result must still be in this teacher's scope
     if (key in patch || 'student_id' in patch) {
       const q = new URLSearchParams(params)
@@ -248,7 +252,7 @@ export async function gradeAccess(
       if (targets === null) return null
       for (const t of targets) {
         const target = { [key]: key in patch ? patch[key] : t[key], student_id: 'student_id' in patch ? patch.student_id : t.student_id }
-        if (!canWrite(scope, table, target)) return refuse('You can only grade the students of your own course offerings (open semesters only)')
+        if (!canWrite(scope, table, target)) return refuse(outOfScope)
       }
     }
     return { ok: true, filters: [['or', filter]], actor }

@@ -229,6 +229,29 @@ Deno.test('course / enrollment / group / teacher changes are admin-only', async 
   assertEquals((await send('email_history', { teacher: T1 })).res.status, 401)
 })
 
+Deno.test('attendance: instructor records own offerings only, closed read-only; students read their own', async () => {
+  clearGradeCaches(); lookupRows = () => undefined
+  const read = await send('attendance_records', { teacher: T1, query: 'select=*&offering_id=eq.' + O1 })
+  assertEquals(scope(read.upstream[0].url), [`(and(offering_id.eq.${O1},student_id.in.(${S1},${S2})),and(offering_id.eq.${O3},student_id.in.(${S1})))`])
+  const key = 'on_conflict=offering_id,student_id,session_date,session_type'
+  const row = (student: string, offering: string) => [{ offering_id: offering, student_id: student, session_date: '2026-12-01', session_type: 'lecture', status: 'present' }]
+  const ok = await send('attendance_records', { teacher: T1, method: 'POST', query: key, headers: { prefer: 'resolution=merge-duplicates' }, body: row(S2, O1) })
+  assertEquals(ok.res.status, 200)
+  assertEquals(actorOf(ok.upstream[0].headers).role, 'teacher')
+  for (const [student, offering] of [[S1, O2], [S3, O1], [S1, O3]]) {
+    const r = await send('attendance_records', { teacher: T1, method: 'POST', query: key, body: row(student, offering) })
+    assertEquals(r.res.status, 403, `${student} ${offering}`)
+    assertEquals(r.upstream.length, 0)
+  }
+  assertEquals((await send('attendance_records', { teacher: T1, method: 'POST', query: 'on_conflict=student_id,course_code,session_date,session_type', headers: { prefer: 'resolution=merge-duplicates' }, body: row(S2, O1) })).res.status, 403)
+  const del = await send('attendance_records', { teacher: T1, method: 'DELETE', query: `offering_id=eq.${O1}&session_date=eq.2026-12-01` })
+  assertEquals(scope(del.upstream[0].url), [`(and(offering_id.eq.${O1},student_id.in.(${S1},${S2})))`])
+  const mine = await send('attendance_records', { student: APP1 })
+  assertEquals(mine.upstream[0].url.searchParams.get('student_id'), `eq.${S1}`)
+  assertEquals((await send('attendance_records', { student: APP1, method: 'POST', body: row(S1, O1) })).res.status, 403)
+  assertEquals((await send('attendance_records')).res.status, 401)
+})
+
 Deno.test('teacher scope is not taken from a forged token', async () => {
   clearGradeCaches()
   const forged = (await signPortalToken('another-secret-another-secret-another-secret', { id: T1, role: 'teacher' }))

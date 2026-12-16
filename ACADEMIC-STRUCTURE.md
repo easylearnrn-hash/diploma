@@ -31,6 +31,7 @@ Views: `course_offerings_overview` (offering with course, semester, group, instr
 4. **Courses → Manage offerings** (or **Groups → Courses**) — offer a course to a group and assign the instructor.
 5. **Grades & GPA** — pick the course and group: the roster appears automatically. Instructors see only their own offerings.
 6. The grade feeds the student's GPA and transcript automatically (same rule everywhere; see the transcript docs).
+7. **Attendance** — recorded per offering for the same roster ([ATTENDANCE-SETUP.md](ATTENDANCE-SETUP.md)).
 
 Changing the instructor of an offering, or teaching the same course to another group or in another semester, never touches
 earlier offerings or their grades.

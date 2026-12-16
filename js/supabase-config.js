@@ -58,9 +58,9 @@ const PROXIED_TABLES = new Set([
 // Tables whose reads go through the gateway (admin session) while inserts still go straight to the database (activity logs)
 const PROXIED_READ_ONLY = new Set(['user_activity_log']);
 
-// Grade data: every request goes through the gateway, which applies the role rules (admin: all; teacher: own courses and enrolled
+// Grade and attendance data: every request goes through the gateway, which applies the role rules (admin: all; teacher: own courses and enrolled
 // students; student: own grades). See GRADES-RBAC-SETUP.md. Keep in sync with GRADE_TABLES in supabase/functions/admin-data.
-const PROXIED_GRADE_TABLES = new Set(['student_grades', 'student_grade_items', 'transfer_credits', 'grade_audit_log']);
+const PROXIED_GRADE_TABLES = new Set(['student_grades', 'student_grade_items', 'transfer_credits', 'grade_audit_log', 'attendance_records']);
 
 // Who teaches what, who is enrolled, teacher accounts: read directly, changed by admins only (through the gateway).
 // Without an admin session the change goes straight to the database, which refuses it (except a teacher's own last_login).
