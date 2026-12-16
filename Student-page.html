@@ -3821,21 +3821,15 @@ function generateQRCode(text, imageId, size = 100) {
   img.src = qrUrl;
 }
 
-// The PDF library (~900 KB) is fetched in the background as soon as a page that produces documents is opened,
-// so Download does not wait for it
-let pdfLibraryPromise = null;
+// The transcript window's PDF library (~900 KB) and paginator are fetched into the HTTP cache in the background as soon as
+// the Transcript or Documents tab is opened, so Download does not wait for them
 function preloadPdfLibrary() {
-  if (typeof html2pdf !== 'undefined') return Promise.resolve();
-  if (!pdfLibraryPromise) {
-    pdfLibraryPromise = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'js/html2pdf.bundle.min.js';
-      s.onload = resolve;
-      s.onerror = () => { pdfLibraryPromise = null; reject(new Error('PDF library failed to load')); };
-      document.head.appendChild(s);
-    });
-  }
-  return pdfLibraryPromise;
+  if (document.querySelector('link[data-pdf-prefetch]')) return;
+  ['js/html2pdf.bundle.min.js', 'js/transcript-pages.js'].forEach(href => {
+    const l = document.createElement('link');
+    l.rel = 'prefetch'; l.as = 'script'; l.href = href; l.dataset.pdfPrefetch = '1';
+    document.head.appendChild(l);
+  });
 }
 
 const TODAY_ISO = new Date().toISOString().split('T')[0];
@@ -6713,7 +6707,7 @@ function showTab(eventOrName, maybeTabName) {
   const requestedTab = inferredTab || trigger?.dataset?.tab || 'dashboard';
   if (trigger && trigger.disabled) return;
   if (requestedTab === 'transcript' || requestedTab === 'documents') {
-    const warm = () => preloadPdfLibrary().catch(() => {});
+    const warm = () => preloadPdfLibrary();
     if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 2000 }); else setTimeout(warm, 300);
   }
 
@@ -6789,84 +6783,112 @@ function resolveTranscriptTemplate(version = 'standard') {
 }
 
 // Download transcript function
+// Official transcript window: the template laid out on paginated sheets by js/transcript-pages.js (US Letter, or A4 for the
+// Ministry layout), each page with the security frame, a continuation header and "Page X of Y". View, Print and the PDF all
+// show exactly these pages.
+const TRANSCRIPT_PAGE_SETUP = {
+  standard: { size: 'letter', margins: { top: 72, right: 70, bottom: 88, left: 70 }, footerBottom: 52, bilingual: false },
+  ministry: { size: 'a4', margins: { top: 64, right: 64, bottom: 88, left: 64 }, footerBottom: 54, bilingual: true },
+  useval:   { size: 'letter', margins: { top: 60, right: 60, bottom: 72, left: 60 }, footerBottom: 42, bilingual: false }
+};
+
+function writeTranscriptWindow(win, version, { download = false } = {}) {
+  const template = resolveTranscriptTemplate(version);
+  const transcript = document.getElementById(template.templateId);
+  if (!transcript) throw new Error('Transcript template not found: ' + template.templateId);
+  const setup = TRANSCRIPT_PAGE_SETUP[version] || TRANSCRIPT_PAGE_SETUP.standard;
+  const profile = portalState.profile || {};
+  const config = {
+    ...setup,
+    title: template.pdfTitle,
+    filename: `${template.pdfFilename}.pdf`,
+    download,
+    student: {
+      name: document.querySelector('[data-field="student-name"]')?.textContent.trim() || profile.full_name || '',
+      id: document.querySelector('[data-field="student-id"]')?.textContent.trim() || profile.student_id || getStoredStudentId() || ''
+    },
+    code: portalState.transcriptCodes?.[version] || '',
+    fingerprint: portalState.transcriptFingerprints?.[version] || ''
+  };
+  const paperLabel = setup.size === 'a4' ? 'A4 · 210 × 297 mm' : 'US Letter · 8.5 × 11 in';
+  const safeTitle = escapeHtml(template.pdfTitle);
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>${safeTitle}</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Mrs+Saint+Delafield&family=Inter:wght@400;600;700&family=Noto+Serif+Armenian:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  @page { size: ${setup.size === 'a4' ? 'A4' : 'letter'} portrait; margin: 0; }
+  html, body { margin: 0; background: #4b5563; font-family: 'Times New Roman', Times, serif; -webkit-user-select: none; user-select: none; }
+  img { -webkit-user-drag: none; pointer-events: none; }
+  .tx-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 9px 16px; background: #0b1626; color: #f0e3bc; font: 600 12.5px Inter, system-ui, sans-serif; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+  .tx-bar small { color: #94a3b8; font-weight: 500; margin-left: 8px; }
+  .tx-bar button { margin-left: 8px; padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(201,168,76,.55); cursor: pointer;
+    font: 600 12.5px Inter, system-ui, sans-serif; color: #0b1626; background: linear-gradient(135deg, #e7cf8a, #c9a84c); }
+  .tx-bar button.secondary { color: #f0e3bc; background: transparent; }
+  #txStatus { color: #e7cf8a; font-weight: 500; }
+  #txPages { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 64px 12px 36px; }
+  #txPages [data-tx-sheet] { box-shadow: 0 10px 30px rgba(0,0,0,.45); flex-shrink: 0; }
+  @media print {
+    html, body { background: #fff; }
+    .tx-bar { display: none !important; }
+    #txPages { display: block; padding: 0; }
+    #txPages [data-tx-sheet] { box-shadow: none; break-after: page; page-break-after: always; }
+    #txPages [data-tx-sheet]:last-child { break-after: auto; page-break-after: auto; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+<script src="js/transcript-pages.js"><\/script>
+</head><body oncontextmenu="return false" oncopy="return false" oncut="return false" ondragstart="return false">
+<div class="tx-bar"><span>${safeTitle}<small>${paperLabel} · <span id="txCount">…</span></small></span><span id="txStatus"></span>
+<span><button type="button" class="secondary" onclick="window.print()">Print</button><button type="button" onclick="ACNHS_TX.downloadPdf()">Download PDF</button></span></div>
+<div id="txSource" aria-hidden="true" style="position:absolute;left:-20000px;top:0">${transcript.innerHTML}</div>
+<div id="txPages"></div>
+<script>
+  ACNHS_TX.run(${JSON.stringify(config).replace(/</g, '\\u003c')}).then(function (sheets) {
+    document.getElementById('txCount').textContent = sheets.length + (sheets.length === 1 ? ' page' : ' pages');
+  }).catch(function (err) { console.error(err); document.getElementById('txStatus').textContent = 'The document could not be laid out. Please reload.'; });
+<\/script>
+</body></html>`);
+  win.document.close();
+}
+
 async function downloadTranscript(){
   const selectedVersion = document.querySelector('input[name="transcriptVersion"]:checked');
   if (!selectedVersion) {
     showCustomAlert('⚠️ Please select a transcript version', 'info');
     return;
   }
-  
   const version = selectedVersion.value;
   const template = resolveTranscriptTemplate(version);
-  const transcript=document.getElementById(template.templateId);
-  if(!transcript){
+  if (!document.getElementById(template.templateId)) {
     console.error('Transcript template not found:', template.templateId);
     return;
   }
 
-  try { await populateTranscriptDocuments(); } catch (err) { console.error('Transcript record build failed', err); }
-  if (!portalState.transcriptCodes?.[version]) {
-    showCustomAlert(TRANSCRIPT_CODES_UNAVAILABLE, 'error');
-    return;
-  }
-
-  // The signature font is only fetched once it is used; load it before the PDF is drawn
-  try { if (document.fonts) await Promise.race([document.fonts.load("36px 'Mrs Saint Delafield'"), new Promise(r => setTimeout(r, 3000))]); } catch (_) {}
-  // Ensure fonts are fully loaded for crisp rendering
-  if(document.fonts && document.fonts.status!=='loaded'){
-    try{
-      await document.fonts.ready;
-    }catch(err){
-      console.warn('Font loading wait skipped:', err);
-    }
-  }
-
-  // Wait for QR code to be fully rendered
-  const qrElement = document.getElementById(template.qrElementId);
-  if (qrElement && qrElement.dataset.qrLoaded !== 'true') {
-    console.log('Waiting for QR code to load...');
-    await new Promise(resolve => {
-      const checkInterval = setInterval(() => {
-        if (qrElement.dataset.qrLoaded === 'true') {
-          clearInterval(checkInterval);
-          resolve();
-        }
-      }, 100);
-      // Timeout after 5 seconds
-      setTimeout(() => {
-        clearInterval(checkInterval);
-        resolve();
-      }, 5000);
-    });
-  }
-
-  // Open print preview in new window
-  const printWindow=window.open('', '_blank','width=900,height=1200');
-  if(!printWindow){
+  // The window must open during the click; the record and the PDF are produced right after
+  const printWindow = window.open('', '_blank', 'width=960,height=1200');
+  if (!printWindow) {
     showCustomAlert('⚠️ Please allow pop-ups to view and download the transcript.', 'info');
     return;
   }
+  printWindow.document.write('<p style="font:14px system-ui,sans-serif;padding:32px;color:#334155">Preparing your official transcript…</p>');
 
-  const transcriptHTML=transcript.innerHTML;
-  const styles=`<style>
-    @page{size:letter;margin:0}
-    html,body{margin:0;padding:0;background:#ffffff;font-family:'Times New Roman',Times,serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-user-select:none;user-select:none}
-    *{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}
-  </style>`;
-
-  printWindow.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="robots" content="noindex,nofollow"><title>${template.pdfTitle}</title><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Mrs+Saint+Delafield&family=Inter:wght@400;600;700&family=Noto+Serif+Armenian:wght@400;700&display=swap" rel="stylesheet">${styles}</head><body oncontextmenu="return false" oncopy="return false" ondragstart="return false">${transcriptHTML}</body></html>`);
-  printWindow.document.close();
+  try { await populateTranscriptDocuments(); } catch (err) { console.error('Transcript record build failed', err); }
+  if (!portalState.transcriptCodes?.[version]) {
+    printWindow.close();
+    showCustomAlert(TRANSCRIPT_CODES_UNAVAILABLE, 'error');
+    return;
+  }
+  printWindow.document.open();
+  writeTranscriptWindow(printWindow, version, { download: true });
   printWindow.focus();
-
-  // Capture once the popup has laid out (two frames), not after a fixed pause
-  requestAnimationFrame(() => requestAnimationFrame(() => generateTranscriptPDF(template.templateId, template.pdfFilename)));
 
   logPortalActivity('download', 'transcript', `Downloaded ${describeTranscriptVersion(version)}`, {
     version,
     verificationCode: portalState.transcriptCodes?.[version] || null
   });
 }
-
 
 // ===================================================== //
 // TRANSCRIPT RECORD — fills all three transcript layouts with the student's real grades.
@@ -7329,7 +7351,7 @@ function viewTranscript(version = 'standard') {
   }
 
   // The window must open during the click; the record is filled in right after
-  const previewWindow = window.open('', '_blank', 'width=900,height=1200');
+  const previewWindow = window.open('', '_blank', 'width=960,height=1200');
   if (!previewWindow) {
     showCustomAlert('⚠️ Please allow pop-ups to preview the transcript.', 'info');
     return;
@@ -7341,8 +7363,7 @@ function viewTranscript(version = 'standard') {
       showCustomAlert(TRANSCRIPT_CODES_UNAVAILABLE, 'error');
       return;
     }
-    previewWindow.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="robots" content="noindex,nofollow"><title>${template.pdfTitle}</title><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Mrs+Saint+Delafield&family=Inter:wght@400;600;700&family=Noto+Serif+Armenian:wght@400;700&display=swap" rel="stylesheet"><style>html,body{margin:0;background:#ffffff;font-family:'Times New Roman',Times,serif;-webkit-user-select:none;user-select:none}img{-webkit-user-drag:none;pointer-events:none}</style></head><body oncontextmenu="return false" oncopy="return false" oncut="return false" ondragstart="return false">${transcript.innerHTML}</body></html>`);
-    previewWindow.document.close();
+    writeTranscriptWindow(previewWindow, version);
   });
 
   const versionLabel = describeTranscriptVersion(version);
@@ -8127,91 +8148,6 @@ async function submitProfileRequest() {
   closeProfileRequestModal();
 }
 
-
-function generateTranscriptPDF(transcriptId='transcriptDocument', filename='ACNHS_Official_Transcript'){
-  if(typeof html2pdf==='undefined'){
-    preloadPdfLibrary()
-      .then(() => generateTranscriptPDF(transcriptId, filename))
-      .catch(() => showCustomAlert('⚠️ Failed to load PDF library. Please refresh and try again.', 'error'));
-    return;
-  }
-
-  // Check if running on file:// protocol
-  if(window.location.protocol==='file:'){
-    console.error('PDF generation requires HTTP server');
-    showCustomAlert('⚠️ Security Error: PDF cannot be generated when opening HTML files directly.\n\n✅ Solution: Run a local web server\n\n1. Open Terminal in project folder\n2. Run: python3 start-server.py\n3. Open: http://localhost:8000/Student-page.html\n\nSee SERVER-SETUP.md for details.', 'error');
-    return;
-  }
-
-  const transcript=document.getElementById(transcriptId);
-  if(!transcript){
-    console.error('Transcript template not found:', transcriptId);
-    return;
-  }
-
-  const clone=transcript.cloneNode(true);
-  clone.style.cssText='display:block;position:relative;margin:0;width:816px;max-width:816px;min-height:1056px;height:auto';
-  // The canvas renderer drops an element's opacity when it also has a CSS filter (the watermark would print solid)
-  clone.querySelectorAll('[style*="filter"]').forEach(el=>{ el.style.filter='none'; });
-
-  // Laid out at its real width at the left edge: a centred copy (or a windowWidth override) shifts the capture sideways
-  const wrapper=document.createElement('div');
-  wrapper.style.cssText='position:fixed;top:0;left:0;width:816px;padding:0;background:#ffffff;z-index:-1';
-  wrapper.appendChild(clone);
-  document.body.appendChild(wrapper);
-  // Canvas-renderer workarounds, applied to the export copy only (the printed design is unchanged):
-  //  - an image inside an inline-block box is not drawn (the QR codes): the box becomes a centred block of the same size
-  //  - nested opacity (watermark box + image) is not multiplied: folded into the box
-  clone.querySelectorAll('img').forEach(img=>{
-    const box=img.parentElement;
-    if(box && box!==clone && getComputedStyle(box).display==='inline-block'){
-      box.style.display='block'; box.style.width='fit-content'; box.style.marginLeft='auto'; box.style.marginRight='auto';
-    }
-    const own=parseFloat(img.style.opacity);
-    const holder=img.parentElement;
-    if(own<1 && holder && holder!==clone && parseFloat(holder.style.opacity)<1){
-      holder.style.opacity=String(parseFloat(holder.style.opacity)*own); img.style.opacity='1';
-    }
-  });
-
-  const options={
-    filename:`${filename}.pdf`,
-    margin:[0,0,0,0],
-    image:{type:'jpeg',quality:0.97},
-    html2canvas:{
-      scale:3,
-      useCORS:true,
-      backgroundColor:'#ffffff',
-      letterRendering:true,
-      allowTaint:false,
-      logging:false,
-      scrollX:0,
-      scrollY:0
-    },
-    jsPDF:{unit:'pt',format:'letter',orientation:'portrait'},
-    pagebreak:{mode:['css','legacy'],avoid:['tr','h2']}
-  };
-
-  // The capture is offset by the page's scroll position (the Transcript tab is usually scrolled), so export from the top
-  const restoreScroll=[window.scrollX, window.scrollY];
-  window.scrollTo(0,0);
-  html2pdf().set(options).from(clone).save().then(()=>{
-    window.scrollTo(restoreScroll[0], restoreScroll[1]);
-    document.body.removeChild(wrapper);
-  }).catch(err=>{
-    window.scrollTo(restoreScroll[0], restoreScroll[1]);
-    console.error('Transcript PDF download failed', err);
-    
-    // Check if it's a security error
-    if(err.name==='SecurityError'||err.message.includes('insecure')){
-      showCustomAlert('⚠️ Security Error: Cannot generate PDF\n\n✅ Solution: Use a local web server\n\n1. Open Terminal in project folder\n2. Run: python3 start-server.py\n3. Open: http://localhost:8000/Student-page.html\n\nSee SERVER-SETUP.md for details.', 'error');
-    }else{
-      showCustomAlert('❌ PDF generation failed. Check console for details.', 'error');
-    }
-    
-    document.body.removeChild(wrapper);
-  });
-}
 
 // Custom Alert System (consistent with application-status.html design)
 function showCustomAlert(message, type = 'info') {

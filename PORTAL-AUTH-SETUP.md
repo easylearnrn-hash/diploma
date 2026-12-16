@@ -113,3 +113,31 @@ sync if the records are ever replaced. Their SHA-256 fingerprints (`DEMO_TRANSCR
 `document_fingerprint`, so the QR and manual fingerprint checks work too.
 Its acceptance letter (control number `ACNHS-CTRL-9000001`, also in `js/demo-student.js`) is answered by
 `public.verify_application` (`supabase/application-verification.sql`), because the demo has no row in `applications`. To withdraw them: `update public.transcripts set status = 'revoked' where student_id = 'ACNHS-9000001';`
+
+## Official transcript pages and PDF (`js/transcript-pages.js`)
+
+"View Official Copy", Print and "Download Secure PDF" all show the same pages. The transcript window lays the record out on
+real sheets (`ACNHS_TX.paginate`), and the PDF is made from those sheets one page at a time (`ACNHS_TX.toPdf`), so the PDF
+never cuts a page in the middle of a row. Page sizes and margins are set in `TRANSCRIPT_PAGE_SETUP` in `Student-page.html`:
+
+| Layout | Paper | Margins (top / right / bottom / left) |
+|---|---|---|
+| Standard | US Letter 8.5 × 11 in | 0.75 / 0.73 / 0.92 / 0.73 in |
+| Ministry (Armenian, bilingual) | A4 210 × 297 mm | 17 / 17 / 23 / 17 mm |
+| U.S. credential evaluation | US Letter 8.5 × 11 in | 0.63 / 0.63 / 0.75 / 0.63 in |
+
+- **Every page** repeats the security frames and the watermark. Its footer gives the student name and ID, the verification code,
+  the first 16 hex digits of the SHA-256 fingerprint, and "Page X of Y" (Ministry: "Էջ X / Y · Page X of Y").
+- **Pages 2 onward** start with a continuation header: the college name, "Official Academic Transcript — continued", the
+  student name and ID, and the code.
+- **Never split**: rows, the student information block, signatures, the seal, QR codes, the fingerprint block, or summary
+  boxes (`.keep` / `data-keep` can mark more).
+- **Split tables**:
+  - The column header is repeated, and so is the term title, marked "(continued)". In the Ministry layout the semester row
+    is repeated with "— continued · շարունակություն".
+  - Each side of a break keeps at least two course rows.
+  - Term totals and GPA lines never go over without course rows.
+- **Titles** never end a page.
+- **The "END OF ACADEMIC RECORD / TRANSCRIPT" line** never starts a page on its own. It goes over with the last rows of the
+  block above it.
+- **Print** uses `@page` with the same paper size and no margin, and puts one sheet on each page.
