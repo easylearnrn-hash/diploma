@@ -189,6 +189,11 @@ $$;
 REVOKE ALL ON FUNCTION public.verify_transcript(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.verify_transcript(text) TO anon, authenticated, service_role;
 
+-- SHA-256 binding of each record to the academic record it was issued from, and the public check that compares the fingerprint
+-- printed on a transcript (verify_transcript_document): see supabase/transcripts-fingerprint.sql
+ALTER TABLE public.transcripts ADD COLUMN IF NOT EXISTS content_hash text;
+ALTER TABLE public.transcripts ADD COLUMN IF NOT EXISTS document_fingerprint text;
+
 -- Insert sample transcript for testing (idempotent)
 INSERT INTO public.transcripts (
     verification_code,

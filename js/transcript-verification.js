@@ -55,6 +55,29 @@ async function verifyTranscriptCode(verificationCode) {
   return row || null;
 }
 
+/**
+ * Verify a transcript by code and, optionally, the SHA-256 document fingerprint printed on it (public). Uses the database function
+ * verify_transcript_document (supabase/transcripts-fingerprint.sql). integrity: match | mismatch | not_provided | unbound.
+ * GPA and credits are returned only for a valid record whose fingerprint matched.
+ * @returns {Promise<Object|null>}
+ */
+async function verifyTranscriptDocument(verificationCode, fingerprint) {
+  const client = initSupabase();
+  if (!client) {
+    throw new Error('Supabase client not initialized');
+  }
+  const { data, error } = await client.rpc('verify_transcript_document', {
+    p_code: String(verificationCode || '').trim(),
+    p_fingerprint: String(fingerprint || '').replace(/[^0-9a-f]/gi, '').toUpperCase() || null
+  });
+  if (error) {
+    console.error('Error verifying transcript:', error);
+    throw error;
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  return row || null;
+}
+
 // ── Certificate Functions ─────────────────────────────────────────
 
 /**
@@ -151,6 +174,7 @@ if (typeof module !== 'undefined' && module.exports) {
     generateSecureVerificationCode,
     saveTranscriptToDatabase,
     verifyTranscriptCode,
+    verifyTranscriptDocument,
     updateTranscriptStatus,
     getStudentTranscripts,
     generateSecureCertNumber,

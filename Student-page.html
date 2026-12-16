@@ -3609,10 +3609,10 @@ function showStudentPhoto(profile) {
       <div class="sec-title"><span>V. Certification</span><span class="hy">Հավաստում</span></div>
       <p style="font-size:8.5px;line-height:1.5;text-align:justify">
         This academic transcript is issued by the Armenian College of Nursing &amp; Health Sciences on the basis of the student's official academic record.
-        It is valid only with the signature of the authorised officer, the seal of the College and a verification code that is confirmed at www.acnhs.am/verify-transcript.html.
+        It is valid only with the signature of the authorised officer, the seal of the College and a verification code that is confirmed at www.acnhs.am/verify-transcript.
       </p>
       <p class="hy" style="font-size:8.5px;line-height:1.5;text-align:justify;margin-top:3px;color:#1f2937">
-        Սույն ակադեմիական տեղեկանքը տրվում է ուսանողի պաշտոնական ակադեմիական գրառումների հիման վրա և վավեր է լիազորված պաշտոնատար անձի ստորագրության, քոլեջի կնիքի և www.acnhs.am/verify-transcript.html հասցեում ստուգվող նույնականացման կոդի առկայության դեպքում։
+        Սույն ակադեմիական տեղեկանքը տրվում է ուսանողի պաշտոնական ակադեմիական գրառումների հիման վրա և վավեր է լիազորված պաշտոնատար անձի ստորագրության, քոլեջի կնիքի և www.acnhs.am/verify-transcript հասցեում ստուգվող նույնականացման կոդի առկայության դեպքում։
       </p>
 
       <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin-top:12px">
@@ -3750,10 +3750,10 @@ function showStudentPhoto(profile) {
     <!-- NOTICES / FOOTER -->
     <div data-tx-footer style="margin-top:12px;padding-top:6px;border-top:1px solid #d1d5db">
       <p style="font-size:7.5px;color:#374151;line-height:1.45;text-align:justify">
-        This transcript is official when it bears the authorized signature and the seal of the College and its verification code confirms at
-        www.acnhs.am/verify-transcript.html. A copy marked “Issued to Student” is provided for the student’s use and for credential evaluation.
-        Released under the confidentiality principles of the U.S. Family Educational Rights and Privacy Act (FERPA): this record may not be
-        disclosed to any other party without the student’s written consent. Alteration of this document may be a criminal offense.
+        This transcript constitutes an official academic record of the Armenian College of Nursing &amp; Health Sciences (ACNHS) when duly
+        authenticated by the authorized signature and institutional seal of the College and validated through its official verification system.
+        This academic record is confidential and protected under applicable Armenian personal data protection laws. Unauthorized alteration
+        or falsification may be subject to legal penalties.
       </p>
     </div>
 
@@ -5050,11 +5050,10 @@ function updateTranscriptCodes(codes = {}) {
 
   setElementText('transcriptHashDisplay', defaults.standard);
 
-  const verificationUrls = {
-    standard: `https://www.acnhs.am/verify-transcript.html?code=${encodeURIComponent(defaults.standard)}`,
-    ministry: `https://www.acnhs.am/verify-transcript.html?code=${encodeURIComponent(defaults.ministry)}`,
-    useval: `https://www.acnhs.am/verify-transcript.html?code=${encodeURIComponent(defaults.useval)}`
-  };
+  const fingerprints = portalState.transcriptFingerprints || {};
+  const verifyUrl = (key) => `https://www.acnhs.am/verify-transcript?code=${encodeURIComponent(defaults[key])}` +
+    (fingerprints[key] ? `&fp=${encodeURIComponent(fingerprints[key].slice(0, 16))}` : '');
+  const verificationUrls = { standard: verifyUrl('standard'), ministry: verifyUrl('ministry'), useval: verifyUrl('useval') };
 
   [['standard', 'qrcode-standard', 90], ['ministry', 'qrcode-ministry', 168], ['useval', 'qrcode-useval', 70]].forEach(([key, id, size]) => {
     if (codes[key]) { generateQRCode(verificationUrls[key], id, size); return; }
@@ -5837,7 +5836,7 @@ function handleDocumentAction(action = 'view', documentId) {
       officerTitle: 'Dean of Academic Affairs',
       controlNumber: profile.control_number || profile.document_id || '',
       qrCodeUrl: profile.control_number ? 
-        `https://api.qrserver.com/v1/create-qr-code/?size=185x185&data=${encodeURIComponent(`https://www.acnhs.am/verify-transcript.html?ctrl=${profile.control_number}`)}` : '',
+        `https://api.qrserver.com/v1/create-qr-code/?size=185x185&data=${encodeURIComponent(`https://www.acnhs.am/verify-transcript?ctrl=${profile.control_number}`)}` : '',
       hash: profile.verification_hash || generateSimpleHash(profile.student_id || 'TEMP'),
       documentType: 'Official Acceptance Letter',
       studentId: profile.student_id || 'TMP-2026-0001',
@@ -6082,11 +6081,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Transcript verification codes come from the server, which stores them; the printed code and the QR are only ever drawn
   // with a code that exists in the database (the same codes are returned on every visit)
   portalState.transcriptCodes = { standard: '', ministry: '', useval: '' };
+  portalState.transcriptFingerprints = {};
   renderTranscriptMeta(portalState.dataset.transcript, portalState.transcriptCodes);
   portalState.transcriptCodesReady = (async () => {
     const res = studentProfile ? await requestTranscriptCodes({ studentId: studentData.student_id }) : { ok: false, reason: 'no_student' };
     if (res.ok) {
       portalState.transcriptCodes = res.codes;
+      portalState.transcriptFingerprints = res.fingerprints || {};
       portalState.dataset.transcript.hash = res.codes.standard;
       // The date stored with the verification record; the printed date of issue must match what a scan shows
       if (res.issueDate) portalState.transcriptIssueDate = res.issueDate;
@@ -7043,22 +7044,6 @@ function renderTranscriptRecordHtml(spec, record) {
     <p style="${spec.footnoteStyle}">*** END OF ACADEMIC RECORD · ${record.courseCount} COURSE${record.courseCount === 1 ? '' : 'S'} · ${fmtTranscriptCredits(record.cumCredits)} CREDITS EARNED · NO ENTRIES VALID BELOW THIS LINE ***</p>`;
 }
 
-async function transcriptFingerprint(text) {
-  try {
-    if (window.crypto?.subtle) {
-      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-      return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-    }
-  } catch (_) { /* fall back below */ }
-  let h1 = 0x811c9dc5, h2 = 0x01000193;
-  for (let i = 0; i < text.length; i++) {
-    h1 = Math.imul(h1 ^ text.charCodeAt(i), 16777619) >>> 0;
-    h2 = Math.imul(h2 ^ text.charCodeAt(i), 2246822519) >>> 0;
-  }
-  return (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).toUpperCase();
-}
-
-
 function selectedTranscriptVersion() {
   return document.querySelector('input[name="transcriptVersion"]:checked')?.value || 'standard';
 }
@@ -7270,12 +7255,8 @@ async function populateTranscriptDocuments() {
   }
   const record = buildTranscriptRecord();
   const studentId = document.querySelector('[data-field="student-id"]')?.textContent.trim() || getStoredStudentId() || '';
-  const studentName = document.querySelector('[data-field="student-name"]')?.textContent.trim() || '';
-  const canonical = [studentId, studentName,
-    ...record.blocks.flatMap(b => b.rows.map(r => `${b.title}|${r.code}|${r.credits}|${r.grade}`)),
-    record.cumCredits.toFixed(1), record.cumGpa == null ? '' : record.cumGpa.toFixed(2)].join('\n');
-  const fullHash = await transcriptFingerprint(canonical);
-  const fingerprint = fullHash.slice(0, 16).match(/.{4}/g).join('-');
+  // Printed exactly as the server stored it with the record (SHA-256 of the academic record bound to the code); never computed here
+  const fingerprints = portalState.transcriptFingerprints || {};
   const generatedAt = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 
   ['standard', 'ministry', 'useval'].forEach(version => {
@@ -7310,14 +7291,18 @@ async function populateTranscriptDocuments() {
       footer.appendChild(sec);
     }
     const code = portalState.transcriptCodes?.[version] || document.getElementById(`transcript-verification-code-${version === 'standard' ? 1 : version === 'ministry' ? 2 : 3}`)?.textContent.trim() || '';
-    const micro = `ACNHS OFFICIAL TRANSCRIPT ${studentId} ${fullHash.slice(0, 24)} `.repeat(14);
+    const fp = /^[0-9A-F]{64}$/i.test(fingerprints[version] || '') ? fingerprints[version].toUpperCase() : '';
+    const shown = fp ? fp.match(/.{8}/g).join(' ') : 'PENDING';
+    const micro = `ACNHS OFFICIAL TRANSCRIPT ${studentId} ${fp.slice(0, 24)} `.repeat(14);
+    const line = 'margin:0;font-family:monospace;font-size:7px;letter-spacing:1px;color:#64748b;text-align:center;white-space:nowrap';
     sec.innerHTML = `
-      <p style="margin:6px 0 0 0;font-family:monospace;font-size:7px;letter-spacing:1px;color:#64748b;text-align:center">DOCUMENT FINGERPRINT ${escapeHtml(fingerprint)} · ${escapeHtml(code)} · GENERATED ${escapeHtml(generatedAt)}</p>
+      <p style="${line};margin-top:6px">DOCUMENT FINGERPRINT (SHA-256) ${escapeHtml(shown)}</p>
+      <p style="${line};margin-top:1px">${escapeHtml(code)} · GENERATED ${escapeHtml(generatedAt)} · VERIFY AT WWW.ACNHS.AM/VERIFY-TRANSCRIPT</p>
       <p aria-hidden="true" style="margin:4px 0 0 0;font-size:3.5px;line-height:1;letter-spacing:0.3px;color:rgba(15,23,42,0.45);white-space:nowrap;overflow:hidden;text-align:center">${escapeHtml(micro)}</p>`;
-    template.dataset.fingerprint = fullHash;
+    template.dataset.fingerprint = fp;
   });
 
-  return { record, fingerprint };
+  return { record, fingerprint: fingerprints.standard || '' };
 }
 
 function viewTranscript(version = 'standard') {

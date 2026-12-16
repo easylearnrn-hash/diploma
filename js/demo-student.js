@@ -501,7 +501,13 @@
   var DEMO_TRANSCRIPT = {
     issueDate: '2026-12-08',
     codes: { standard: 'TR-2026-ACNHS-9000001-20C370F6', ministry: 'TR-2026-ACNHS-9000001-AC04DC39', useval: 'TR-2026-ACNHS-9000001-F1EDD07E' },
-    types: { standard: 'standard', ministry: 'ministry', useval: 'us-evaluation' }
+    types: { standard: 'standard', ministry: 'ministry', useval: 'us-evaluation' },
+    // SHA-256 document fingerprints stored with the three records (code + layout + issue date + hash of the demo academic record)
+    fingerprints: {
+      standard: 'AD3C34B1EB783F06920E7B010E2F1AD5CBCFB593D6E0AB051F18E1388BD21902',
+      ministry: 'B49D9C9338DB0D1A1E8C82C9C07F14CB15276ADF9B3B2338B43881CFEDEE92E6',
+      useval: '6B20501D713CCC88104B0E762FF1D3F26A7A2960C43B8D9F637459FE0ABE3501'
+    }
   };
   var RPC = {
     // The verification page inside a demo session answers the same as the live database
@@ -511,6 +517,19 @@
         if (DEMO_TRANSCRIPT.codes[k] === code) {
           return [{ verification_code: code, status: 'valid', student_name: DEMO.name, program: 'Bachelor of Science in Nursing (BSN)', issue_date: DEMO_TRANSCRIPT.issueDate, transcript_type: DEMO_TRANSCRIPT.types[k] }];
         }
+      }
+      return [];
+    },
+    verify_transcript_document: function (args) {
+      var code = String((args && args.p_code) || '').trim().toUpperCase();
+      var given = String((args && args.p_fingerprint) || '').replace(/[^0-9a-f]/gi, '').toUpperCase();
+      for (var k in DEMO_TRANSCRIPT.codes) {
+        if (DEMO_TRANSCRIPT.codes[k] !== code) continue;
+        var fp = DEMO_TRANSCRIPT.fingerprints[k];
+        var integrity = !given ? 'not_provided' : (given.length >= 16 && given.length <= 64 && fp.indexOf(given) === 0 ? 'match' : 'mismatch');
+        var ok = integrity === 'match';
+        return [{ verification_code: code, status: 'valid', student_name: DEMO.name, program: 'Bachelor of Science in Nursing (BSN)', issue_date: DEMO_TRANSCRIPT.issueDate,
+          transcript_type: DEMO_TRANSCRIPT.types[k], integrity: integrity, cumulative_gpa: ok ? 3.69 : null, total_credits: ok ? 32 : null, fingerprint: ok ? fp : null }];
       }
       return [];
     }
@@ -523,7 +542,7 @@
       var req = parseBody(init) || {};
       if (req.action === 'transcript-codes') {
         // Real records in public.transcripts (student ACNHS-9000001), so scanning the demo transcript's QR verifies
-        return respond({ ok: true, demo: true, issueDate: DEMO_TRANSCRIPT.issueDate, codes: DEMO_TRANSCRIPT.codes });
+        return respond({ ok: true, demo: true, issueDate: DEMO_TRANSCRIPT.issueDate, codes: DEMO_TRANSCRIPT.codes, fingerprints: DEMO_TRANSCRIPT.fingerprints });
       }
     }
     if (name === 'create-payment-intent') return respond({ error: 'Payments are disabled in the demo account. No charge was made.' }, 403);

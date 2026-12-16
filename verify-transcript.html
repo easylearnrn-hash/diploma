@@ -102,6 +102,7 @@
   .input-label{display:block;color:var(--gold-300);font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;margin-bottom:16px;}
   .verification-code-input input{width:100%;max-width:480px;padding:18px 24px;font-size:20px;font-weight:700;text-align:center;letter-spacing:3px;text-transform:uppercase;background:rgba(4,17,31,0.7);border:2px solid var(--border-gold);border-radius:var(--radius-md);color:var(--text-primary);font-family:'Courier New',monospace;transition:all 0.25s;}
   .verification-code-input input:focus{outline:none;border-color:var(--gold-500);box-shadow:0 0 0 4px rgba(201,168,76,0.12);background:rgba(4,17,31,0.85);}
+  #verificationCode{font-size:17px;letter-spacing:1.5px;padding:18px 14px;}
   .verification-code-input input::placeholder{color:var(--text-muted);letter-spacing:2px;}
   .verification-code-input button{margin-top:24px;padding:16px 48px;font-size:14px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;background:linear-gradient(135deg,var(--gold-500),var(--gold-400));color:var(--navy-900);border:none;border-radius:var(--radius-md);cursor:pointer;transition:all 0.25s;box-shadow:0 4px 20px rgba(201,168,76,0.3);font-family:'Inter',sans-serif;}
   .verification-code-input button:hover{transform:translateY(-3px);box-shadow:0 8px 28px rgba(201,168,76,0.45);}
@@ -220,10 +221,23 @@
       <input 
         type="text" 
         id="verificationCode" 
-        placeholder="TR-2025-XXX"
-        maxlength="20"
+        placeholder="TR-2026-ACNHS-XXXXXXX-XXXXXXXX"
+        maxlength="40"
         autocomplete="off"
       >
+      <label class="input-label" for="documentFingerprint" style="margin-top:22px">Document Fingerprint (SHA-256) <span style="color:var(--text-muted);letter-spacing:1px">· optional</span></label>
+      <input 
+        type="text" 
+        id="documentFingerprint" 
+        placeholder="FIRST 16+ CHARACTERS, E.G. 1A2B3C4D 5E6F7A8B"
+        maxlength="80"
+        autocomplete="off"
+        style="font-size:15px;letter-spacing:2px;font-family:'Courier New',monospace;"
+      >
+      <p style="color:var(--text-muted);font-size:12px;line-height:1.6;max-width:480px;margin:10px auto 0;">
+        Printed at the foot of the transcript. Scanning the QR code fills it in automatically. With the fingerprint, the check also
+        confirms that the content of the document has not been altered.
+      </p>
       <br>
       <button onclick="verifyTranscript()">🔍 Verify Transcript</button>
     </div>
@@ -287,6 +301,7 @@
       <h3>Verification Results</h3>
       <div class="status-legend">
         <div><strong>Verified</strong><span>Matches the official institutional record</span></div>
+        <div><strong>Altered</strong><span>The document fingerprint does not match the issued record</span></div>
         <div><strong>Revoked</strong><span>Document is no longer valid</span></div>
         <div><strong>Superseded</strong><span>A revised document has been issued</span></div>
         <div><strong>Not found</strong><span>No matching institutional record</span></div>
@@ -541,6 +556,9 @@ const VERIFY_STATES = {
   verified:    { cls: 'valid',       badge: '✓ Verified',                 color: '#51cf66',
                  title: 'Document Verified',
                  text: 'This document matches the official ACNHS institutional record.' },
+  altered:     { cls: 'invalid',     badge: '❌ Integrity Check Failed',  color: '#ff6b6b',
+                 title: 'Document Altered',
+                 text: 'The document fingerprint does not match the record issued under this verification code. The document has been altered or assembled from another transcript and must not be accepted. Please report it to the Registrar’s Office.' },
   revoked:     { cls: 'revoked',     badge: '⚠️ Revoked',                 color: '#ffa94d',
                  title: 'Document Revoked',
                  text: 'This document is no longer valid.' },
@@ -571,7 +589,7 @@ function formatIssueDate(value) {
 function classifyDocument(record) {
   if (!record) return 'notfound';
   switch (String(record.status || '').toLowerCase()) {
-    case 'valid': return 'verified';
+    case 'valid': return record.integrity === 'mismatch' ? 'altered' : 'verified';
     case 'revoked':
     case 'invalid': return 'revoked';
     case 'superseded': return 'superseded';
@@ -579,12 +597,12 @@ function classifyDocument(record) {
   }
 }
 
-async function lookupDocument(kind, code) {
+async function lookupDocument(kind, code, fingerprint) {
   try {
     initSupabase();
     const record = kind === 'certificate'
       ? await verifyCertificateCode(code)
-      : await verifyTranscriptCode(code);
+      : await verifyTranscriptDocument(code, fingerprint);
     return { state: classifyDocument(record), record };
   } catch (err) {
     console.error('Verification lookup failed:', err && err.message);
@@ -597,20 +615,34 @@ function detailRow(label, value, mono) {
 }
 
 // Only the minimum needed to confirm the document is shown; revoked/superseded show no student data.
-function renderVerification(kind, code, state, record) {
+function renderVerification(kind, code, state, record, fingerprint = '') {
   const cfg = VERIFY_STATES[state];
   const isCert = kind === 'certificate';
   const docName = isCert ? 'Certificate' : 'Transcript';
   const codeLabel = isCert ? 'Certificate No.' : 'Verification Code';
   const shownCode = record ? (isCert ? record.cert_number : record.verification_code) : code;
 
+  const integrity = !isCert && record ? record.integrity : '';
+  const integrityText = {
+    match: '✓ SHA-256 fingerprint matches the issued record',
+    not_provided: 'Not checked: enter the document fingerprint',
+    unbound: 'Not available for this record'
+  }[integrity];
   let details = '';
   if (state === 'verified') {
     details = detailRow(codeLabel, shownCode, true)
       + detailRow('Student Name', record.student_name)
       + (record.program ? detailRow('Program', record.program) : '')
       + (isCert && record.exam_title ? detailRow('Certificate Title', record.exam_title) : '')
-      + detailRow('Issue Date', formatIssueDate(record.issue_date));
+      + detailRow('Issue Date', formatIssueDate(record.issue_date))
+      + (integrityText ? detailRow('Content Integrity', integrityText) : '')
+      + (integrity === 'match' && record.cumulative_gpa != null ? detailRow('Cumulative GPA', Number(record.cumulative_gpa).toFixed(2)) : '')
+      + (integrity === 'match' && record.total_credits != null ? detailRow('Credits Earned', Number(record.total_credits).toFixed(1)) : '')
+      + (integrity === 'match' && record.fingerprint ? detailRow('Fingerprint', String(record.fingerprint).match(/.{8}/g).join(' '), true) : '');
+  } else if (state === 'altered') {
+    details = detailRow(codeLabel, shownCode, true)
+      + detailRow('Content Integrity', '✗ Fingerprint does not match the issued record')
+      + detailRow('Fingerprint Given', fingerprint, true);
   } else if (state === 'revoked' || state === 'superseded') {
     details = detailRow(codeLabel, shownCode, true)
       + detailRow('Issue Date', formatIssueDate(record.issue_date));
@@ -618,9 +650,12 @@ function renderVerification(kind, code, state, record) {
     details = detailRow(codeLabel, code, true);
   }
 
-  const note = state === 'verified'
-    ? 'Compare these details with your copy of the document. Only the minimum information needed to confirm authenticity is shown. For anything further, contact the Registrar’s Office.'
-    : '';
+  const note = state !== 'verified' ? ''
+    : integrity === 'match'
+      ? 'The fingerprint proves this document was issued by ACNHS under this code. Compare the name, GPA and credits above with the printed document: any difference means the printed figures were altered.'
+      : integrity === 'not_provided'
+        ? 'The code is genuine, but the content of the document has not been checked. Enter the document fingerprint printed at the foot of the transcript (or scan its QR code) to confirm the document has not been altered.'
+        : 'Compare these details with your copy of the document. Only the minimum information needed to confirm authenticity is shown. For anything further, contact the Registrar’s Office.';
   const contact = state === 'verified' ? '' : `
       <p style="color:rgba(255,255,255,0.6);font-size:14px;text-align:center;margin-top:24px;">
         Questions? Contact the Registrar&rsquo;s Office at
@@ -636,8 +671,8 @@ function renderVerification(kind, code, state, record) {
     cls: cfg.cls,
     html: `
       <span class="status-badge ${cfg.cls}">${cfg.badge}</span>
-      <h2 class="result-title" style="color:${cfg.color};">${state === 'verified' || state === 'revoked' || state === 'superseded' ? docName + ' ' + cfg.title.replace('Document ', '') : cfg.title}</h2>
-      <p class="result-description">${cfg.text}</p>
+      <h2 class="result-title" style="color:${cfg.color};">${state === 'verified' || state === 'revoked' || state === 'superseded' || state === 'altered' ? docName + ' ' + cfg.title.replace('Document ', '') : cfg.title}</h2>
+      <p class="result-description">${state === 'verified' && integrity === 'not_provided' ? 'This verification code belongs to a genuine ACNHS transcript record.' : cfg.text}</p>
       <div class="transcript-details">${details}</div>
       ${note ? `<p style="color:var(--text-muted);font-size:13px;line-height:1.7;margin-top:20px;">${note}</p>` : ''}
       ${contact}
@@ -657,13 +692,19 @@ async function runDocumentVerification(kind) {
     showCustomAlert(isCert ? 'Please enter a certificate number' : 'Please enter a verification code');
     return;
   }
+  const fpInput = isCert ? null : document.getElementById('documentFingerprint');
+  const fingerprint = fpInput ? fpInput.value.replace(/[^0-9a-f]/gi, '').toUpperCase() : '';
+  if (fingerprint && (fingerprint.length < 16 || fingerprint.length > 64)) {
+    showCustomAlert('Please enter at least the first 16 characters of the document fingerprint (0–9, A–F)');
+    return;
+  }
 
   loading.classList.add('active');
   resultDiv.style.display = 'none';
   resultDiv.className = 'verification-result';
 
-  const { state, record } = await lookupDocument(kind, code);
-  const view = renderVerification(kind, code, state, record);
+  const { state, record } = await lookupDocument(kind, code, fingerprint);
+  const view = renderVerification(kind, code, state, record, fingerprint);
 
   loading.classList.remove('active');
   resultDiv.className = 'verification-result ' + view.cls;
@@ -749,17 +790,19 @@ window.addEventListener('DOMContentLoaded', () => {
   // Handle transcript verification code
   else if (code) {
     document.getElementById('verificationCode').value = code;
+    const fpFromUrl = urlParams.get('fp');
+    if (fpFromUrl) document.getElementById('documentFingerprint').value = fpFromUrl.replace(/[^0-9a-f]/gi, '').toUpperCase().slice(0, 64);
     // Auto-verify if code is in URL
     setTimeout(() => verifyTranscript(), 500);
   }
 });
 
 // Allow Enter key to verify
-document.getElementById('verificationCode').addEventListener('keypress', (e) => {
+['verificationCode', 'documentFingerprint'].forEach(id => document.getElementById(id).addEventListener('keypress', (e) => {
   if (e.key === 'Enter') {
     verifyTranscript();
   }
-});
+}));
 
 // Allow Enter key to check application status
 document.getElementById('controlNumber').addEventListener('keypress', (e) => {

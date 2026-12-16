@@ -14,10 +14,13 @@
 //
 // Action (signed session):
 //   transcript-codes        { portalToken } (student) or { adminToken, studentId } (admin "view as student")
-//                           -> { ok, codes: { standard, ministry, useval }, issueDate }
+//                           -> { ok, codes: { standard, ministry, useval }, fingerprints: { standard, ministry, useval }, issueDate }
 //     The codes printed and encoded in the QR of the three transcript layouts. One record per student and layout is created on the
 //     server and then reused on every visit; when the student's GPA/credits change, the old record is marked 'superseded' (so an
 //     outdated printout no longer verifies as current) and a new one is issued. Browsers can no longer write to public.transcripts.
+//     Each record stores content_hash (SHA-256 of the canonical academic record from the grade tables) and document_fingerprint
+//     (SHA-256 of code, layout, issue date and content_hash); the fingerprint is printed on the transcript and checked by
+//     public.verify_transcript_document (supabase/transcripts-fingerprint.sql). Any change to the record supersedes the old codes.
 //
 // Secrets: PORTAL_AUTH_ORIGINS (optional, comma list; default = the site + local dev origins)
 // Provided by Supabase: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
@@ -145,38 +148,66 @@ function randomCode(studentId: string, year: number): string {
   return `TR-${year}-${studentId}-${hex}`
 }
 
-// GPA and earned credits computed on the server from the grade tables (completed courses only, transfer credit included)
-async function academicTotals(deps: Deps, student: Row): Promise<{ gpa: number | null; credits: number } | null> {
+// One field of a canonical record line (separators and line breaks cannot be smuggled in to make two records hash alike)
+const canon = (v: unknown): string => (v == null ? '' : String(v)).replace(/[|\r\n]+/g, ' ').trim()
+
+// GPA and earned credits computed on the server from the grade tables (completed courses only, transfer credit included), and the
+// SHA-256 of the canonical academic record: any change to a course, grade, credit, the name, date of birth or programme changes it
+async function academicRecord(deps: Deps, student: Row): Promise<{ gpa: number | null; credits: number; contentHash: string } | null> {
   const [g, t] = await Promise.all([
-    rest(deps, `student_grades?select=credits,grade,letter_grade,grade_points&student_id=eq.${encodeURIComponent(str(student.id))}`),
-    rest(deps, `transfer_credits?select=credits,grade_points&status=eq.approved&student_id=eq.${encodeURIComponent(str(student.student_id))}`),
+    rest(deps, `student_grades?select=course_code,course_name,credits,grade,letter_grade,grade_points,term,academic_year&student_id=eq.${encodeURIComponent(str(student.id))}`),
+    rest(deps, `transfer_credits?select=institution_name,course_code,course_name,credits,grade,letter_grade,grade_points,term_completed,year_completed&status=eq.approved&student_id=eq.${encodeURIComponent(str(student.student_id))}`),
   ])
   if (!g.ok || !t.ok) return null
   let credits = 0
   let quality = 0
+  const courses: string[] = []
+  const transfers: string[] = []
   for (const r of (Array.isArray(g.data) ? g.data : []) as Row[]) {
     const letter = String(r.letter_grade || r.grade || '').toUpperCase()
+    courses.push(['course', r.term, r.academic_year, r.course_code, r.course_name, r.credits, letter, r.grade_points].map(canon).join('|'))
     if (letter === 'IP' || letter === 'IN PROGRESS' || !letter) continue
     const c = Number(r.credits) || 0
     credits += c
     quality += c * (Number(r.grade_points) || 0)
   }
   for (const r of (Array.isArray(t.data) ? t.data : []) as Row[]) {
+    transfers.push(['transfer', r.institution_name, r.term_completed, r.year_completed, r.course_code, r.course_name, r.credits,
+      String(r.letter_grade || r.grade || '').toUpperCase(), r.grade_points].map(canon).join('|'))
     const c = Number(r.credits) || 0
     credits += c
     quality += c * (Number(r.grade_points) || 0)
   }
-  return { gpa: credits > 0 ? Math.round((quality / credits) * 100) / 100 : null, credits: Math.round(credits * 10) / 10 }
+  const gpa = credits > 0 ? Math.round((quality / credits) * 100) / 100 : null
+  credits = Math.round(credits * 10) / 10
+  const lines = [
+    'ACNHS-ACADEMIC-RECORD-v1',
+    `student_id=${canon(student.student_id)}`,
+    `name=${canon(student.full_name)}`,
+    `date_of_birth=${canon(student.date_of_birth)}`,
+    `program=${canon(student.program)}`,
+    ...courses.sort(),
+    ...transfers.sort(),
+    `credits_earned=${credits.toFixed(1)}`,
+    `cumulative_gpa=${gpa == null ? '' : gpa.toFixed(2)}`,
+  ]
+  return { gpa, credits, contentHash: (await sha256Hex(lines.join('\n'))).toUpperCase() }
 }
 
-async function issueTranscriptCodes(deps: Deps, student: Row, now: number): Promise<{ codes: Record<string, string>; issueDate: string } | null> {
+// The fingerprint printed on the transcript and carried in its QR: binds the code, layout and issue date to the record content
+async function documentFingerprint(code: string, type: string, issueDate: string, contentHash: string): Promise<string> {
+  return (await sha256Hex(['ACNHS-TRANSCRIPT-v1', `code=${code}`, `type=${type}`, `issue_date=${issueDate}`, `content=${contentHash}`].join('\n'))).toUpperCase()
+}
+
+async function issueTranscriptCodes(deps: Deps, student: Row, now: number): Promise<{ codes: Record<string, string>; fingerprints: Record<string, string>; issueDate: string } | null> {
   const studentId = str(student.student_id)
-  const totals = await academicTotals(deps, student)
+  const totals = await academicRecord(deps, student)
   if (!totals) return null
-  const existing = await rest(deps, `transcripts?select=id,verification_code,transcript_type,issue_date,cumulative_gpa,total_credits&student_id=eq.${encodeURIComponent(studentId)}&status=eq.valid&order=created_at.desc`)
+  const existing = await rest(deps, `transcripts?select=id,verification_code,transcript_type,issue_date,cumulative_gpa,total_credits,content_hash,document_fingerprint&student_id=eq.${encodeURIComponent(studentId)}&status=eq.valid&order=created_at.desc`)
   if (!existing.ok) return null
   const rows = (Array.isArray(existing.data) ? existing.data : []) as Row[]
   const codes: Record<string, string> = {}
+  const fingerprints: Record<string, string> = {}
   let issueDate = ''
   const today = new Date(now).toISOString().slice(0, 10)
   const year = new Date(now).getUTCFullYear()
@@ -184,24 +215,36 @@ async function issueTranscriptCodes(deps: Deps, student: Row, now: number): Prom
   for (const v of TRANSCRIPT_TYPES) {
     const mine = rows.filter((r) => r.transcript_type === v.type)
     const current = mine[0]
-    const same = current && Number(current.total_credits ?? -1) === totals.credits &&
-      (current.cumulative_gpa == null ? totals.gpa == null : Number(current.cumulative_gpa) === totals.gpa)
+    // A record issued before fingerprints existed is compared on its totals and then bound to the current content
+    const same = current && (str(current.content_hash)
+      ? str(current.content_hash) === totals.contentHash
+      : Number(current.total_credits ?? -1) === totals.credits &&
+        (current.cumulative_gpa == null ? totals.gpa == null : Number(current.cumulative_gpa) === totals.gpa))
     // Older duplicates (and a record whose grades are out of date) stop verifying as current
     const stale = mine.slice(same ? 1 : 0).map((r) => str(r.id)).filter((id) => UUID_RE.test(id))
     if (stale.length) {
       await rest(deps, `transcripts?id=in.(${stale.join(',')})`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'superseded', updated_at: new Date(now).toISOString() }) })
     }
     if (same) {
-      codes[v.key] = str(current.verification_code)
+      const code = str(current.verification_code)
+      let fp = str(current.document_fingerprint)
+      if (!str(current.content_hash) || !fp) {
+        fp = await documentFingerprint(code, v.type, str(current.issue_date), totals.contentHash)
+        const bound = await rest(deps, `transcripts?id=eq.${str(current.id)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ content_hash: totals.contentHash, document_fingerprint: fp, updated_at: new Date(now).toISOString() }) })
+        if (!bound.ok) return null
+      }
+      codes[v.key] = code
+      fingerprints[v.key] = fp
       issueDate = issueDate || str(current.issue_date)
       continue
     }
     let saved: Row | null = null
     for (let attempt = 0; attempt < 5 && !saved; attempt++) {
+      const code = randomCode(studentId, year)
       const res = await rest(deps, 'transcripts', {
         method: 'POST',
         body: JSON.stringify([{
-          verification_code: randomCode(studentId, year),
+          verification_code: code,
           student_id: studentId,
           student_name: str(student.full_name) || 'Student',
           date_of_birth: str(student.date_of_birth) || null,
@@ -211,6 +254,8 @@ async function issueTranscriptCodes(deps: Deps, student: Row, now: number): Prom
           cumulative_gpa: totals.gpa,
           total_credits: totals.credits,
           issue_date: today,
+          content_hash: totals.contentHash,
+          document_fingerprint: await documentFingerprint(code, v.type, today, totals.contentHash),
           metadata: { issued_by: 'portal-auth' },
         }]),
       })
@@ -219,9 +264,10 @@ async function issueTranscriptCodes(deps: Deps, student: Row, now: number): Prom
     }
     if (!saved) return null
     codes[v.key] = str(saved.verification_code)
+    fingerprints[v.key] = str(saved.document_fingerprint)
     issueDate = issueDate || str(saved.issue_date)
   }
-  return { codes, issueDate: issueDate || today }
+  return { codes, fingerprints, issueDate: issueDate || today }
 }
 
 export async function handlePortalAuth(req: Request, deps: Deps): Promise<Response> {

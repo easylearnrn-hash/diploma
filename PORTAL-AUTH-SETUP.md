@@ -83,6 +83,20 @@ The code printed on a transcript and encoded in its QR is issued by the server, 
 - `public.transcripts` has no browser access at all. The verification page calls `public.verify_transcript(code)`, which answers
   for one exact code and returns only status, name, program, issue date and layout.
 - Migration: `supabase/transcripts-lockdown.sql` (idempotent; also removed the duplicate rows the old portal wrote on every visit).
+- **Document fingerprint (SHA-256)** (`supabase/transcripts-fingerprint.sql`). Each record stores `content_hash`, the SHA-256 of the
+  canonical academic record built by the server from the grade tables (student ID, name, date of birth, programme, every course and
+  transfer credit with its term, credits, grade and points, plus cumulative credits and GPA). It also stores `document_fingerprint`,
+  the SHA-256 of the code, layout, issue date and `content_hash`. The fingerprint is printed at the foot of every layout, and its
+  first 16 hex digits go in the QR (`verify-transcript?code=…&fp=…`).
+- Any change to the academic record supersedes the old codes, even when the GPA and credits stay the same.
+- The verification page calls `public.verify_transcript_document(code, fingerprint)`. The results are:
+  - **Verified**: the fingerprint matches. GPA and credits are shown so they can be compared with the paper.
+  - **Altered**: a fingerprint was given and it does not match.
+  - **Revoked** / **Superseded**: the record's status, whatever fingerprint was given.
+  - **Not found**: no record has that code.
+  - Code only: shows "content not checked".
+- Records issued before fingerprints existed are bound to the current content on the student's next portal visit (if the totals
+  still match). Otherwise they are superseded.
 - If the codes cannot be issued (signed out, offline), "View Official Copy" and "Download Secure PDF" refuse to produce a copy
   instead of printing a code that would not verify.
 
@@ -91,4 +105,5 @@ The code printed on a transcript and encoded in its QR is issued by the server, 
 The demo student ACNHS-9000001 has three real records in `public.transcripts` (marked `metadata.demo = true`), so its QR codes
 verify on any device: `TR-2026-ACNHS-9000001-20C370F6` (standard), `TR-2026-ACNHS-9000001-AC04DC39` (ministry) and
 `TR-2026-ACNHS-9000001-F1EDD07E` (US evaluation). The codes are fixed in `js/demo-student.js` (`DEMO_TRANSCRIPT`); keep them in
-sync if the records are ever replaced. To withdraw them: `update public.transcripts set status = 'revoked' where student_id = 'ACNHS-9000001';`
+sync if the records are ever replaced. Their SHA-256 fingerprints (`DEMO_TRANSCRIPT.fingerprints`) are stored in
+`document_fingerprint`, so the QR and manual fingerprint checks work too. To withdraw them: `update public.transcripts set status = 'revoked' where student_id = 'ACNHS-9000001';`
