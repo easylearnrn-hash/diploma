@@ -762,7 +762,7 @@
     }
 
     /* ─── Grades & GPA (Grade Manager) ───────────────────── */
-    #gradesView,#gmDrawer,#gmScaleModal{--gm-card:#071b30;--gm-card-2:#0a2340;--gm-line:rgba(201,168,76,0.16);--gm-line-2:rgba(201,168,76,0.28);
+    #gradesView,#gmDrawer,#gmScaleModal,#gmLogModal{--gm-card:#071b30;--gm-card-2:#0a2340;--gm-line:rgba(201,168,76,0.16);--gm-line-2:rgba(201,168,76,0.28);
       --gm-text:#f0ece3;--gm-sub:#b4aa96;--gm-muted:#8a8070;--gm-gold:#e2cc92;--gm-ok:#86efac;--gm-warn:#fbbf24;--gm-bad:#f87171;--gm-ip:#cbd5e1}
     #gradesView .num,#gmScaleModal .num{text-align:right;font-variant-numeric:tabular-nums}
     .gm-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 15px;border-radius:9px;border:1px solid var(--gm-line-2);
@@ -954,6 +954,18 @@
     .gm-scale-notes{margin:14px 0 0;padding-left:18px;font-size:12.5px;color:var(--gm-sub);line-height:1.7}
     .gm-scale-notes b{color:var(--gm-gold)}
 
+    .gm-hist{border:1px solid var(--gm-line);border-radius:12px;background:var(--gm-card)}
+    .gm-hist > summary{cursor:pointer;padding:11px 14px;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--gm-muted);list-style:none}
+    .gm-hist > summary::-webkit-details-marker{display:none}
+    .gm-hist > summary::after{content:' ▾'}
+    .gm-hist[open] > summary{border-bottom:1px solid var(--gm-line)}
+    .gm-hist-body{padding:6px 14px 10px;max-height:260px;overflow-y:auto}
+    .gm-hist-row{padding:8px 0;border-bottom:1px solid rgba(201,168,76,0.07)}
+    .gm-hist-row:last-child{border-bottom:none}
+    .gm-hist-what{font-size:13px;color:var(--gm-text)}
+    .gm-hist-what b{color:var(--gm-gold)}
+    .gm-hist-meta{font-size:11.5px;color:var(--gm-muted);margin-top:2px}
+    #gmLogModal .gm-tbl td b{color:var(--gm-gold)}
     .gm-loading{display:flex;flex-direction:column;align-items:center;padding:48px;gap:10px;color:var(--gm-muted)}
     .gm-empty-list,.gm-empty-editor{text-align:center;padding:40px 20px;color:var(--gm-muted);font-size:13px}
     .gm-err{color:var(--gm-bad);font-size:13px;padding:16px 20px}
@@ -1257,8 +1269,8 @@
               <div class="gm-chiprow" id="gmRosterChips" role="tablist" aria-label="Filter by standing"></div>
             </div>
             <div class="gm-sidebar-stats">
-              <span><b id="gmTotalStudents">—</b> students · Avg GPA <b id="gmAvgGpa">—</b></span>
-              <button type="button" class="gm-link" onclick="gmOpenScale()">Grading scale</button>
+              <span><b id="gmTotalStudents">—</b> students · <span id="gmAvgLbl">Avg GPA</span> <b id="gmAvgGpa">—</b></span>
+              <span style="display:flex;gap:12px"><button type="button" class="gm-link" onclick="gmOpenLog()">Change log</button><button type="button" class="gm-link" onclick="gmOpenScale()">Grading scale</button></span>
             </div>
             <div class="gm-student-list" id="gmStudentList"></div>
           </aside>
@@ -1280,6 +1292,21 @@
         <aside class="gm-drawer" id="gmDrawer" role="dialog" aria-modal="true" aria-labelledby="gmDrawerTitle" aria-hidden="true">
           <div id="gmDrawerBody"></div>
         </aside>
+
+        <!-- Change log (grade_audit_log; an instructor sees their own courses only) -->
+        <div class="gm-modal" id="gmLogModal" role="dialog" aria-modal="true" aria-labelledby="gmLogTitle" aria-hidden="true">
+          <div class="gm-modal-card" style="width:min(1000px,100%)">
+            <div class="gm-modal-head">
+              <div>
+                <h2 id="gmLogTitle">Grade change log</h2>
+                <p>Every grade entered, changed or removed: who, when, and the grade before and after. Entries cannot be edited or deleted.</p>
+              </div>
+              <button type="button" class="gm-icon-btn" onclick="gmCloseOverlays()" aria-label="Close">&times;</button>
+            </div>
+            <div style="padding:12px 20px 0"><input class="gm-search" id="gmLogFilter" type="search" placeholder="Filter by student, course or person" style="padding-left:12px" oninput="gmRenderLog()"/></div>
+            <div class="gm-modal-body" id="gmLogBody"></div>
+          </div>
+        </div>
 
         <!-- Grading scale -->
         <div class="gm-modal" id="gmScaleModal" role="dialog" aria-modal="true" aria-labelledby="gmScaleTitle" aria-hidden="true">
@@ -2316,6 +2343,18 @@
             </label>
             <input type="number" id="courseCredits" placeholder="e.g., 4" min="0" step="0.5"
               style="width:100%;padding:11px 14px;background:rgba(4,17,31,0.7);border:1px solid rgba(201,168,76,0.25);border-radius:10px;color:#f1f5f9;font-size:14px;outline:none" />
+          </div>
+
+          <!-- Instructor -->
+          <div style="grid-column:1/-1">
+            <label for="courseInstructor" style="display:block;font-size:12px;font-weight:700;color:var(--text-secondary);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:7px">
+              Instructor <span style="color:#ef4444">*</span>
+              <span style="font-size:11px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--text-muted)">— only this instructor can grade the course</span>
+            </label>
+            <select id="courseInstructor"
+              style="width:100%;padding:11px 14px;background:rgba(4,17,31,0.7);border:1px solid rgba(201,168,76,0.25);border-radius:10px;color:#f1f5f9;font-size:14px;outline:none">
+              <option value="">Loading instructors…</option>
+            </select>
           </div>
 
           <!-- Course Name -->
@@ -3578,6 +3617,13 @@
 
     // Writes the recomputed figures to the student record (the portal and hub read them from metadata)
     async function gmPersistTotals(student) {
+      if (gmIsTeacher()) {
+        // An instructor sees only their courses: the database recomputes the student's GPA itself after every change
+        Object.keys(gmState.rosterGrades || {}).filter(k => k.startsWith(student.id + '|')).forEach(k => delete gmState.rosterGrades[k]);
+        Object.values(gmState.studentGrades).forEach(r => { gmState.rosterGrades[`${student.id}|${r.course_code}`] = r; });
+        gmApplyRoster();
+        return null;
+      }
       const t = gmTranscriptTotals(gmAllGradeRows(), gmState.transfers);
       const gpa = t.gpa == null ? 0 : parseFloat(t.gpa.toFixed(2));
       const meta = { ...(student.metadata || {}), cumulative_gpa: gpa, total_credits: t.earned, credits_earned: t.earned };
@@ -3601,6 +3647,53 @@
       await gmLoadStudents();
     }
 
+    // ─── Roles: admins see everything; an instructor sees the courses they teach and the students enrolled in them ───
+    // (the admin-data gateway applies the same rules on the server; this only shapes the page)
+    function gmIsTeacher() {
+      const role = (sessionStorage.getItem('userRole') || localStorage.getItem('userRole') || '').toLowerCase();
+      const admin = sessionStorage.getItem('isAdmin') === 'true' || localStorage.getItem('isAdmin') === 'true';
+      return role === 'teacher' && !admin;
+    }
+    function gmTeacherId() { return sessionStorage.getItem('teacherId') || localStorage.getItem('teacherId') || ''; }
+    function _gmParseItems(v) {
+      if (Array.isArray(v)) return v;
+      try { const p = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(p) ? p : []; } catch (_) { return []; }
+    }
+
+    async function gmLoadTeacherRoster() {
+      const listEl = document.getElementById('gmStudentList');
+      const tid = gmTeacherId();
+      const [cRes, eRes, grpRes, stRes, gRes] = await Promise.all([
+        db.from('courses').select('id,code,name,semester,grade_items,credits,course_type,teacher_id').eq('teacher_id', tid).order('code'),
+        db.from('course_enrollments').select('course_code,semester,enrolled_group_ids'),
+        db.from('student_groups').select('id,student_ids'),
+        db.from('students').select('id,student_id,full_name,email,program,enrollment_status,metadata').order('full_name', { ascending: true }),
+        db.from('student_grades').select('student_id,course_code,grade,letter_grade,grade_points,credits,term')
+      ]);
+      if (cRes.error) throw cRes.error;
+      const members = new Map((grpRes.data || []).map(g => [g.id, (g.student_ids || []).map(String)]));
+      gmState.dbCourses = cRes.data || [];
+      gmState.teacherCourses = gmState.dbCourses.map(c => {
+        const students = new Set();
+        (eRes.data || []).filter(e => e.course_code === c.code && e.semester === c.semester)
+          .forEach(e => (e.enrolled_group_ids || []).forEach(gid => (members.get(gid) || []).forEach(sid => students.add(sid))));
+        return { code: c.code, name: c.name, semester: c.semester, credits: c.credits || 3, gradeItems: _gmParseItems(c.grade_items), students };
+      });
+      const enrolled = new Set(gmState.teacherCourses.flatMap(c => [...c.students]));
+      gmState.students = (stRes.data || []).filter(s => enrolled.has(s.id));
+      gmState.rosterGrades = {};
+      (gRes.data || []).forEach(r => { gmState.rosterGrades[`${r.student_id}|${r.course_code}`] = r; });
+      const codes = gmState.teacherCourses.map(c => c.code);
+      if (!codes.includes(gmState.rosterCourse)) gmState.rosterCourse = codes[0] || null;
+      if (!codes.length) {
+        document.getElementById('gmRosterChips').innerHTML = '';
+        document.getElementById('gmTotalStudents').textContent = '0';
+        listEl.innerHTML = '<div class="gm-empty-list">No courses are assigned to you yet.<br>The Registrar assigns each course to its instructor.</div>';
+        return;
+      }
+      gmApplyRoster();
+    }
+
     async function gmLoadStudents() {
       gmRenderScale();
       const listEl = document.getElementById('gmStudentList');
@@ -3608,6 +3701,7 @@
       listEl.innerHTML = '<div class="gm-loading"><div class="spinner"></div><p>Loading students…</p></div>';
       try {
         gmMountOverlays();
+        if (gmIsTeacher()) { await gmLoadTeacherRoster(); return; }
         const [stRes, cRes, gRes, tRes] = await Promise.all([
           db.from('students').select('id,student_id,full_name,email,program,enrollment_status,metadata').order('full_name', { ascending: true }),
           db.from('courses').select('id,code,name,semester,grade_items,credits,course_type'),
@@ -3647,7 +3741,7 @@
     }
     // The panel, scrim and scale modal must sit on <body>: an ancestor of the view creates a containing block for position:fixed
     function gmMountOverlays() {
-      ['gmScrim', 'gmDrawer', 'gmScaleModal'].forEach(id => { const el = document.getElementById(id); if (el && el.parentElement !== document.body) document.body.appendChild(el); });
+      ['gmScrim', 'gmDrawer', 'gmScaleModal', 'gmLogModal'].forEach(id => { const el = document.getElementById(id); if (el && el.parentElement !== document.body) document.body.appendChild(el); });
     }
     function _gmBucket(gpa) { return gpa == null ? 'none' : gpa >= 3.5 ? 'honors' : gpa >= 2.0 ? 'good' : 'probation'; }
     function _gmGpaColor(gpa) { return gpa == null ? 'var(--gm-muted)' : gpa >= 3.5 ? 'var(--gm-gold)' : gpa >= 2.0 ? 'var(--gm-text)' : 'var(--gm-bad)'; }
@@ -3660,7 +3754,32 @@
       gmState.rosterFilter = id;
       gmApplyRoster();
     }
+    function gmSetRosterCourse(code) {
+      gmState.rosterCourse = code;
+      gmApplyRoster();
+    }
+    function _gmTeacherRoster(q) {
+      const course = (gmState.teacherCourses || []).find(c => c.code === gmState.rosterCourse);
+      const inCourse = gmState.students.filter(s => course?.students.has(s.id));
+      gmState.filteredStudents = q
+        ? inCourse.filter(s => [s.full_name, s.student_id, s.email].some(v => (v || '').toLowerCase().includes(q)))
+        : inCourse;
+      const chips = document.getElementById('gmRosterChips');
+      if (chips) chips.innerHTML = (gmState.teacherCourses || []).map(c => {
+        const on = c.code === gmState.rosterCourse;
+        return `<button type="button" class="gm-chip${on ? ' is-active' : ''}" role="tab" aria-selected="${on}" title="${_gmEsc(c.name)}" onclick="gmSetRosterCourse('${_gmJs(c.code)}')">${_gmEsc(c.code)} <span>${c.students.size}</span></button>`;
+      }).join('');
+      const graded = inCourse.filter(s => { const r = gmState.rosterGrades[`${s.id}|${course?.code}`]; return r && !_gmRowInProgress(r); }).length;
+      const totEl = document.getElementById('gmTotalStudents');
+      const avgEl = document.getElementById('gmAvgGpa');
+      if (totEl) totEl.textContent = inCourse.length;
+      if (avgEl) avgEl.textContent = `${graded}/${inCourse.length}`;
+      const lbl = document.getElementById('gmAvgLbl');
+      if (lbl) lbl.textContent = 'Graded';
+      gmRenderStudentList();
+    }
     function gmApplyRoster() {
+      if (gmIsTeacher()) { _gmTeacherRoster(gmState.rosterQuery || ''); return; }
       const q = gmState.rosterQuery || '';
       const filter = gmState.rosterFilter || 'all';
       const searched = q
@@ -3695,8 +3814,13 @@
         return;
       }
       listEl.innerHTML = students.map(s => {
-        const gpa = _gmStudentGpa(s);
+        const gpa = gmIsTeacher() ? null : _gmStudentGpa(s);
         const sel = s.id === gmState.selectedStudentId;
+        const cg = gmIsTeacher() ? gmState.rosterGrades[`${s.id}|${gmState.rosterCourse}`] : null;
+        const right = gmIsTeacher()
+          ? (cg ? `<span class="gm-letter" style="--c:${(_gmGradeFromLetter(_gmRowLetter(cg)) || { color: '#cbd5e1' }).color}" title="${_gmEsc(gmState.rosterCourse)}">${_gmEsc(_gmRowLetter(cg) || '—')}</span>`
+                : '<span class="gm-letter gm-letter--empty" title="No grade yet">—</span>')
+          : `<span class="gm-s-gpa" style="color:${_gmGpaColor(gpa)}" title="Overall GPA">${gpa != null ? gpa.toFixed(2) : '—'}</span>`;
         const initials = (s.full_name || '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
         return `
           <div class="gm-student-row${sel ? ' gm-student-row--selected' : ''}" id="gmrow-${s.id}" role="button" tabindex="0"
@@ -3706,7 +3830,7 @@
               <span class="gm-s-name">${_gmEsc(s.full_name || 'Unknown')}</span>
               <span class="gm-s-id">${_gmEsc(s.student_id || '—')}</span>
             </div>
-            <span class="gm-s-gpa" style="color:${_gmGpaColor(gpa)}" title="Overall GPA">${gpa != null ? gpa.toFixed(2) : '—'}</span>
+            ${right}
           </div>`;
       }).join('');
     }
@@ -3733,7 +3857,7 @@
           db.from('certificates').select('score')
             .eq('student_id', student.student_id).ilike('exam_title', '%midterm%')
             .eq('status', 'valid').order('issue_date', { ascending: false }).limit(1),
-          db.from('transfer_credits')
+          gmIsTeacher() ? Promise.resolve({ data: [] }) : db.from('transfer_credits')
             .select('institution_name,course_code,course_name,credits,grade,letter_grade,grade_points,term_completed,year_completed')
             .eq('student_id', student.student_id).eq('status', 'approved')
         ]);
@@ -3780,6 +3904,11 @@
             return { code, name: g.course_name || code, credits: g.credits || 3, semester: sem, gradeItems: gi };
           });
         gmState.courses = [...catalogCourses, ...extraCourses];
+        // An instructor works only with the courses they teach and in which this student is enrolled
+        if (gmIsTeacher()) {
+          gmState.courses = (gmState.teacherCourses || []).filter(c => c.students.has(studentId))
+            .map(c => ({ code: c.code, name: c.name, credits: c.credits, semester: c.semester, gradeItems: c.gradeItems }));
+        }
 
         // Restore custom item definitions
         gmState.customItems = {};
@@ -3857,6 +3986,8 @@
       termKeys.forEach(t => terms[t].sort((x, y) => String(x.code).localeCompare(String(y.code))));
       gmState.order = [...pending, ...termKeys.flatMap(t => terms[t])].filter(c => !c.earlier).map(c => c.code);
       const ipCount = rows.filter(_gmRowInProgress).length;
+      const teacher = gmIsTeacher();
+      const gradedCount = rows.filter(r => !_gmRowInProgress(r)).length;
 
       let html = `
         <div class="gm-head">
@@ -3867,7 +3998,7 @@
               <span>${_gmEsc(student.student_id || '—')}</span>
               <span>${_gmEsc(formatProgram(student.program))}</span>
               ${semester ? `<span>${_gmEsc(semester)}</span>` : ''}
-              <span class="gm-standing${st.cls ? ' gm-standing--' + st.cls : ''}">${_gmEsc(st.label)}</span>
+              ${teacher ? '' : `<span class="gm-standing${st.cls ? ' gm-standing--' + st.cls : ''}">${_gmEsc(st.label)}</span>`}
             </div>
           </div>
           <button type="button" class="gm-btn gm-btn--ghost gm-btn--sm" onclick="gmExportRecord()" title="Download this record as a spreadsheet (CSV)">
@@ -3875,12 +4006,20 @@
             Export
           </button>
         </div>
+        ${teacher ? `
+        <div class="gm-kpis">
+          <div class="gm-kpi gm-kpi--main"><span class="gm-kpi-lbl">Your courses</span><span class="gm-kpi-val">${gmState.courses.length}</span><span class="gm-kpi-sub">${_gmEsc(gmState.courses.map(c => c.code).join(' · ') || '—')}</span></div>
+          <div class="gm-kpi"><span class="gm-kpi-lbl">Graded</span><span class="gm-kpi-val">${gradedCount}</span><span class="gm-kpi-sub">final grade recorded</span></div>
+          <div class="gm-kpi"><span class="gm-kpi-lbl">In progress</span><span class="gm-kpi-val">${ipCount}</span><span class="gm-kpi-sub">marked IP</span></div>
+          <div class="gm-kpi"><span class="gm-kpi-lbl">Awaiting</span><span class="gm-kpi-val">${pending.length}</span><span class="gm-kpi-sub">no grade yet</span></div>
+        </div>
+        <p class="gm-dr-note" style="margin:-4px 2px 0">You see and grade only the courses you teach. The student's other courses, transfer credit and GPA are visible to the Registrar.</p>` : `
         <div class="gm-kpis">
           <div class="gm-kpi gm-kpi--main"><span class="gm-kpi-lbl">Overall GPA</span><span class="gm-kpi-val" id="gmLiveGpa">${_gmF2(tot.gpa)}</span><span class="gm-kpi-sub">Institution + transfer credit</span></div>
           <div class="gm-kpi"><span class="gm-kpi-lbl">Institution GPA</span><span class="gm-kpi-val">${_gmF2(tot.instGpa)}</span><span class="gm-kpi-sub">${_gmFc(tot.instCredits)} graded credits</span></div>
           <div class="gm-kpi"><span class="gm-kpi-lbl">Transfer GPA</span><span class="gm-kpi-val">${_gmF2(tot.transferGpa)}</span><span class="gm-kpi-sub">${tot.transferCredits ? _gmFc(tot.transferCredits) + ' credits accepted' : 'No transfer credit'}</span></div>
           <div class="gm-kpi"><span class="gm-kpi-lbl">Credits earned</span><span class="gm-kpi-val" id="gmLiveCr">${_gmFc(tot.earned)}</span><span class="gm-kpi-sub">${tot.inProgressCredits ? _gmFc(tot.inProgressCredits) + ' in progress' : 'None in progress'}</span></div>
-        </div>`;
+        </div>`}`;
 
       if (pending.length || ipCount) {
         const parts = [];
@@ -3893,7 +4032,7 @@
       if (pending.length) {
         html += `<section class="gm-sec gm-sec--todo">
           <div class="gm-sec-head"><h3 class="gm-sec-title">Awaiting grades <span class="gm-badge gm-badge--todo">Not on transcript</span>
-            <span class="gm-sec-sub">${_gmEsc(semester || 'Catalog')} courses — open one to enter scores or a grade</span></h3></div>
+            <span class="gm-sec-sub">${teacher ? 'Your courses' : _gmEsc(semester || 'Catalog') + ' courses'} — open one to enter scores or a grade</span></h3></div>
           ${_gmTableHtml(pending.map(gmRenderCourseRow).join(''))}
         </section>`;
       }
@@ -3926,7 +4065,7 @@
           <div class="gm-sec-head"><h3 class="gm-sec-title">${_gmEsc(term)}${ip ? ' <span class="gm-badge">In progress</span>' : ''}
             ${year ? `<span class="gm-sec-sub">Academic year ${_gmEsc(year)}</span>` : ''}</h3>
             <div class="gm-stats"><span>Credits <b>${_gmFc(t.instCredits + t.inProgressCredits)}</b></span><span>Earned <b>${_gmFc(t.instCredits)}</b></span>
-              <span class="gm-stat-gpa">Term GPA <b>${_gmF2(t.instGpa)}</b></span></div></div>
+              ${teacher ? '' : `<span class="gm-stat-gpa">Term GPA <b>${_gmF2(t.instGpa)}</b></span>`}</div></div>
           ${_gmTableHtml(list.map(c => c.earlier ? gmRenderEarlierRow(c.earlier) : gmRenderCourseRow(c)).join(''))}
         </section>`;
       }).join('');
@@ -3934,7 +4073,7 @@
       if (!gmState.courses.length && !gmState.transfers.length) {
         html += `<div class="gm-placeholder"><h3>No courses yet</h3><p>This student has no recorded grades and no catalog courses for their semester.
           <a href="#" onclick="switchView('courses');return false" style="color:var(--gold-400)">Set up courses in the Course Catalog.</a></p></div>`;
-      } else if (rows.length || gmState.transfers.length) {
+      } else if (!teacher && (rows.length || gmState.transfers.length)) {
         const q = (cr, gpa) => (gpa == null ? '—' : (cr * gpa).toFixed(1));
         html += `<section class="gm-sec">
           <div class="gm-sec-head"><h3 class="gm-sec-title">Transcript totals</h3></div>
@@ -4002,8 +4141,10 @@
           const cr = parseFloat(r.credits) || 0, ip = _gmRowInProgress(r), gp = parseFloat(r.grade_points) || 0;
           lines.push(['Institution', r.term || '', r.academic_year || '', r.course_code, r.course_name, cr, _gmRowLetter(r), ip ? '' : gp.toFixed(2), ip ? '' : (cr * gp).toFixed(1)]);
         });
-      const tot = gmTranscriptTotals(gmAllGradeRows(), gmState.transfers);
-      lines.push([], ['Overall GPA', _gmF2(tot.gpa)], ['Institution GPA', _gmF2(tot.instGpa)], ['Transfer GPA', _gmF2(tot.transferGpa)], ['Credits earned', tot.earned]);
+      if (!gmIsTeacher()) {
+        const tot = gmTranscriptTotals(gmAllGradeRows(), gmState.transfers);
+        lines.push([], ['Overall GPA', _gmF2(tot.gpa)], ['Institution GPA', _gmF2(tot.instGpa)], ['Transfer GPA', _gmF2(tot.transferGpa)], ['Credits earned', tot.earned]);
+      }
       const blob = new Blob(['\ufeff' + lines.map(l => l.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -4144,6 +4285,10 @@
               : `<div class="gm-empty-comps">This course has no score components. Choose <b>Letter</b> or <b>In progress</b> above, add a component,
                  or <a href="#" onclick="gmCloseDrawer(true);switchView('courses');return false">set them up in the Course Catalog</a>.</div>`}
           </div>
+          <details class="gm-hist" ontoggle="if(this.open)gmLoadHistory('${q}')">
+            <summary>Change history</summary>
+            <div class="gm-hist-body" id="gm-hist-${sid}"><p class="gm-dr-note">Loading…</p></div>
+          </details>
         </div>
         <div class="gm-dr-foot">
           ${st.saved ? `<button type="button" class="gm-btn gm-btn--danger gm-btn--sm" onclick="gmClearCourse('${q}')">Remove grade</button>` : ''}
@@ -4234,6 +4379,73 @@
       if (input) { input.value = score; gmLiveCalc(courseCode); }
     }
 
+    // ─── Audit trail ───────────────────────────────────────
+    function _gmWhen(ts) {
+      const d = new Date(ts);
+      return isNaN(d) ? '—' : d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+    function _gmActor(r) {
+      const role = { teacher: 'Instructor', admin: 'Administrator', database: 'Database (direct)' }[r.actor_role] || r.actor_role || '—';
+      return `${_gmEsc(r.actor_name || r.actor_email || (r.actor_role === 'database' ? '' : r.actor_id) || '')}${r.actor_name || r.actor_email ? ' · ' : ''}${_gmEsc(role)}`;
+    }
+    function _gmChange(r) {
+      const pts = (v) => (v == null ? '' : ` (${Number(v).toFixed(2)})`);
+      if (r.action === 'insert') return `Recorded <b>${_gmEsc(r.new_grade || '—')}</b>${pts(r.new_points)}`;
+      if (r.action === 'delete') return `Removed <b>${_gmEsc(r.previous_grade || '—')}</b>${pts(r.previous_points)}`;
+      const parts = [];
+      if ((r.previous_grade || '') !== (r.new_grade || '') || String(r.previous_points) !== String(r.new_points))
+        parts.push(`<b>${_gmEsc(r.previous_grade || '—')}</b>${pts(r.previous_points)} → <b>${_gmEsc(r.new_grade || '—')}</b>${pts(r.new_points)}`);
+      const p = r.previous || {}, n = r.updated || {};
+      if ((p.term || '') !== (n.term || '')) parts.push(`term ${_gmEsc(p.term || '—')} → ${_gmEsc(n.term || '—')}`);
+      if ((p.credits ?? '') !== (n.credits ?? '')) parts.push(`credits ${_gmEsc(p.credits ?? '—')} → ${_gmEsc(n.credits ?? '—')}`);
+      if (JSON.stringify(p.grade_items || {}) !== JSON.stringify(n.grade_items || {})) parts.push('component scores updated');
+      return parts.join(' · ') || 'Updated';
+    }
+    async function gmLoadHistory(courseCode) {
+      const el = document.getElementById(`gm-hist-${_gmSafeId(courseCode)}`);
+      if (!el) return;
+      const { data, error } = await db.from('grade_audit_log')
+        .select('changed_at,action,previous_grade,new_grade,previous_points,new_points,previous,updated,actor_role,actor_id,actor_name,actor_email,term')
+        .eq('student_id', gmState.selectedStudentId).eq('course_code', courseCode)
+        .order('changed_at', { ascending: false }).limit(50);
+      if (error) { el.innerHTML = `<p class="gm-dr-note">The change history could not be loaded (${_gmEsc(error.message)}).</p>`; return; }
+      el.innerHTML = (data || []).length
+        ? data.map(r => `<div class="gm-hist-row"><div class="gm-hist-what">${_gmChange(r)}</div><div class="gm-hist-meta">${_gmWhen(r.changed_at)} · ${_gmActor(r)}</div></div>`).join('')
+        : '<p class="gm-dr-note">No changes recorded for this course yet.</p>';
+    }
+    async function gmOpenLog() {
+      gmMountOverlays();
+      const m = document.getElementById('gmLogModal');
+      m.classList.add('is-open'); m.setAttribute('aria-hidden', 'false');
+      document.getElementById('gmScrim').classList.add('is-open');
+      document.getElementById('gmLogBody').innerHTML = '<div class="gm-loading"><div class="spinner"></div></div>';
+      const { data, error } = await db.from('grade_audit_log')
+        .select('changed_at,action,student_id,course_code,term,previous_grade,new_grade,previous_points,new_points,previous,updated,actor_role,actor_id,actor_name,actor_email')
+        .order('changed_at', { ascending: false }).limit(500);
+      gmState.log = error ? null : (data || []);
+      gmState.logError = error ? error.message : '';
+      gmRenderLog();
+      document.getElementById('gmLogFilter')?.focus();
+    }
+    function gmRenderLog() {
+      const body = document.getElementById('gmLogBody');
+      if (!body) return;
+      if (!gmState.log) { body.innerHTML = `<p class="gm-dr-note" style="padding:16px 0">The change log could not be loaded (${_gmEsc(gmState.logError)}).</p>`; return; }
+      const names = new Map(gmState.students.map(st => [st.id, st]));
+      const q = (document.getElementById('gmLogFilter')?.value || '').toLowerCase().trim();
+      const list = gmState.log.filter(r => {
+        if (!q) return true;
+        const st = names.get(r.student_id);
+        return [st?.full_name, st?.student_id, r.course_code, r.actor_name, r.actor_email, r.new_grade, r.previous_grade].some(v => (v || '').toLowerCase().includes(q));
+      });
+      body.innerHTML = list.length ? `<div class="gm-tbl-wrap"><table class="gm-tbl"><thead><tr><th>When</th><th>Student</th><th>Course</th><th>Change</th><th>By</th></tr></thead><tbody>
+        ${list.map(r => { const st = names.get(r.student_id); return `<tr>
+          <td style="white-space:nowrap;font-variant-numeric:tabular-nums">${_gmWhen(r.changed_at)}</td>
+          <td>${_gmEsc(st?.full_name || '—')}<div class="gm-s-id">${_gmEsc(st?.student_id || r.student_id || '')}</div></td>
+          <td class="gm-c-code">${_gmEsc(r.course_code)}</td><td>${_gmChange(r)}</td><td>${_gmActor(r)}</td></tr>`; }).join('')}
+        </tbody></table></div>` : '<p class="gm-dr-note" style="padding:16px 0">No grade changes recorded yet.</p>';
+    }
+
     // ─── Grade entry panel ───────────────────────────────
     function gmOpenCourse(courseCode) {
       if (gmState.openCourse && gmState.openCourse !== courseCode && gmState.dirty &&
@@ -4264,7 +4476,7 @@
       const drawer = document.getElementById('gmDrawer');
       drawer.classList.remove('is-open');
       drawer.setAttribute('aria-hidden', 'true');
-      if (!document.getElementById('gmScaleModal').classList.contains('is-open')) document.getElementById('gmScrim').classList.remove('is-open');
+      if (!document.querySelector('#gmScaleModal.is-open, #gmLogModal.is-open')) document.getElementById('gmScrim').classList.remove('is-open');
       const row = document.getElementById(`gmr-${_gmSafeId(gmState.openCourse)}`);
       row?.classList.remove('is-open');
       gmState.openCourse = null;
@@ -4287,8 +4499,7 @@
 
     function gmLeaveView() {
       if (gmState.openCourse && !gmCloseDrawer()) return false;
-      const m = document.getElementById('gmScaleModal');
-      if (m?.classList.contains('is-open')) gmCloseOverlays();
+      while (document.querySelector('#gmScaleModal.is-open, #gmLogModal.is-open')) gmCloseOverlays();
       return true;
     }
 
@@ -4300,8 +4511,8 @@
       m.querySelector('.gm-icon-btn')?.focus();
     }
     function gmCloseOverlays() {
-      const m = document.getElementById('gmScaleModal');
-      if (m.classList.contains('is-open')) {
+      const m = document.querySelector('#gmScaleModal.is-open, #gmLogModal.is-open');
+      if (m) {
         m.classList.remove('is-open'); m.setAttribute('aria-hidden', 'true');
         if (!gmState.openCourse) document.getElementById('gmScrim').classList.remove('is-open');
         return;
@@ -4311,7 +4522,7 @@
     document.addEventListener('keydown', (e) => {
       if (!document.getElementById('gradesView')?.classList.contains('active')) return;
       if (e.key === 'Escape') {
-        if (document.getElementById('gmScaleModal')?.classList.contains('is-open') || gmState.openCourse) { e.preventDefault(); gmCloseOverlays(); }
+        if (document.querySelector('#gmScaleModal.is-open, #gmLogModal.is-open') || gmState.openCourse) { e.preventDefault(); gmCloseOverlays(); }
       } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && gmState.openCourse) {
         e.preventDefault(); gmSaveCourse(gmState.openCourse, e.shiftKey);
       }
@@ -4466,7 +4677,7 @@
         gmState.flash = courseCode;
         gmRenderEditor(student);
         setTimeout(() => { if (gmState.flash === courseCode) gmState.flash = null; }, 1700);
-        showToast(`${courseCode} saved as ${row.letter_grade} · ${row.term} — Overall GPA ${newGpa.toFixed(2)}`, 'success');
+        showToast(`${courseCode} saved as ${row.letter_grade} · ${row.term}${newGpa == null ? '' : ` — Overall GPA ${newGpa.toFixed(2)}`}`, 'success');
         if (andNext) gmOpenNext(courseCode);
         else gmCloseDrawer(true);
       } catch (e) {
@@ -4928,6 +5139,7 @@
             type: course.course_type,
             description: course.description,
             prerequisites: course.prerequisites,
+            teacherId: course.teacher_id || null,
             gradeItems: course.grade_items || [] // Initialize empty array if not present
           });
         });
@@ -4964,6 +5176,8 @@
           created_by: adminEmail,
           updated_at: new Date().toISOString()
         };
+        // Left out, an upsert keeps the instructor already assigned; a new course without one is refused by the database
+        if (courseData.teacherId) courseRecord.teacher_id = courseData.teacherId;
 
         // Use upsert to insert or update
         const { data, error } = await db
@@ -6268,6 +6482,8 @@
       const totalCredits = getAllCourses().reduce((sum, course) => sum + (course.credits || 0), 0);
       document.getElementById('totalCreditsCount').textContent = totalCredits;
 
+      try { await acnhsTeacherList(); } catch (_) { /* names are optional on the cards */ }
+
       // Fetch schedule data for all courses (one query)
       let scheduleMap = {};
       try {
@@ -6325,7 +6541,11 @@
                     </div>
                   </div>
                   <!-- Course name -->
-                  <h4 style="margin:0 0 10px 0;font-size:15px;font-weight:800;color:var(--text-primary);line-height:1.4">${course.name}</h4>
+                  <h4 style="margin:0 0 8px 0;font-size:15px;font-weight:800;color:var(--text-primary);line-height:1.4">${course.name}</h4>
+                  <!-- Instructor -->
+                  ${course.teacherId && acnhsInstructorName(course.teacherId)
+                    ? `<div style="font-size:12px;color:var(--text-secondary);font-weight:600;margin-bottom:10px">👤 ${acnhsInstructorName(course.teacherId)}</div>`
+                    : `<div style="font-size:12px;color:#fbbf24;font-weight:700;margin-bottom:10px">⚠ No instructor assigned</div>`}
                   <!-- Schedule badge -->
                   ${(() => {
                     const s = scheduleMap[course.code];
@@ -6360,8 +6580,29 @@
     // Course Management Functions
     let gradeItemCounter = 0;
 
+    // Instructors (teachers) for course assignment
+    let _acnhsTeachers = null;
+    async function acnhsTeacherList(force) {
+      if (_acnhsTeachers && !force) return _acnhsTeachers;
+      const { data } = await db.from('teachers').select('id, full_name, email, active').order('full_name', { ascending: true });
+      _acnhsTeachers = data || [];
+      return _acnhsTeachers;
+    }
+    function acnhsInstructorOptions(list, selected) {
+      const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const rows = list.filter(t => t.active || t.id === selected);
+      return `<option value="" style="background:#071b30">Select the instructor…</option>` + rows.map(t =>
+        `<option value="${esc(t.id)}"${t.id === selected ? ' selected' : ''} style="background:#071b30">${esc(t.full_name)}${t.email ? ' — ' + esc(t.email) : ''}${t.active ? '' : ' (inactive)'}</option>`).join('');
+    }
+    function acnhsInstructorName(id) {
+      const t = (_acnhsTeachers || []).find(x => x.id === id);
+      return t ? String(t.full_name || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])) : '';
+    }
+
     function openAddCourseModal() {
       document.getElementById('addCourseModal').classList.add('open');
+      const instr = document.getElementById('courseInstructor');
+      if (instr) acnhsTeacherList(true).then(list => { instr.innerHTML = acnhsInstructorOptions(list, ''); }).catch(() => { instr.innerHTML = '<option value="">Could not load instructors</option>'; });
       gradeItemCounter = 0;
       // Reset form
       document.getElementById('courseSemester').value = '';
@@ -6468,8 +6709,13 @@
       const code = document.getElementById('courseCode').value.trim();
       const name = document.getElementById('courseName').value.trim();
       const credits = parseFloat(document.getElementById('courseCredits').value);
+      const teacherId = document.getElementById('courseInstructor')?.value || '';
 
       // Validation
+      if (!teacherId) {
+        alert('Please choose the instructor for this course. Every course must have a designated instructor.');
+        return;
+      }
       if (!semester) {
         alert('Please select a semester');
         return;
@@ -6530,7 +6776,8 @@
         code,
         name,
         credits,
-        gradeItems
+        gradeItems,
+        teacherId
       };
 
       // Initialize semester array if it doesn't exist
@@ -6567,6 +6814,7 @@
             prerequisites: null,
             status: 'active',
             grade_items: gradeItems,
+            teacher_id: teacherId,
             created_by: adminEmail,
             updated_at: new Date().toISOString()
           }], { onConflict: 'code,semester', ignoreDuplicates: false });
@@ -6657,6 +6905,17 @@
           <p style="margin:0;font-size:15px;color:var(--text-primary);font-weight:700">${course.name}</p>
         </div>
 
+        <div style="background:rgba(4,17,31,0.5);border:1px solid var(--border-gold);border-radius:12px;padding:16px;margin-bottom:20px">
+          <label for="courseDetailsInstructor" style="display:block;font-size:10px;font-weight:900;letter-spacing:0.1em;text-transform:uppercase;color:var(--gold-400);margin-bottom:8px">Instructor — grades this course</label>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <select id="courseDetailsInstructor" style="flex:1;min-width:220px;padding:10px 12px;background:rgba(4,17,31,0.7);border:1px solid rgba(201,168,76,0.25);border-radius:10px;color:#f1f5f9;font-size:13.5px;outline:none">
+              <option value="">Loading instructors…</option>
+            </select>
+            <button type="button" class="btn primary" id="courseDetailsInstructorSave" onclick="saveCourseInstructor()">Save instructor</button>
+          </div>
+          <p id="courseDetailsInstructorMsg" style="margin:8px 0 0;font-size:12px;color:var(--text-muted)">Only the assigned instructor can see and grade this course's students. Administrators keep full access.</p>
+        </div>
+
         <div style="background:rgba(4,17,31,0.5);border:1px solid var(--border-gold);border-radius:14px;overflow:hidden">
           <div style="padding:14px 18px;border-bottom:1px solid rgba(201,168,76,0.15);display:flex;align-items:center;justify-content:space-between">
             <div style="font-size:11px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;color:var(--gold-400)">◆ Grade Breakdown</div>
@@ -6680,12 +6939,40 @@
       `;
 
       document.getElementById('courseDetailsContent').innerHTML = html;
+      acnhsTeacherList(true).then(list => {
+        const sel = document.getElementById('courseDetailsInstructor');
+        if (sel) sel.innerHTML = acnhsInstructorOptions(list, course.teacherId || '');
+      }).catch(() => {});
 
       // Load and display enrolled groups
       loadEnrolledGroups(semester, courseCode);
 
       // Show modal
       document.getElementById('courseDetailsModal').classList.add('open');
+    }
+
+    async function saveCourseInstructor() {
+      if (!currentCourseForEnrollment) return;
+      const { semester, courseCode, course } = currentCourseForEnrollment;
+      const sel = document.getElementById('courseDetailsInstructor');
+      const msg = document.getElementById('courseDetailsInstructorMsg');
+      const btn = document.getElementById('courseDetailsInstructorSave');
+      if (!sel.value) { msg.textContent = '⚠ Choose an instructor. Every course must have one.'; msg.style.color = '#fb923c'; return; }
+      btn.disabled = true;
+      try {
+        const { error } = await db.from('courses').update({ teacher_id: sel.value, updated_at: new Date().toISOString() }).eq('code', courseCode).eq('semester', semester);
+        if (error) throw error;
+        course.teacherId = sel.value;
+        localStorage.setItem('COURSE_CATALOG', JSON.stringify(COURSE_CATALOG));
+        msg.textContent = `✓ ${acnhsInstructorName(sel.value) || 'Instructor'} is now the instructor of ${courseCode}.`;
+        msg.style.color = '#4ade80';
+        loadCourseCatalog();
+      } catch (err) {
+        msg.textContent = '❌ ' + (err.message || 'Could not save the instructor');
+        msg.style.color = '#f87171';
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     function closeCourseDetailsModal() {
@@ -9395,7 +9682,7 @@
       // but localStorage is shared across all windows of the same origin.
       const bridge = [
         'isLoggedIn', 'isAdmin', 'userRole', 'userName', 'userEmail',
-        'teacherEmail', 'teacherName', 'teacherSubjects', 'teacherGroups'
+        'teacherEmail', 'teacherName', 'teacherSubjects', 'teacherGroups', 'teacherId'
       ];
       bridge.forEach(key => {
         const val = sessionStorage.getItem(key);
@@ -12613,19 +12900,9 @@ Your instructor has posted a link for you to join the live class. Please use the
 
         console.log('👨‍🏫 Loaded teachers:', teachers);
 
-        // For each teacher: derive assigned courses from teacher_id OR subjects[] match
+        // Assigned courses are the ones this teacher is the instructor of (courses.teacher_id) — exactly what they may grade
         const teachersWithData = teachers.map(teacher => {
-          // Courses linked via teacher_id column (post-migration)
-          const linkedCourses = allCourses.filter(c => c.teacher_id === teacher.id);
-
-          // Courses matched by subjects[] array (pre-migration fallback)
-          const subjectCourses = allCourses.filter(c =>
-            !linkedCourses.find(lc => lc.code === c.code) &&
-            Array.isArray(teacher.subjects) &&
-            teacher.subjects.some(s => s.toLowerCase().trim() === (c.name || '').toLowerCase().trim())
-          );
-
-          const assignedCourses = [...linkedCourses, ...subjectCourses];
+          const assignedCourses = allCourses.filter(c => c.teacher_id === teacher.id);
 
           return { ...teacher, assignedCourses };
         });
@@ -13036,7 +13313,9 @@ Your instructor has posted a link for you to join the live class. Please use the
 
       } catch (error) {
         console.error('❌ Error deleting teacher:', error);
-        showErrorNotification('Failed to delete teacher');
+        showErrorNotification(/must be assigned to an instructor/i.test(error?.message || '')
+          ? `${teacherName} still teaches courses. Assign those courses to another instructor first (Courses → course → Instructor).`
+          : 'Failed to delete teacher');
       }
     }
 

@@ -58,6 +58,14 @@ const PROXIED_TABLES = new Set([
 // Tables whose reads go through the gateway (admin session) while inserts still go straight to the database (activity logs)
 const PROXIED_READ_ONLY = new Set(['user_activity_log']);
 
+// Grade data: every request goes through the gateway, which applies the role rules (admin: all; teacher: own courses and enrolled
+// students; student: own grades). See GRADES-RBAC-SETUP.md. Keep in sync with GRADE_TABLES in supabase/functions/admin-data.
+const PROXIED_GRADE_TABLES = new Set(['student_grades', 'student_grade_items', 'transfer_credits', 'grade_audit_log']);
+
+// Who teaches what, who is enrolled, teacher accounts: read directly, changed by admins only (through the gateway).
+// Without an admin session the change goes straight to the database, which refuses it (except a teacher's own last_login).
+const PROXIED_ADMIN_WRITES = new Set(['courses', 'course_enrollments', 'student_groups', 'teachers']);
+
 // ── Demonstration student (test@acnhs.am) ──
 // While the demo session is active every Supabase request is answered in the browser from fixture data (js/demo-student.js);
 // nothing reaches the real database or Edge Functions. See js/demo-student.js.
@@ -128,11 +136,13 @@ async function acnhsRestFetch(input, init) {
   const rest = url.slice(prefix.length);
   const table = rest.split('?')[0].split('/')[0];
   const method = String((init && init.method) || (typeof input !== 'string' && input && input.method) || 'GET').toUpperCase();
-  const viaGateway = PROXIED_TABLES.has(table) || (PROXIED_READ_ONLY.has(table) && (method === 'GET' || method === 'HEAD'));
-  if (!viaGateway) return fetch(input, init);
-
+  const isRead = method === 'GET' || method === 'HEAD';
   const token = acnhsAdminToken();
   const portalToken = acnhsPortalToken();
+  const viaGateway = PROXIED_TABLES.has(table) || PROXIED_GRADE_TABLES.has(table) || (PROXIED_READ_ONLY.has(table) && isRead) ||
+    (PROXIED_ADMIN_WRITES.has(table) && !isRead && !!token);
+  if (!viaGateway) return fetch(input, init);
+
   if (!token && !portalToken) {
     // A session opened before the security update has no token: sign in again
     const expiredMessage = 'Please sign in again to continue (security update).';

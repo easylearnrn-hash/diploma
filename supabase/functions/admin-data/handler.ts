@@ -6,12 +6,15 @@
 // together with the signed admin token (x-admin-token, issued by admin-auth). This function checks the token (and that the
 // admin still exists and is active), then replays the identical request against PostgREST with the service role.
 // Only the tables in ADMIN_TABLES can be reached this way; admin_users, application_secrets and the like never can.
+// Grade tables are also open to teachers, students and the test viewer, under the rules in grade-access.ts; courses,
+// course_enrollments, student_groups and teachers can be changed by admins only (reads stay direct).
 //
 // Secrets: ADMIN_TOKEN_SECRET (shared with admin-auth), ADMIN_AUTH_ORIGINS (allowed origins; same as admin-auth).
 // Provided by Supabase: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 
 import { verifyAdminToken } from '../_shared/admin-token.ts'
 import { studentAddresses, verifyPortalToken } from '../_shared/send-policy.ts'
+import { actorHeader, GRADE_TABLES, gradeAccess, type GradeRole } from './grade-access.ts'
 
 export type Env = (name: string) => string | undefined
 
@@ -42,6 +45,10 @@ export const ADMIN_TABLES = new Set([
 export const PORTAL_TABLES = new Set(['email_history'])
 // Tables whose reads (GET/HEAD) go through the gateway for admins only; the browser still inserts into them directly
 export const ADMIN_READ_TABLES = new Set(['user_activity_log'])
+// Tables everyone may still read directly, but only admins may change: who teaches a course (courses.teacher_id), who is
+// enrolled (course_enrollments, student_groups) and teacher accounts. These decide what a teacher may grade.
+export const ADMIN_WRITE_TABLES = new Set(['courses', 'course_enrollments', 'student_groups', 'teachers'])
+// Grade tables (GRADE_TABLES in grade-access.ts): admins, teachers (own courses), students (own grades), the viewer (read)
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -187,39 +194,55 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
   const tail = at >= 0 ? u.pathname.slice(at + marker.length) : ''
   const table = decodeURIComponent(tail.split('/')[0] || '')
   const readOnly = req.method === 'GET' || req.method === 'HEAD'
-  const known = ADMIN_TABLES.has(table) || PORTAL_TABLES.has(table) || (ADMIN_READ_TABLES.has(table) && readOnly)
+  const known = ADMIN_TABLES.has(table) || PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) ||
+    (ADMIN_READ_TABLES.has(table) && readOnly) || (ADMIN_WRITE_TABLES.has(table) && !readOnly)
   if (!known || tail.split('/').filter(Boolean).length !== 1) return fail(403, 'table_not_available', 'This table is not available through the admin gateway', cors)
 
   const secret = env('ADMIN_TOKEN_SECRET')
   if (!secret || secret.length < 32) return fail(503, 'not_configured', 'Admin authentication is not configured', cors)
 
   // Who is asking: an active admin, or (for PORTAL_TABLES only) a signed-in student / the test viewer
-  let role: 'admin' | 'student' | 'viewer' | null = null
+  let role: 'admin' | 'student' | 'viewer' | 'teacher' | null = null
   let subject = ''
+  let adminEmail = ''
   const adminToken = req.headers.get('x-admin-token')
   if (adminToken) {
     const claims = await verifyAdminToken(secret, adminToken, now)
     if (claims && UUID_RE.test(claims.sub)) {
       const active = await isActiveAdmin(claims.sub, deps, now)
       if (active === null) return fail(503, 'auth_unavailable', 'Could not verify the admin session', cors)
-      if (active) { role = 'admin'; subject = claims.sub }
+      if (active) { role = 'admin'; subject = claims.sub; adminEmail = String(claims.email || '') }
     }
   }
-  if (!role && PORTAL_TABLES.has(table)) {
+  if (!role && (PORTAL_TABLES.has(table) || GRADE_TABLES.has(table))) {
     const p = await verifyPortalToken(secret, req.headers.get('x-portal-token'), now)
-    if (p && UUID_RE.test(p.sub) && (p.role === 'student' || p.role === 'viewer')) { role = p.role; subject = p.sub }
+    const roles = GRADE_TABLES.has(table) ? ['student', 'viewer', 'teacher'] : ['student', 'viewer']
+    if (p && UUID_RE.test(p.sub) && roles.includes(p.role)) { role = p.role as 'student' | 'viewer' | 'teacher'; subject = p.sub }
   }
   if (!role) return fail(401, 'unauthorized', 'Session required', cors)
-  if (role !== 'admin') {
-    const verdict = await portalAllows(table, role, subject, req.method, u.searchParams, deps, now)
-    if (verdict === null) return fail(503, 'auth_unavailable', 'Could not verify access', cors)
-    if (verdict !== true) return fail(403, 'forbidden', verdict, cors)
-  }
 
   const declared = Number(req.headers.get('content-length') || 0)
   if (declared > MAX_BODY_BYTES) return fail(413, 'too_large', 'Request too large', cors)
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer()
   if (body && body.byteLength > MAX_BODY_BYTES) return fail(413, 'too_large', 'Request too large', cors)
+
+  // Extra filters the gateway adds to the request (never taken from the page), and who is changing grades (for the audit log)
+  const extra: [string, string][] = []
+  let actor: Record<string, unknown> | null = role === 'admin' ? { role: 'admin', id: subject, email: adminEmail } : null
+  if (role !== 'admin' && GRADE_TABLES.has(table)) {
+    const d = await gradeAccess(table, role as GradeRole, subject, req.method, u.searchParams, req.headers.get('prefer') || '', body, deps, now)
+    if (d === null) return fail(503, 'auth_unavailable', 'Could not verify access', cors)
+    if (!d.ok) return fail(d.status, d.code, d.message, cors)
+    if (d.empty) {
+      return new Response(req.method === 'HEAD' ? null : '[]', { status: 200, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'content-range': '*/0' } })
+    }
+    extra.push(...d.filters)
+    actor = d.actor || null
+  } else if (role !== 'admin') {
+    const verdict = await portalAllows(table, role as 'student' | 'viewer', subject, req.method, u.searchParams, deps, now)
+    if (verdict === null) return fail(503, 'auth_unavailable', 'Could not verify access', cors)
+    if (verdict !== true) return fail(403, 'forbidden', verdict, cors)
+  }
 
   const url = env('SUPABASE_URL')
   const key = env('SUPABASE_SERVICE_ROLE_KEY')
@@ -230,10 +253,13 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
     const v = req.headers.get(h)
     if (v) headers[h] = v
   }
+  if (actor && !readOnly && GRADE_TABLES.has(table)) headers['x-acnhs-actor'] = actorHeader(actor)
+  let search = u.search
+  for (const [k, v] of extra) search += `${search ? '&' : '?'}${encodeURIComponent(k)}=${encodeURIComponent(v)}`
 
   let upstream: Response
   try {
-    upstream = await deps.fetchFn(`${url}/rest/v1/${encodeURIComponent(table)}${u.search}`, { method: req.method, headers, body: body && body.byteLength ? body : undefined })
+    upstream = await deps.fetchFn(`${url}/rest/v1/${encodeURIComponent(table)}${search}`, { method: req.method, headers, body: body && body.byteLength ? body : undefined })
   } catch (_e) {
     return fail(502, 'upstream_unreachable', 'Could not reach the database', cors)
   }

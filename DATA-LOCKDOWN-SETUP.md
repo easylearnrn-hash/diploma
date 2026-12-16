@@ -24,8 +24,8 @@ supabase db query --linked -f supabase/data-lockdown-phase1.sql
 Local testing (file:// or localhost) needs `http://localhost:8000,null` added to the `ADMIN_AUTH_ORIGINS` secret.
 
 ## Not locked yet
-Tables that students, teachers or the public also use (`students`, `applications`, `email_history`, `transcripts`, `invoices`,
-grades, video-call tables, ...). They need student/teacher session tokens first.
+Tables that students, teachers or the public also use (`students`, `applications`, `invoices`, video-call tables, ...).
+Grades, transfer credit and the course/enrollment/teacher tables are covered in [GRADES-RBAC-SETUP.md](GRADES-RBAC-SETUP.md).
 
 ## send-email is no longer open
 `send-email` used to send for anyone on the internet, as any @acnhs.am address. It now decides by who is asking
