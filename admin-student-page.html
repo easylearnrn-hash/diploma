@@ -1612,6 +1612,7 @@
   <script src="js/supabase.min.js"></script>
   <script src="js/supabase-config.js"></script>
   <script src="js/admin-auth.js"></script>
+  <script src="js/acceptance-letter-data.js"></script>
   <script>
   let currentStudent = null;
   let currentApplication = null;
@@ -1681,32 +1682,6 @@
       
       // Return original if too short
       return phone;
-    }
-
-    function deriveSalutation(genderValue, explicitSalutation) {
-      if (explicitSalutation && explicitSalutation.trim()) {
-        return explicitSalutation.trim();
-      }
-
-      const normalizedGender = (genderValue || '').toString().trim().toLowerCase();
-
-      if (!normalizedGender) {
-        return 'Mx.';
-      }
-
-      if (FEMALE_GENDER_MARKERS.includes(normalizedGender)) {
-        return 'Mrs.';
-      }
-
-      if (MALE_GENDER_MARKERS.includes(normalizedGender)) {
-        return 'Mr.';
-      }
-
-      if (normalizedGender.includes('non') || normalizedGender.includes('nb')) {
-        return 'Mx.';
-      }
-
-      return 'Mx.';
     }
 
     function letterToPoints(grade) {
@@ -3051,58 +3026,9 @@
           if (app) applicationData = app;
         }
 
-        // Extract data from application payload for accurate information
-        const payload = applicationData.payload || {};
-        console.log('[loadAcceptanceLetter] Current student:', currentStudent);
-        console.log('[loadAcceptanceLetter] Application data:', applicationData);
-        console.log('[loadAcceptanceLetter] Payload:', payload);
-        
-        const applicantName = payload.applicantName || applicationData.applicant_name || currentStudent.full_name || 'Student Name';
-        const dobInfo = getDobFromApplication({ ...applicationData, ...currentStudent, payload });
-        const dob = dobInfo.display;
-  const gender = payload.gender || currentStudent.gender || '';
-        const program = payload.programChoice || applicationData.program || currentStudent.program || 'Bachelor of Science in Nursing';
-        const startTerm = payload.startTerm || applicationData.start_term || currentStudent.start_term || 'TBD';
-  const salutation = deriveSalutation(gender, payload.salutation);
-
-        console.log('[loadAcceptanceLetter] Extracted values:', {
-          applicantName,
-          dob,
-          dobInfo,
-          gender,
-          program,
-          startTerm
-        });
-
-        // Prepare acceptance letter data
-        const today = new Date();
-        const letterData = {
-          documentId: `ACNHS-ACC-${currentStudent.student_id || today.getTime()}`,
-          issueDate: today.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
-          academicYear: `${today.getFullYear()} - ${today.getFullYear() + 1}`,
-          fullName: applicantName,
-          lastName: applicantName.split(' ').pop() || 'Student',
-          salutation,
-          dob: dob,
-          dobIso: dobInfo.iso,
-          applicationId: applicationData.reference_number || currentStudent.application_id || 'N/A',
-          programName: program,
-          credential: "Bachelor's Degree",
-          mode: 'Hybrid',
-          startDate: startTerm,
-          authorizedOfficer: 'Dr. Hrachya A. Vardanyan',
-          officerTitle: 'President and Founder',
-          qrCodeUrl: '',
-          hash: generateHash(currentStudent.student_id || currentStudent.full_name),
-          studentId: currentStudent.student_id || 'TMP-2026-0001'
-        };
-        
-        // Generate verification URL for QR code using control number
-        const controlNumber = applicationData.control_number || 'N/A';
-        // Use current host for development, production domain for deployed
-        const baseUrl = window.location.hostname === 'localhost' ? `${window.location.protocol}//${window.location.host}` : 'https://www.acnhs.am';
-        const verificationUrl = `${baseUrl}/verify-transcript.html?ctrl=${encodeURIComponent(controlNumber)}`;
-        letterData.qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=185x185&data=${encodeURIComponent(verificationUrl)}`;
+        // Same mapping as the student portal and the application status page (js/acceptance-letter-data.js):
+        // every date and number comes from the application record, so each copy of the letter is identical
+        const letterData = buildAcceptanceLetterData(applicationData, currentStudent);
 
         // Try to fetch the acceptance letter template (skip when running from file://)
         // ═══════════════════════════════════════════════════════════
@@ -3258,11 +3184,6 @@
         btn.innerHTML = '⏳ Generating...';
         btn.disabled = true;
 
-        // Load html2pdf library if not already loaded
-        if (typeof html2pdf === 'undefined') {
-          await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js');
-        }
-
         // Fetch application data for more details
         let applicationData = {};
         if (currentStudent.application_id) {
@@ -3274,86 +3195,28 @@
           if (app) applicationData = app;
         }
 
-        // Extract data from application payload for accurate information
-        const payload = applicationData.payload || {};
-        console.log('[generateAcceptanceLetter] Current student:', currentStudent);
-        console.log('[generateAcceptanceLetter] Application data:', applicationData);
-        console.log('[generateAcceptanceLetter] Payload:', payload);
-        
-        const applicantName = payload.applicantName || applicationData.applicant_name || currentStudent.full_name || 'Student Name';
-        const dobInfo = getDobFromApplication({ ...applicationData, ...currentStudent, payload });
-        const dob = dobInfo.display;
-  const gender = payload.gender || currentStudent.gender || '';
-        const program = payload.programChoice || applicationData.program || currentStudent.program || 'Bachelor of Science in Nursing';
-        const startTerm = payload.startTerm || applicationData.start_term || currentStudent.start_term || 'TBD';
-  const salutation = deriveSalutation(gender, payload.salutation);
+        // Same mapping as the student portal and the application status page (js/acceptance-letter-data.js):
+        // every date and number comes from the application record, so each copy of the letter is identical
+        const letterData = buildAcceptanceLetterData(applicationData, currentStudent);
 
-        console.log('[generateAcceptanceLetter] Extracted values:', {
-          applicantName,
-          dob,
-          dobInfo,
-          gender,
-          program,
-          startTerm
-        });
-
-        // Prepare acceptance letter data
-        const today = new Date();
-        const letterData = {
-          documentId: `ACNHS-ACC-${currentStudent.student_id || today.getTime()}`,
-          issueDate: today.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
-          academicYear: `${today.getFullYear()} - ${today.getFullYear() + 1}`,
-          fullName: applicantName,
-          lastName: applicantName.split(' ').pop() || 'Student',
-          salutation,
-          dob: dob,
-          dobIso: dobInfo.iso,
-          applicationId: applicationData.reference_number || currentStudent.application_id || 'N/A',
-          programName: program,
-          credential: "Bachelor's Degree",
-          mode: 'Hybrid',
-          startDate: startTerm,
-          authorizedOfficer: 'Dr. Hrachya A. Vardanyan',
-          officerTitle: 'President and Founder',
-          qrCodeUrl: '',
-          hash: generateHash(currentStudent.student_id || currentStudent.full_name),
-          studentId: currentStudent.student_id || 'TMP-2026-0001'
-        };
-        
-        // Generate verification URL for QR code using control number
-        const controlNumber = applicationData.control_number || 'N/A';
-        // Use current host for development, production domain for deployed
-        const baseUrl = window.location.hostname === 'localhost' ? `${window.location.protocol}//${window.location.host}` : 'https://www.acnhs.am';
-        const verificationUrl = `${baseUrl}/verify-transcript.html?ctrl=${encodeURIComponent(controlNumber)}`;
-        letterData.qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=185x185&data=${encodeURIComponent(verificationUrl)}`;
-
-        // Create acceptance letter HTML
+        // Rendered in a hidden frame so the template's own script fills in the data (an HTML string handed to html2pdf never runs it),
+        // then captured by the template itself as an A4 PDF
         const letterHTML = await createAcceptanceLetterHTML(letterData);
-
-        // Convert to PDF with exact A4 dimensions matching template
-        const opt = {
-          margin: [28, 25, 28, 25], // Top, Right, Bottom, Left in mm (matches @page CSS)
-          filename: `Acceptance_Letter_${currentStudent.full_name.replace(/\s+/g, '_')}.pdf`,
-          image: { type: 'jpeg', quality: 1.0 },
-          html2canvas: { 
-            scale: 3, // Higher scale for pixel-perfect rendering
-            useCORS: true, 
-            letterRendering: true,
-            windowWidth: 794, // A4 width at 96 DPI (210mm)
-            windowHeight: 1123, // A4 height at 96 DPI (297mm)
-            logging: false,
-            backgroundColor: '#ffffff'
-          },
-          jsPDF: { 
-            unit: 'mm', 
-            format: 'a4', 
-            orientation: 'portrait',
-            compress: true
-          },
-          pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
-        };
-
-        const pdfBlob = await html2pdf().from(letterHTML).set(opt).outputPdf('blob');
+        const frame = document.createElement('iframe');
+        frame.setAttribute('aria-hidden', 'true');
+        frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:900px;height:1300px;border:0;visibility:hidden';
+        document.body.appendChild(frame);
+        let pdfBlob;
+        try {
+          frame.contentWindow.document.open();
+          frame.contentWindow.document.write(letterHTML);
+          frame.contentWindow.document.close();
+          for (let i = 0; i < 100 && typeof frame.contentWindow.acceptanceLetterPdfBlob !== 'function'; i++) await new Promise(r => setTimeout(r, 100));
+          if (typeof frame.contentWindow.acceptanceLetterPdfBlob !== 'function') throw new Error('The acceptance letter template did not load');
+          pdfBlob = await frame.contentWindow.acceptanceLetterPdfBlob();
+        } finally {
+          frame.remove();
+        }
         
         // Upload to Supabase Storage
         const fileName = `acceptance-letters/${currentStudent.student_id || currentStudent.id}_${Date.now()}.pdf`;
@@ -3414,36 +3277,6 @@
           event.target.disabled = false;
         }
       }
-    }
-
-    function generateHash(input = '') {
-      const seed = `${input}|${Date.now().toString(36)}|${Math.random()}`;
-      let h1 = 0xdeadbeef ^ seed.length;
-      let h2 = 0x41c6ce57 ^ seed.length;
-
-      for (let i = 0; i < seed.length; i++) {
-        const ch = seed.charCodeAt(i);
-        h1 = Math.imul(h1 ^ ch, 2654435761);
-        h2 = Math.imul(h2 ^ ch, 1597334677);
-      }
-
-      h1 = (Math.imul(h1 ^ (h1 >>> 16), 2246822507) + Math.imul(h2 ^ (h2 >>> 13), 3266489909)) >>> 0;
-      h2 = (Math.imul(h2 ^ (h2 >>> 16), 2246822507) + Math.imul(h1 ^ (h1 >>> 13), 3266489909)) >>> 0;
-
-      const parts = [h1, h2];
-      if (window.crypto && window.crypto.getRandomValues) {
-        const rnd = new Uint32Array(2);
-        window.crypto.getRandomValues(rnd);
-        parts.push(rnd[0], rnd[1]);
-      } else {
-        parts.push((h1 ^ 0xa5a5a5a5) >>> 0, (h2 ^ 0x5a5a5a5a) >>> 0);
-      }
-
-      return parts
-        .map(num => num.toString(16).padStart(8, '0'))
-        .join('')
-        .substring(0, 32)
-        .toUpperCase();
     }
 
     // DOB extraction helper - checks all possible locations

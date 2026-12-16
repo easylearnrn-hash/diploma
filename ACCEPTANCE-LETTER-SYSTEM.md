@@ -3,6 +3,21 @@
 ## Overview
 The acceptance letter system uses **ONE SINGLE TEMPLATE** (`acceptance-letter.html`) that is populated with student data from multiple sources. This ensures consistency across admin panel and student portal.
 
+## Current design (December 2026)
+
+- **Template:** `acceptance-letter.html` is a bilingual (Armenian / English) state-format A4 letter. It has guilloche borders, a seal
+  watermark, microprint and the CEO signature. It also shows the College seal, a verification QR (`verify-transcript?ctrl=<control no.>`)
+  and a SHA-256 content digest of the particulars. With no data it shows a "SPECIMEN" overlay instead of sample applicant details.
+  It has **Print** and **Download PDF** buttons. The PDF is an exact one-page A4 capture, also used by the admin "Generate" button
+  through `window.acceptanceLetterPdfBlob()`.
+- **Data:** `js/acceptance-letter-data.js` → `buildAcceptanceLetterData(application, student)` is the only mapping. It is used by
+  `Student-page.html`, `admin-student-page.html` and `application-status.html`. Every date comes from the record: the letter date is
+  the first APPROVED entry in `status_history`. The academic year and commencement are derived from the start term, so the letter
+  reads the same each time it is opened.
+- The admin "Generate Acceptance Letter" renders the template in a hidden iframe before capturing it. An HTML string passed straight
+  to html2pdf never ran the template's script, so stored PDFs showed the placeholder applicant.
+- The sections below describe the earlier version and are kept for history.
+
 ## Architecture
 
 ### Single Source of Truth: `acceptance-letter.html`

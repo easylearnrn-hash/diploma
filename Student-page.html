@@ -3784,6 +3784,7 @@ function showStudentPhoto(profile) {
 <script src="js/activity-logger.js"></script>
 <!-- Transcript Verification Service -->
 <script src="js/transcript-verification.js"></script>
+<script src="js/acceptance-letter-data.js"></script>
 <script src="js/student-photo.js"></script>
 
 <script>
@@ -5633,6 +5634,50 @@ function renderFinancialPanels(financial = {}) {
   }
 }
 
+// The student's application row, fetched once (only the columns the acceptance letter needs; the payload's large uploads are skipped)
+const ACCEPTANCE_APP_COLUMNS = ['id', 'reference_number', 'control_number', 'document_id', 'verification_hash', 'applicant_name', 'program', 'start_term',
+  'submission_date', 'status', 'status_updated_at', 'status_history', 'date_of_birth',
+  ...['applicantName', 'firstName', 'lastName', 'gender', 'nationality', 'addressLine', 'address', 'address2', 'city', 'state', 'zipCode', 'country',
+    'isTransferStudent', 'startTerm', 'startDate', 'programChoice', 'program', 'dob', 'dobIso', 'dateOfBirth', 'studentId', 'controlNumber', 'referenceNumber', 'submissionDate']
+    .map(k => `p_${k}:payload->>${k}`)].join(',');
+
+function loadAcceptanceApplication() {
+  if (!portalState.acceptanceApplication) {
+    portalState.acceptanceApplication = (async () => {
+      const profile = portalState.profile || {};
+      const supabase = initSupabase();
+      let appId = profile.application_id;
+      if (!appId && profile.id) {
+        const { data } = await supabase.from('students').select('application_id').eq('id', profile.id).maybeSingle();
+        appId = data?.application_id;
+      }
+      if (!appId) return null;
+      const { data, error } = await supabase.from('applications').select(ACCEPTANCE_APP_COLUMNS).eq('id', appId).maybeSingle();
+      if (error) throw error;
+      if (!data) return null;
+      const payload = { ...(data.payload && typeof data.payload === 'object' ? data.payload : {}) };
+      Object.keys(data).filter(k => k.startsWith('p_')).forEach(k => { if (data[k] != null && data[k] !== '') payload[k.slice(2)] = data[k]; delete data[k]; });
+      return { ...data, payload };
+    })().catch(err => { portalState.acceptanceApplication = null; throw err; });
+  }
+  return portalState.acceptanceApplication;
+}
+
+async function refreshAcceptanceLetterCard() {
+  try {
+    const application = await loadAcceptanceApplication();
+    if (!application || typeof buildAcceptanceLetterData !== 'function') return;
+    const letter = buildAcceptanceLetterData(application, portalState.profile || {});
+    portalState.acceptanceLetterCard = {
+      issued: letter.issueDateIso || '',
+      description: `Official acceptance into the ${letter.programName} programme${letter.termLabel ? ` · ${letter.termLabel}` : ''}`
+    };
+    if (portalState.dataset?.documents) renderDocumentVault(portalState.dataset.documents);
+  } catch (err) {
+    console.warn('Acceptance letter details unavailable:', err?.message || err);
+  }
+}
+
 function renderDocumentVault(documents = []) {
   const vault = document.getElementById('documentVault');
   if (!vault) return;
@@ -5658,7 +5703,11 @@ function renderDocumentVault(documents = []) {
     const ts = raw ? new Date(raw).getTime() : 0;
     return Number.isNaN(ts) ? 0 : ts;
   };
-  const sortedDocs = [...documents].sort((a, b) => getDocTimestamp(b) - getDocTimestamp(a));
+  const letter = portalState.acceptanceLetterCard;
+  const withRecordDates = documents.map(doc => (letter && (doc?.id === 'doc-acceptance' || doc?.id === 'doc-admission'))
+    ? { ...doc, issued: letter.issued || doc.issued, description: letter.description || doc.description }
+    : doc);
+  const sortedDocs = [...withRecordDates].sort((a, b) => getDocTimestamp(b) - getDocTimestamp(a));
   vault.innerHTML = sortedDocs.map((doc, index) => {
     const docId = doc.id || `doc-${index}`;
     documentVaultRegistry.set(docId, doc);
@@ -5813,67 +5862,20 @@ function handleDocumentAction(action = 'view', documentId) {
     return;
   }
 
-  // Special handling for Admission Letter - open acceptance letter page
+  // Acceptance letter: built from the student's application record (js/acceptance-letter-data.js), the same data the admin sees.
+  // The window is opened right away (inside the click) so pop-up blockers allow it, then pointed at the letter once the data is ready.
   if (documentId === 'doc-admission' || documentId === 'doc-acceptance') {
-    // Build acceptance letter data from student profile
-    const profile = portalState.profile || {};
-    const metadata = profile.metadata || {};
-    
-    const acceptanceLetterData = {
-      documentId: `ACNHS-ADM-${(profile.student_id || '00000').replace(/\D/g, '').padStart(5, '0')}`,
-      issueDate: formatDateForLetter(profile.enrollment_date || new Date()),
-      academicYear: '2026 - 2027',
-      fullName: profile.full_name || metadata.fullName || 'Student',
-      lastName: profile.last_name || metadata.lastName || (profile.full_name || '').split(' ').pop() || 'Student',
-      salutation: metadata.gender === 'Female' || metadata.gender === 'female' ? 'Ms.' : 'Mr.',
-      dob: formatDateForLetter(profile.date_of_birth || metadata.dateOfBirth || ''),
-      applicationId: profile.application_id || 'N/A',
-      programName: profile.program || metadata.program || 'Bachelor of Science in Nursing',
-      credential: "Bachelor's Degree",
-      mode: 'Hybrid',
-      startDate: formatDateForLetter(profile.program_start_date || profile.enrollment_date || 'September 09, 2026'),
-      authorizedOfficer: 'Dr. Hrachya A. Vardanyan',
-      officerTitle: 'Dean of Academic Affairs',
-      controlNumber: profile.control_number || profile.document_id || '',
-      qrCodeUrl: profile.control_number ? 
-        `https://api.qrserver.com/v1/create-qr-code/?size=185x185&data=${encodeURIComponent(`https://www.acnhs.am/verify-transcript?ctrl=${profile.control_number}`)}` : '',
-      hash: profile.verification_hash || generateSimpleHash(profile.student_id || 'TEMP'),
-      documentType: 'Official Acceptance Letter',
-      studentId: profile.student_id || 'TMP-2026-0001',
-      isVoid: false
-    };
-    
-    // Store in localStorage for acceptance-letter.html to read
-    localStorage.setItem('ACCEPTANCE_LETTER_DATA', JSON.stringify(acceptanceLetterData));
-    
-    // Open acceptance letter page
-    window.open('acceptance-letter.html', '_blank');
+    const win = window.open('', '_blank');
+    if (win) win.document.write('<p style="font:14px system-ui,sans-serif;padding:32px;color:#334155">Preparing your acceptance letter…</p>');
+    (async () => {
+      let application = null;
+      try { application = await loadAcceptanceApplication(); } catch (err) { console.error('Could not load the application for the acceptance letter:', err); }
+      const data = buildAcceptanceLetterData(application || {}, portalState.profile || {});
+      localStorage.setItem('ACCEPTANCE_LETTER_DATA', JSON.stringify(data));
+      const url = 'acceptance-letter.html' + (action === 'download' ? '#download' : '');
+      if (win && !win.closed) win.location.href = url; else window.open(url, '_blank');
+    })();
     return;
-  }
-  
-  // Helper function to format dates for letter
-  function formatDateForLetter(dateStr) {
-    if (!dateStr) return '';
-    try {
-      const date = new Date(dateStr);
-      if (isNaN(date.getTime())) return dateStr;
-      const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-      return `${months[date.getMonth()]} ${String(date.getDate()).padStart(2, '0')}, ${date.getFullYear()}`;
-    } catch {
-      return dateStr;
-    }
-  }
-  
-  // Helper function to generate simple hash
-  function generateSimpleHash(str) {
-    if (!str) return '00000000000000000000000000000000';
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      const char = str.charCodeAt(i);
-      hash = ((hash << 5) - hash) + char;
-      hash = hash & hash;
-    }
-    return Math.abs(hash).toString(16).toUpperCase().padStart(32, '0');
   }
 
   // Transcript: the same verified document as the Transcript tab (version selected there, Standard by default)
@@ -6077,6 +6079,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   const studentData = buildStudentData(studentProfile || {});
+  if (studentProfile) refreshAcceptanceLetterCard();
 
   // Transcript verification codes come from the server, which stores them; the printed code and the QR are only ever drawn
   // with a code that exists in the database (the same codes are returned on every visit)

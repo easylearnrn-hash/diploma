@@ -303,6 +303,17 @@
     control_number: 'ACNHS-CTRL-9000001',
     reference_number: 'ACNHS-ADM-DEMO-9000001',
     document_id: 'ACNHS-DOC-9000001',
+    program: 'Bachelor of Science in Nursing (BSN)',
+    start_term: termLabel(T2),
+    submission_date: ts(addDays(ENROLLED, -45)),
+    status_updated_at: ts(addDays(ENROLLED, -1)),
+    // Admission decision on the day the acceptance letter in the document vault is dated
+    status_history: [
+      { status: 'UNDER REVIEW', changed_at: ts(addDays(ENROLLED, -40)), changed_by: 'admin', message: null },
+      { status: 'APPROVED', changed_at: ts(addDays(ENROLLED, -20)), changed_by: 'admin', message: null },
+      { status: 'ACCEPTANCE LETTER SENT', changed_at: ts(addDays(ENROLLED, -19)), changed_by: 'admin', message: null },
+      { status: 'ENROLLED', changed_at: ts(addDays(ENROLLED, -1)), changed_by: 'admin', message: null }
+    ],
     username: DEMO.email,
     photo: PHOTO,
     created_at: ts(addDays(ENROLLED, -45)),
