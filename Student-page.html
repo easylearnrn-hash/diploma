@@ -4126,6 +4126,13 @@ function updateStandingBadge(statusText = 'Good Standing') {
   // Good Standing: no badge style — element already has gold color inline
 }
 
+// One rule everywhere (portal, transcripts, admin hub, portal-auth fingerprint): a course carries no grade points
+// while its letter is IP / IN PROGRESS or blank. Every other letter counts; approved transfer credit always counts.
+function isUngradedCourse(row) {
+  const letter = String(row?.letter_grade || row?.grade || '').trim().toUpperCase();
+  return !letter || letter === 'IP' || letter === 'IN PROGRESS';
+}
+
 // ─── Live GPA / Credits refresh ───────────────────────────────────────────────
 // Queries student_grades (and transfer_credits) directly each page load so the
 // Academic Performance card always reflects the latest teacher-entered grades,
@@ -4144,7 +4151,7 @@ async function refreshLiveGpaMetrics() {
       const supabase = initSupabase();
       if (!supabase) return;
       const [sgRes, tcRes] = await Promise.all([
-        supabase.from('student_grades').select('credits, grade_points, grade').eq('student_id', profile.id),
+        supabase.from('student_grades').select('credits, grade_points, grade, letter_grade').eq('student_id', profile.id),
         supabase.from('transfer_credits').select('credits, grade_points').eq('student_id', profile.student_id).eq('status', 'approved')
       ]);
       grades    = sgRes.data || [];
@@ -4156,15 +4163,11 @@ async function refreshLiveGpaMetrics() {
 
     let totalCredits = 0;
     let weightedSum  = 0;
-    [...grades, ...transfers].forEach(row => {
+    [...grades.filter(row => !isUngradedCourse(row)), ...transfers].forEach(row => {
       const c = parseFloat(row.credits    || 0);
       const p = parseFloat(row.grade_points || 0);
-      const g = (row.grade || '').toUpperCase();
-      // Skip in-progress markers
-      if (g !== 'IP' && g !== 'IN PROGRESS' && g !== 'INC') {
-        totalCredits += c;
-        weightedSum  += c * p;
-      }
+      totalCredits += c;
+      weightedSum  += c * p;
     });
 
     const gpa = totalCredits > 0
@@ -4521,10 +4524,8 @@ async function loadTransferCreditsForStudent(studentProfile) {
     grades.forEach(g => {
       const credits = parseFloat(g.credits || 0);
       const gradePoints = parseFloat(g.grade_points || 0);
-      const grade = (g.grade || '').toUpperCase();
-      
       // Only count completed courses in GPA calculation
-      if (grade !== 'IP' && grade !== 'IN PROGRESS') {
+      if (!isUngradedCourse(g)) {
         acnhsCreditsSum += credits;
         acnhsWeightedSum += (credits * gradePoints);
         totalCredits += credits;
@@ -4550,9 +4551,8 @@ async function loadTransferCreditsForStudent(studentProfile) {
     
     // Add ACNHS grades to breakdown (only completed courses)
     grades.forEach(g => {
-      const grade = (g.grade || '').toUpperCase();
       // Only show completed courses in gradebook breakdown
-      if (grade !== 'IP' && grade !== 'IN PROGRESS') {
+      if (!isUngradedCourse(g)) {
         breakdown.push({
           category: `${g.course_code || g.course_id} - ${g.course_name || g.course_title}`,
           credits: parseFloat(g.credits).toFixed(1),
@@ -4621,8 +4621,7 @@ async function loadTransferCreditsForStudent(studentProfile) {
       const gradesByTerm = {};
       grades.forEach(g => {
         const termKey = g.term || g.semester || 'Current Term';
-        const grade = (g.grade || '').toUpperCase();
-        const isInProgress = (grade === 'IP' || grade === 'IN PROGRESS');
+        const isInProgress = isUngradedCourse(g);
         
         if (!gradesByTerm[termKey]) {
           gradesByTerm[termKey] = {
@@ -6954,8 +6953,7 @@ function buildTranscriptRecord() {
   });
   Object.values(byTerm).forEach(({ term, year, list }) => {
     const rows = list.map(g => {
-      const letter = String(g.letter_grade || g.grade || '').toUpperCase();
-      const ip = letter === 'IP' || letter === 'IN PROGRESS';
+      const ip = isUngradedCourse(g);
       return toRow(g.course_code || g.course_id, g.course_name || g.course_title, g.credits, g.letter_grade || g.grade, g.grade_points, ip);
     }).sort((a, b) => String(a.code).localeCompare(String(b.code)));
     const ip = rows.some(r => r.inProgress);

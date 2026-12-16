@@ -3486,7 +3486,8 @@
     }
     // Letter recorded on a student_grades row, read the way the transcript reads it (letter_grade, then grade)
     function _gmRowLetter(row) { return String(row?.letter_grade || row?.grade || '').trim().toUpperCase(); }
-    function _gmRowInProgress(row) { const l = _gmRowLetter(row); return !l || l === 'IP' || l === 'IN PROGRESS' || l === 'INC'; }
+    // Same rule as the transcript and the portal-auth fingerprint: only IP / IN PROGRESS / blank carry no grade points
+    function _gmRowInProgress(row) { const l = _gmRowLetter(row); return !l || l === 'IP' || l === 'IN PROGRESS'; }
     const _gmEsc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
     function gmRenderScale() {
@@ -3547,9 +3548,12 @@
       };
     }
 
+    // Every recorded attempt, exactly the rows the transcript prints
+    function gmAllGradeRows() { return [...Object.values(gmState.studentGrades), ...(gmState.earlierAttempts || [])]; }
+
     // Writes the recomputed figures to the student record (the portal and hub read them from metadata)
     async function gmPersistTotals(student) {
-      const t = gmTranscriptTotals(Object.values(gmState.studentGrades), gmState.transfers);
+      const t = gmTranscriptTotals(gmAllGradeRows(), gmState.transfers);
       const gpa = t.gpa == null ? 0 : parseFloat(t.gpa.toFixed(2));
       const meta = { ...(student.metadata || {}), cumulative_gpa: gpa, total_credits: t.earned, credits_earned: t.earned };
       const { error } = await db.from('students').update({ metadata: meta }).eq('id', student.id);
@@ -3712,13 +3716,21 @@
         gmState.transfers = trRes.data || [];
 
         // Process grades
+        // A course can appear more than once (a retake in a later term). The transcript lists and counts every attempt,
+        // so all of them go into the totals; the latest attempt is the one edited here, earlier ones are shown read-only.
         gmState.studentGrades = {};
-        (gradesRes.data || []).forEach(g => {
+        gmState.earlierAttempts = [];
+        const attemptKey = (r) => _gmTermSortKey(r.term) * 1e13 + (Date.parse(r.updated_at || r.created_at || 0) || 0) / 1e3;
+        (gradesRes.data || []).map(g => {
           let items = {};
           if (g.grade_items) {
             try { items = typeof g.grade_items === 'string' ? JSON.parse(g.grade_items) : g.grade_items; } catch (_) {}
           }
-          gmState.studentGrades[g.course_code] = { ...g, items };
+          return { ...g, items: items || {} };
+        }).sort((a, b) => attemptKey(a) - attemptKey(b)).forEach(g => {
+          const prev = gmState.studentGrades[g.course_code];
+          if (prev) gmState.earlierAttempts.push(prev);
+          gmState.studentGrades[g.course_code] = g;
         });
 
         const sem = student.metadata?.current_semester || student.current_semester || 'Semester 1';
@@ -3803,7 +3815,7 @@
     }
 
     function gmRenderEditor(student) {
-      const rows = Object.values(gmState.studentGrades);
+      const rows = gmAllGradeRows();
       const tot  = gmTranscriptTotals(rows, gmState.transfers);
       const st   = _gmStanding(tot.gpa, student);
       const initials = (student.full_name || '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
@@ -3812,12 +3824,13 @@
       const terms = {}, pending = [];
       gmState.courses.forEach(c => {
         const r = gmState.studentGrades[c.code];
-        if (r && r.term) (terms[r.term] ||= []).push(c); else pending.push(c);
+        if (r) (terms[r.term || 'Current Term'] ||= []).push(c); else pending.push(c);
       });
+      (gmState.earlierAttempts || []).forEach(r => { (terms[r.term || 'Current Term'] ||= []).push({ code: r.course_code, name: r.course_name, credits: r.credits, earlier: r }); });
       pending.sort((x, y) => String(x.code).localeCompare(String(y.code)));
       const termKeys = Object.keys(terms).sort((x, y) => _gmTermSortKey(x) - _gmTermSortKey(y));
       termKeys.forEach(t => terms[t].sort((x, y) => String(x.code).localeCompare(String(y.code))));
-      gmState.order = [...pending, ...termKeys.flatMap(t => terms[t])].map(c => c.code);
+      gmState.order = [...pending, ...termKeys.flatMap(t => terms[t])].filter(c => !c.earlier).map(c => c.code);
       const ipCount = rows.filter(_gmRowInProgress).length;
 
       let html = `
@@ -3880,15 +3893,16 @@
 
       html += termKeys.map(term => {
         const list = terms[term];
-        const t = gmTranscriptTotals(list.map(c => gmState.studentGrades[c.code]), []);
-        const ip = list.some(c => _gmRowInProgress(gmState.studentGrades[c.code]));
-        const year = gmState.studentGrades[list[0].code]?.academic_year || _gmAcademicYear(term);
+        const rowOf = (c) => c.earlier || gmState.studentGrades[c.code];
+        const t = gmTranscriptTotals(list.map(rowOf), []);
+        const ip = list.some(c => _gmRowInProgress(rowOf(c)));
+        const year = rowOf(list[0])?.academic_year || _gmAcademicYear(term);
         return `<section class="gm-sec">
           <div class="gm-sec-head"><h3 class="gm-sec-title">${_gmEsc(term)}${ip ? ' <span class="gm-badge">In progress</span>' : ''}
             ${year ? `<span class="gm-sec-sub">Academic year ${_gmEsc(year)}</span>` : ''}</h3>
             <div class="gm-stats"><span>Credits <b>${_gmFc(t.instCredits + t.inProgressCredits)}</b></span><span>Earned <b>${_gmFc(t.instCredits)}</b></span>
               <span class="gm-stat-gpa">Term GPA <b>${_gmF2(t.instGpa)}</b></span></div></div>
-          ${_gmTableHtml(list.map(gmRenderCourseRow).join(''))}
+          ${_gmTableHtml(list.map(c => c.earlier ? gmRenderEarlierRow(c.earlier) : gmRenderCourseRow(c)).join(''))}
         </section>`;
       }).join('');
 
@@ -3937,6 +3951,17 @@
       </tr>`;
     }
 
+    // An earlier attempt of a retaken course: printed on the transcript and counted, but not edited here
+    function gmRenderEarlierRow(r) {
+      const ip = _gmRowInProgress(r), cr = parseFloat(r.credits) || 0, pts = ip ? null : (parseFloat(r.grade_points) || 0);
+      const l = _gmRowLetter(r), g = _gmGradeFromLetter(l) || { color: '#cbd5e1' };
+      return `<tr>
+        <td class="gm-c-code">${_gmEsc(r.course_code)}</td><td class="gm-c-title">${_gmEsc(r.course_name)}</td><td class="num">${_gmFc(cr)}</td>
+        <td><span class="gm-letter" style="--c:${g.color}">${_gmEsc(l || '—')}</span></td>
+        <td class="num gm-hide-sm">${pts == null ? '—' : pts.toFixed(2)}</td><td class="num gm-hide-sm">${pts == null ? '—' : (cr * pts).toFixed(1)}</td>
+        <td class="gm-hide-md"><span class="gm-src">Earlier attempt · read-only</span></td><td></td></tr>`;
+    }
+
     function gmExportRecord() {
       const student = gmState.students.find(s => s.id === gmState.selectedStudentId);
       if (!student) return;
@@ -3946,13 +3971,13 @@
         const cr = parseFloat(r.credits) || 0, gp = parseFloat(r.grade_points) || 0;
         lines.push(['Transfer', `${r.term_completed || ''} ${r.year_completed || ''}`.trim(), '', r.course_code, r.course_name, cr, r.letter_grade || r.grade, gp.toFixed(2), (cr * gp).toFixed(1)]);
       });
-      Object.values(gmState.studentGrades)
+      gmAllGradeRows()
         .sort((a, b) => _gmTermSortKey(a.term) - _gmTermSortKey(b.term) || String(a.course_code).localeCompare(String(b.course_code)))
         .forEach(r => {
           const cr = parseFloat(r.credits) || 0, ip = _gmRowInProgress(r), gp = parseFloat(r.grade_points) || 0;
           lines.push(['Institution', r.term || '', r.academic_year || '', r.course_code, r.course_name, cr, _gmRowLetter(r), ip ? '' : gp.toFixed(2), ip ? '' : (cr * gp).toFixed(1)]);
         });
-      const tot = gmTranscriptTotals(Object.values(gmState.studentGrades), gmState.transfers);
+      const tot = gmTranscriptTotals(gmAllGradeRows(), gmState.transfers);
       lines.push([], ['Overall GPA', _gmF2(tot.gpa)], ['Institution GPA', _gmF2(tot.instGpa)], ['Transfer GPA', _gmF2(tot.transferGpa)], ['Credits earned', tot.earned]);
       const blob = new Blob(['\ufeff' + lines.map(l => l.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
       const a = document.createElement('a');
