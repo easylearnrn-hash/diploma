@@ -112,9 +112,68 @@ async function findAdminByIdentifier(deps: Deps, identifier: string): Promise<Ro
   return null
 }
 
+// Enrolled = the ENROLLED status (these are the people with a student record, an ACNHS id and a campus e-mail). Everyone else is an applicant
+// from the admin's point of view, including "ACTIVE STUDENT" records that were never enrolled.
+export function isEnrolledStatus(status: string): boolean {
+  return status.trim().toLowerCase().includes('enroll')
+}
+
 function publicProfile(row: Row): Row {
   const { password_hash: _drop, ...rest } = row
   return rest
+}
+
+// A page of PostgREST results at a time (the server caps a response at 1000 rows), joined into one list
+async function pagedRows(deps: Deps, path: string): Promise<{ ok: boolean; status: number; data: unknown; rows: Row[] }> {
+  const rows: Row[] = []
+  for (let offset = 0; ; offset += 1000) {
+    const r = await rest(deps, `${path}&limit=1000&offset=${offset}`)
+    if (!r.ok) return { ok: false, status: r.status, data: r.data, rows }
+    const page = Array.isArray(r.data) ? (r.data as Row[]) : []
+    rows.push(...page)
+    if (page.length < 1000) break
+  }
+  return { ok: true, status: 200, data: null, rows }
+}
+
+// Every application, marked enrolled (can use the student portal) or not (can only use the application status page), with both access flags.
+// The three tables are read in parallel.
+async function loadStudentRows(deps: Deps): Promise<{ ok: true; students: Row[] } | { ok: false; status: number; data: unknown }> {
+  const [apps, flagRes, recs] = await Promise.all([
+    pagedRows(deps, 'applications?select=id,reference_number,applicant_name,status,username,email,institutional_email,program&order=id.asc'),
+    rest(deps, 'application_secrets?select=application_id,login_disabled,login_disabled_at,application_view_disabled,application_view_disabled_at&or=(login_disabled.eq.true,application_view_disabled.eq.true)&limit=5000'),
+    pagedRows(deps, 'students?select=student_id,application_id,full_name,email&order=id.asc'),
+  ])
+  if (!apps.ok) return { ok: false, status: apps.status, data: apps.data }
+  if (!flagRes.ok) return { ok: false, status: flagRes.status, data: flagRes.data }
+  const flags = new Map<string, Row>((flagRes.data as Row[]).map((d): [string, Row] => [String(d.application_id), d]))
+
+  // the students table only adds the ACNHS id; the list is still correct without it
+  const recByApp = new Map<string, Row>()
+  if (recs.ok) for (const s of recs.rows) if (s.application_id) recByApp.set(String(s.application_id), s)
+
+  const students = apps.rows
+    .map((a) => {
+      const rec = recByApp.get(String(a.id))
+      const f = flags.get(String(a.id))
+      return {
+        applicationId: a.id,
+        enrolled: isEnrolledStatus(String(a.status || '')),
+        name: String(rec?.full_name || a.applicant_name || ''),
+        studentId: rec?.student_id || null,
+        referenceNumber: a.reference_number || null,
+        loginEmail: a.institutional_email || a.username || rec?.email || a.email || null,
+        personalEmail: a.email || null,
+        program: a.program || null,
+        status: a.status || null,
+        loginDisabled: f?.login_disabled === true,
+        loginDisabledAt: f?.login_disabled_at || null,
+        applicationDisabled: f?.application_view_disabled === true,
+        applicationDisabledAt: f?.application_view_disabled_at || null,
+      }
+    })
+    .sort((x, y) => x.name.localeCompare(y.name))
+  return { ok: true, students }
 }
 
 export async function handleAdminAuth(req: Request, deps: Deps): Promise<Response> {
@@ -192,6 +251,11 @@ export async function handleAdminAuth(req: Request, deps: Deps): Promise<Respons
   /* ───────────── everything else needs a valid token of an active admin ───────────── */
   const claims = await verifyAdminToken(secret, req.headers.get('x-admin-token'), now)
   if (!claims || !UUID_RE.test(claims.sub)) return reply({ ok: false, code: 'unauthorized', error: 'Please sign in again' }, 401, cors)
+  // The two list queries do not depend on who is asking, so they run while the admin session is being checked; their result is only used if the check passes
+  const earlyUsers = body.action === 'users-list' ? rest(deps, `admin_users?select=${LIST_COLS}&order=created_at.desc`) : null
+  const earlyStudents = body.action === 'students-list' ? loadStudentRows(deps) : null
+  earlyUsers?.catch(() => {})
+  earlyStudents?.catch(() => {})
   const meRes = await rest(deps, `admin_users?select=${PROFILE_COLS}&id=eq.${encodeURIComponent(claims.sub)}&status=eq.active&limit=1`)
   if (!meRes.ok) return reply({ ok: false, code: 'auth_unavailable', error: 'Could not verify the admin session' }, 503, cors)
   if (!Array.isArray(meRes.data) || !meRes.data.length) return reply({ ok: false, code: 'unauthorized', error: 'Please sign in again' }, 401, cors)
@@ -216,7 +280,7 @@ export async function handleAdminAuth(req: Request, deps: Deps): Promise<Respons
     }
 
     case 'users-list': {
-      const r = await rest(deps, `admin_users?select=${LIST_COLS}&order=created_at.desc`)
+      const r = await earlyUsers!
       return r.ok ? reply({ ok: true, users: r.data }, 200, cors) : dbError(r.data, r.status, cors)
     }
 
@@ -280,6 +344,39 @@ export async function handleAdminAuth(req: Request, deps: Deps): Promise<Respons
       if (body.latest === true) record.latest_password = password
       const r = await rest(deps, 'application_secrets?on_conflict=application_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([record]) })
       return r.ok ? reply({ ok: true }, 200, cors) : dbError(r.data, r.status, cors)
+    }
+
+    /* ───────────── sign-in switches: every application, split into enrolled students and applicants by the page ───────────── */
+    case 'students-list': {
+      const r = await earlyStudents!
+      return r.ok ? reply({ ok: true, students: r.students }, 200, cors) : dbError(r.data, r.status, cors)
+    }
+
+    // Switch sign-in of one or many people: field 'portal' (student portal), 'application' (application status page) or 'both'
+    case 'student-login-set': {
+      const requested = Array.isArray(body.applicationIds) ? body.applicationIds : [body.applicationId]
+      const ids = [...new Set(requested.map((v) => String(v || '')))]
+      const fields = body.field === 'application' ? ['application_view_disabled'] : body.field === 'both' ? ['login_disabled', 'application_view_disabled'] : body.field === undefined || body.field === 'portal' ? ['login_disabled'] : []
+      if (!fields.length || typeof body.disabled !== 'boolean' || !ids.length || ids.length > 500 || !ids.every((i) => UUID_RE.test(i))) {
+        return reply({ ok: false, code: 'bad_request', error: 'applicationIds (up to 500), field and disabled are required' }, 400, cors)
+      }
+      const list = ids.join(',')
+      const exists = await rest(deps, `applications?select=id&id=in.(${list})`)
+      if (!exists.ok) return dbError(exists.data, exists.status, cors)
+      const known = new Set((exists.data as Row[]).map((a) => String(a.id)))
+      if (!known.size) return reply({ ok: false, code: 'not_found', error: 'Application not found' }, 404, cors)
+      const at = body.disabled ? new Date(now).toISOString() : null
+      const flag = Object.fromEntries(fields.flatMap((f) => [[f, body.disabled], [`${f}_at`, at]]))
+      // update the private rows that exist; a student without a password row yet gets a new one holding only the flag
+      const upd = await rest(deps, `application_secrets?select=application_id&application_id=in.(${[...known].join(',')})`, { method: 'PATCH', body: JSON.stringify(flag) })
+      if (!upd.ok) return dbError(upd.data, upd.status, cors)
+      const done = new Set((upd.data as Row[]).map((a) => String(a.application_id)))
+      const missing = [...known].filter((i) => !done.has(i))
+      if (missing.length) {
+        const ins = await rest(deps, 'application_secrets', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(missing.map((i) => ({ application_id: i, source: 'server', ...flag }))) })
+        if (!ins.ok) return dbError(ins.data, ins.status, cors)
+      }
+      return reply({ ok: true, updated: known.size, disabled: body.disabled }, 200, cors)
     }
 
     // One-off/idempotent clean-up: passwords the server can verify against the plain text it keeps (students with a saved plain password,

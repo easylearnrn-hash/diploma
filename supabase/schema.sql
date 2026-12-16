@@ -102,7 +102,7 @@ CREATE TABLE IF NOT EXISTS public.transcripts (
     verification_code TEXT UNIQUE NOT NULL,
     student_id TEXT NOT NULL,
     student_name TEXT NOT NULL,
-    date_of_birth DATE NOT NULL,
+    date_of_birth DATE,
     program TEXT NOT NULL,
     issue_date DATE NOT NULL DEFAULT CURRENT_DATE,
     transcript_type TEXT NOT NULL CHECK (transcript_type IN ('standard', 'ministry', 'us-evaluation')),
@@ -123,21 +123,8 @@ CREATE INDEX IF NOT EXISTS idx_transcripts_issue_date ON public.transcripts(issu
 -- Enable Row Level Security
 ALTER TABLE public.transcripts ENABLE ROW LEVEL SECURITY;
 
--- Policy: Anyone can read valid transcripts by verification code (for public verification)
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_policies
-        WHERE schemaname = 'public'
-          AND tablename = 'transcripts'
-          AND policyname = 'Public can verify transcripts'
-    ) THEN
-        CREATE POLICY "Public can verify transcripts"
-            ON public.transcripts
-            FOR SELECT
-            USING (true);
-    END IF;
-END$$;
+-- No browser policy: records are created only by the Edge Function portal-auth (action transcript-codes, service role).
+-- The public check goes through public.verify_transcript(code) below. See supabase/transcripts-lockdown.sql.
 
 -- Policy: Only service role can insert/update/delete (idempotent)
 DO $$
@@ -184,10 +171,23 @@ BEGIN
     END IF;
 END$$;
 
--- Grant permissions
+-- Grant permissions (browsers get no table access at all)
+REVOKE ALL ON public.transcripts FROM anon, authenticated;
 GRANT ALL ON public.transcripts TO service_role;
-GRANT SELECT ON public.transcripts TO anon;
-GRANT SELECT ON public.transcripts TO authenticated;
+
+-- Public verification: one exact code, only the fields the verification page shows
+CREATE OR REPLACE FUNCTION public.verify_transcript(p_code text)
+RETURNS TABLE (verification_code text, status text, student_name text, program text, issue_date date, transcript_type text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+AS $$
+    SELECT t.verification_code, t.status, t.student_name, t.program, t.issue_date, t.transcript_type
+    FROM public.transcripts t
+    WHERE p_code IS NOT NULL AND length(p_code) BETWEEN 6 AND 80
+      AND upper(t.verification_code) = upper(trim(p_code))
+    LIMIT 1;
+$$;
+REVOKE ALL ON FUNCTION public.verify_transcript(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.verify_transcript(text) TO anon, authenticated, service_role;
 
 -- Insert sample transcript for testing (idempotent)
 INSERT INTO public.transcripts (

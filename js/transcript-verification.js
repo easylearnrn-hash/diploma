@@ -2,158 +2,57 @@
 // Handles unique code generation and database operations
 
 /**
- * Generate a unique verification code
- * Format: TR-YYYY-STUDENTID-HASH
- * Example: TR-2025-ACNHS001-A7F3
+ * The transcript verification codes for the signed-in student (or, for an admin viewing a student, that student).
+ * Codes are created and stored by the server (Edge Function portal-auth, action "transcript-codes"); the browser can no longer
+ * write to the transcripts table. The same codes are returned on every visit, so the printed code and QR always verify.
+ * @param {{ studentId?: string }} [opts]  studentId is only used with an admin session ("view as student")
+ * @returns {Promise<{ ok: boolean, codes?: { standard: string, ministry: string, useval: string }, issueDate?: string, reason?: string }>}
  */
-function generateVerificationCode(studentId) {
-  const year = new Date().getFullYear();
-  const randomHash = Math.random().toString(36).substring(2, 6).toUpperCase();
-  return `TR-${year}-${studentId}-${randomHash}`;
-}
-
-/**
- * Generate a cryptographically secure random code
- * Uses 8 hex chars (32-bit entropy) to make collisions astronomically unlikely.
- */
-function generateSecureVerificationCode(studentId) {
-  const year = new Date().getFullYear();
-  const array = new Uint8Array(4);
-  crypto.getRandomValues(array);
-  const hash = Array.from(array, byte => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
-  return `TR-${year}-${studentId}-${hash}`;
-}
-
-/**
- * Save transcript to database
- * @param {Object} transcriptData - Transcript information
- * @returns {Promise<Object>} - Saved transcript with verification code
- */
-async function saveTranscriptToDatabase(transcriptData) {
-  const client = initSupabase();
-  if (!client) {
-    throw new Error('Supabase client not initialized');
-  }
-
-  const MAX_RETRIES = 5;
-
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    // Generate a fresh code on every attempt
-    const verificationCode = generateSecureVerificationCode(transcriptData.student_id);
-
-    const transcriptRecord = {
-      verification_code: verificationCode,
-      student_id: transcriptData.student_id,
-      student_name: transcriptData.student_name,
-      date_of_birth: transcriptData.date_of_birth,
-      program: transcriptData.program,
-      transcript_type: transcriptData.transcript_type || 'standard',
-      status: 'valid',
-      cumulative_gpa: transcriptData.cumulative_gpa,
-      total_credits: transcriptData.total_credits,
-      issue_date: new Date().toISOString().split('T')[0],
-      metadata: transcriptData.metadata || {}
-    };
-
-    const { data, error } = await client
-      .from('transcripts')
-      .insert([transcriptRecord])
-      .select()
-      .single();
-
-    if (!error) return data;
-
-    // Duplicate verification_code — retry with a new code
-    if (error.code === '23505' && attempt < MAX_RETRIES) {
-      console.warn(`Transcript verification code collision on attempt ${attempt}, retrying...`);
-      continue;
-    }
-
-    console.error('Error saving transcript:', error);
-    throw error;
+async function requestTranscriptCodes(opts = {}) {
+  const cfg = (typeof SUPABASE_CONFIG !== 'undefined') ? SUPABASE_CONFIG : null;
+  if (!cfg || !cfg.url) return { ok: false, reason: 'not_configured' };
+  const read = (k) => { try { return sessionStorage.getItem(k) || localStorage.getItem(k) || ''; } catch (_) { return ''; } };
+  const portalToken = read('portalToken');
+  const adminToken = read('adminToken');
+  // The demo account has no session token; its requests are answered locally by js/demo-student.js
+  const demo = read('demoStudent') === 'true';
+  if (!portalToken && !adminToken && !demo) return { ok: false, reason: 'no_session' };
+  const body = { action: 'transcript-codes' };
+  if (portalToken) body.portalToken = portalToken;
+  if (adminToken) { body.adminToken = adminToken; if (opts.studentId) body.studentId = opts.studentId; }
+  try {
+    const res = await fetch(cfg.url + '/functions/v1/portal-auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: cfg.anonKey, Authorization: 'Bearer ' + cfg.anonKey },
+      body: JSON.stringify(body)
+    });
+    const json = await res.json().catch(() => null);
+    if (json && json.ok && json.codes && json.codes.standard) return json;
+    return { ok: false, reason: (json && json.code) || ('http_' + res.status) };
+  } catch (_) {
+    return { ok: false, reason: 'unreachable' };
   }
 }
 
 /**
- * Verify a transcript by code
+ * Verify a transcript by code (public). Uses the database function verify_transcript, which answers for one exact code only
+ * and returns only what the result page shows (never DOB, GPA, credits or student ID).
  * @param {string} verificationCode - The code to verify
- * @returns {Promise<Object>} - Transcript data or null if not found
+ * @returns {Promise<Object|null>} - { verification_code, status, student_name, program, issue_date, transcript_type } or null
  */
 async function verifyTranscriptCode(verificationCode) {
   const client = initSupabase();
   if (!client) {
     throw new Error('Supabase client not initialized');
   }
-  
-  // Public verification: request only what the result page may display (never DOB, GPA, credits, student ID)
-  const { data, error } = await client
-    .from('transcripts')
-    .select('verification_code, status, student_name, program, issue_date')
-    .eq('verification_code', verificationCode)
-    .single();
-  
+
+  const { data, error } = await client.rpc('verify_transcript', { p_code: String(verificationCode || '').trim() });
   if (error) {
-    if (error.code === 'PGRST116') {
-      // No rows returned - code doesn't exist
-      return null;
-    }
     console.error('Error verifying transcript:', error);
     throw error;
   }
-  
-  return data;
-}
-
-/**
- * Update transcript status (e.g., revoke)
- * @param {string} verificationCode - The code to update
- * @param {string} newStatus - New status: 'valid', 'invalid', 'revoked' or 'superseded'
- * @returns {Promise<Object>} - Updated transcript
- */
-async function updateTranscriptStatus(verificationCode, newStatus) {
-  const client = initSupabase();
-  if (!client) {
-    throw new Error('Supabase client not initialized');
-  }
-  
-  const { data, error } = await client
-    .from('transcripts')
-    .update({ status: newStatus })
-    .eq('verification_code', verificationCode)
-    .select()
-    .single();
-  
-  if (error) {
-    console.error('Error updating transcript status:', error);
-    throw error;
-  }
-  
-  return data;
-}
-
-/**
- * Get all transcripts for a student
- * @param {string} studentId - Student ID
- * @returns {Promise<Array>} - Array of transcripts
- */
-async function getStudentTranscripts(studentId) {
-  const client = initSupabase();
-  if (!client) {
-    throw new Error('Supabase client not initialized');
-  }
-  
-  const { data, error } = await client
-    .from('transcripts')
-    .select('*')
-    .eq('student_id', studentId)
-    .order('created_at', { ascending: false });
-  
-  if (error) {
-    console.error('Error fetching student transcripts:', error);
-    throw error;
-  }
-  
-  return data;
+  const row = Array.isArray(data) ? data[0] : data;
+  return row || null;
 }
 
 // ── Certificate Functions ─────────────────────────────────────────

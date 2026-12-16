@@ -368,18 +368,28 @@
     mail(4, DEMO.email, 'student-services@acnhs.am', 'Question about open laboratory hours', 'Hello,\n\nCould you confirm the open skills laboratory hours for this week?\n\nThank you,\nHrach Vardanyan', 5)
   ];
 
-  // Weekly class schedule for the demo group (current-term nursing courses)
+  // Weekly class schedule for the demo group (current-term nursing courses): classroom theory, clinical placements and the nursing skills laboratory
   var GROUP_UUID = '9d3f7a10-0000-4000-8000-000000000601';
-  function sched(n, code, name, days, start, end) {
+  function sched(n, code, name, type, days, start, end, location) {
     var row = { id: '9d3f7a10-0000-4000-8000-0000000007' + pad(n), group_id: GROUP_UUID, course_code: code, course_name: name,
+      session_type: type, location: location || null, semester: 'Fall Semester 2026',
       start_time: start, end_time: end, monday: false, tuesday: false, wednesday: false, thursday: false, friday: false, saturday: false, sunday: false };
     days.forEach(function (d) { row[d] = true; });
     return row;
   }
   var schedule = [
-    sched(1, 'NURS 201', 'Fundamentals of Nursing', ['monday', 'wednesday'], '10:00', '12:00'),
-    sched(2, 'NURS 202', 'Health Assessment', ['tuesday'], '14:00', '16:00'),
-    sched(3, 'NURS 203', 'Pharmacology I', ['thursday'], '10:00', '12:00')
+    // Theory
+    sched(1, 'NURS 201', 'Fundamentals of Nursing', 'theory', ['monday', 'wednesday'], '09:00', '10:30', 'Room 204'),
+    sched(2, 'NURS 203', 'Pharmacology I', 'theory', ['monday', 'wednesday'], '11:00', '12:30', 'Room 204'),
+    sched(3, 'NURS 202', 'Health Assessment', 'theory', ['tuesday', 'thursday'], '15:00', '16:30', 'Room 108'),
+    sched(4, 'NURS 203', 'Pharmacology I — Case Review', 'theory', ['friday'], '09:00', '10:30', 'Room 112'),
+    // Nursing skills laboratory
+    sched(5, 'NURS 202', 'Physical Assessment Lab', 'skills', ['monday'], '13:30', '15:30', 'Skills Laboratory B'),
+    sched(6, 'NURS 201', 'Fundamental Nursing Skills Lab', 'skills', ['wednesday'], '13:30', '15:30', 'Skills Laboratory A'),
+    sched(7, 'NURS 203', 'Medication Administration Lab', 'skills', ['friday'], '11:00', '13:00', 'Simulation Center'),
+    // Clinical placements
+    sched(8, 'NURS 201', 'Fundamentals Clinical Practicum', 'clinical', ['tuesday', 'thursday'], '07:30', '13:30', 'Partner Hospital · Ward 3'),
+    sched(9, 'NURS 202', 'Health Assessment Clinical', 'clinical', ['friday'], '14:00', '17:00', 'Community Health Clinic')
   ];
 
   // ── Tables ──
@@ -493,11 +503,34 @@
     try { return init && typeof init.body === 'string' ? JSON.parse(init.body) : null; } catch (_) { return null; }
   }
 
-  var RPC = {};
+  var DEMO_TRANSCRIPT = {
+    issueDate: '2026-12-08',
+    codes: { standard: 'TR-2026-ACNHS-9000001-20C370F6', ministry: 'TR-2026-ACNHS-9000001-AC04DC39', useval: 'TR-2026-ACNHS-9000001-F1EDD07E' },
+    types: { standard: 'standard', ministry: 'ministry', useval: 'us-evaluation' }
+  };
+  var RPC = {
+    // The verification page inside a demo session answers the same as the live database
+    verify_transcript: function (args) {
+      var code = String((args && args.p_code) || '').trim().toUpperCase();
+      for (var k in DEMO_TRANSCRIPT.codes) {
+        if (DEMO_TRANSCRIPT.codes[k] === code) {
+          return [{ verification_code: code, status: 'valid', student_name: DEMO.name, program: 'Bachelor of Science in Nursing (BSN)', issue_date: DEMO_TRANSCRIPT.issueDate, transcript_type: DEMO_TRANSCRIPT.types[k] }];
+        }
+      }
+      return [];
+    }
+  };
   var DISABLED = 'This action is disabled in the demo account.';
 
   function handleFunction(name, init) {
     if (name === 'send-email') return respond({ success: true, demo: true, id: 'demo-' + Date.now() });
+    if (name === 'portal-auth') {
+      var req = parseBody(init) || {};
+      if (req.action === 'transcript-codes') {
+        // Real records in public.transcripts (student ACNHS-9000001), so scanning the demo transcript's QR verifies
+        return respond({ ok: true, demo: true, issueDate: DEMO_TRANSCRIPT.issueDate, codes: DEMO_TRANSCRIPT.codes });
+      }
+    }
     if (name === 'create-payment-intent') return respond({ error: 'Payments are disabled in the demo account. No charge was made.' }, 403);
     return respond({ ok: false, error: DISABLED }, 403);
   }

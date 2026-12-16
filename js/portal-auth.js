@@ -2,9 +2,12 @@
  *
  * The password comparison happens on the server (Edge Function "portal-auth"); the pages never receive a stored hash or password.
  * Every call resolves to a plain object and never throws.
- *   PortalAuth.verifyStudent(applicationId, passwordHash) -> { ok, match, hasCredentials, mustChange, reason? }
- *   PortalAuth.promptNewPassword({ applicationId, currentPassword }) -> Promise<{ ok }>  (shows the "create your new password" window)
- *   PortalAuth.changeStudentPassword(applicationId, currentPasswordHash, newPassword) -> { ok, reason? }  reason: bad_password | ...
+ *   PortalAuth.verifyStudent(applicationId, passwordHash, scope) -> { ok, match, hasCredentials, mustChange, reason? }
+ *       scope: 'portal' (default, the student portal) or 'application' (the application status page). reason 'account_disabled' /
+ *       'application_disabled' means an admin has switched that access off.
+ *   PortalAuth.promptNewPassword({ applicationId, currentPassword, scope }) -> Promise<{ ok }>  (shows the "create your new password" window)
+ *   PortalAuth.changeStudentPassword(applicationId, currentPasswordHash, newPassword, scope) -> { ok, reason? }  reason: bad_password | ...
+ *   PortalAuth.studentStatus(applicationId, scope) -> { ok, disabled }  (true once an admin has switched that access off)
  *   PortalAuth.verifyTeacher(teacherId, password) -> { ok, match, reason? }
  */
 (function () {
@@ -83,7 +86,7 @@
         if (p1 === opts.currentPassword) { msg.textContent = 'The new password must be different from the temporary one.'; return; }
         const btn = q('ok');
         btn.disabled = true; btn.textContent = 'Saving…'; msg.textContent = '';
-        const res = await window.PortalAuth.changeStudentPassword(opts.applicationId, await sha256(opts.currentPassword), p1);
+        const res = await window.PortalAuth.changeStudentPassword(opts.applicationId, await sha256(opts.currentPassword), p1, opts.scope);
         if (res && res.ok) { finish(true); return; }
         btn.disabled = false; btn.textContent = 'Save and continue';
         msg.textContent = (res && res.message) || 'Could not save the password. Please try again.';
@@ -93,8 +96,9 @@
 
   window.PortalAuth = {
     promptNewPassword,
-    verifyStudent: (applicationId, passwordHash) => remember(call({ action: 'student-verify', applicationId, passwordHash })),
-    changeStudentPassword: (applicationId, currentPasswordHash, newPassword) => remember(call({ action: 'student-change-password', applicationId, currentPasswordHash, newPassword })),
+    verifyStudent: (applicationId, passwordHash, scope) => remember(call({ action: 'student-verify', applicationId, passwordHash, scope })),
+    changeStudentPassword: (applicationId, currentPasswordHash, newPassword, scope) => remember(call({ action: 'student-change-password', applicationId, currentPasswordHash, newPassword, scope })),
+    studentStatus: (applicationId, scope) => call({ action: 'student-status', applicationId, scope }),
     verifyTeacher: (teacherId, password) => remember(call({ action: 'teacher-verify', teacherId, password })),
     clear: () => { try { sessionStorage.removeItem('portalToken'); localStorage.removeItem('portalToken'); } catch (_) { /* ignore */ } },
   };

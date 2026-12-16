@@ -57,3 +57,38 @@ Secret `PORTAL_AUTH_ORIGINS` (comma list, default: the site + local dev origins)
 - **Not covered:** an admin whose stored hash is bcrypt (`$2a$...`, e.g. `hrach@acnhs.am`) cannot sign in until another admin sets a new
   password for them in User Management (it is then stored salted and slow). Students who chose their own password before this change still have
   their old plain text saved; it is removed when they next change their password.
+
+## Switching off sign-in (User Management → Enrolled Students / Application Status)
+- **Setup (once):** `supabase db query --linked -f supabase/student-login-disable.sql` (adds `login_disabled` and `application_view_disabled` to
+  `application_secrets`), then redeploy both functions: `supabase functions deploy admin-auth portal-auth --project-ref eyhksbiceueoiamwnqpr`.
+- **Two tabs:** every application is listed once. Status `ENROLLED` goes under **Enrolled Students** (toggle = student-portal sign-in, `login_disabled`);
+  everyone else, including "ACTIVE STUDENT" records that were never enrolled, goes under **Application Status** (toggle = `field: 'both'`: the application
+  status sign-in and the portal sign-in, so one switch closes every way in). New applicants/students appear automatically, enabled, with no row needed.
+  Rows can be ticked and switched on/off together.
+- **Switch:** `admin-auth` `student-login-set { applicationIds, field: 'portal' | 'application' | 'both', disabled }`. `portal-auth` then answers `student-verify`
+  (`scope` `portal` or `application`) with `account_disabled` / `application_disabled` (403, no token) even when the password is right, and refuses
+  `student-change-password`. A student whose portal is off also gets no session token from the application sign-in. `student-status { applicationId, scope }`
+  lets `Student-page.html` and `application-status.html` sign out someone who is already logged in.
+
+
+## Transcript verification codes (QR)
+
+The code printed on a transcript and encoded in its QR is issued by the server, never by the browser.
+
+- `portal-auth` action `transcript-codes`: the portal sends the student's session token (or, for an admin viewing a student,
+  the admin token plus `studentId`). The function looks up the student itself, computes GPA and earned credits from
+  `student_grades` and `transfer_credits`, and returns one code per layout (`standard`, `ministry`, `useval`).
+- The same codes are returned on every visit. When the GPA or credits change, the previous records are marked `superseded`
+  (an outdated printout then shows "Superseded" when scanned) and new codes are issued.
+- `public.transcripts` has no browser access at all. The verification page calls `public.verify_transcript(code)`, which answers
+  for one exact code and returns only status, name, program, issue date and layout.
+- Migration: `supabase/transcripts-lockdown.sql` (idempotent; also removed the duplicate rows the old portal wrote on every visit).
+- If the codes cannot be issued (signed out, offline), "View Official Copy" and "Download Secure PDF" refuse to produce a copy
+  instead of printing a code that would not verify.
+
+### Test transcript (demo account test@acnhs.am)
+
+The demo student ACNHS-9000001 has three real records in `public.transcripts` (marked `metadata.demo = true`), so its QR codes
+verify on any device: `TR-2026-ACNHS-9000001-20C370F6` (standard), `TR-2026-ACNHS-9000001-AC04DC39` (ministry) and
+`TR-2026-ACNHS-9000001-F1EDD07E` (US evaluation). The codes are fixed in `js/demo-student.js` (`DEMO_TRANSCRIPT`); keep them in
+sync if the records are ever replaced. To withdraw them: `update public.transcripts set status = 'revoked' where student_id = 'ACNHS-9000001';`

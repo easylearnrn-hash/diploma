@@ -5,15 +5,26 @@
 // the service role and no secret is ever returned.
 //
 // Actions (no token; throttled per IP and per account):
-//   student-verify          { applicationId, passwordHash }                      -> { ok, match, hasCredentials, mustChange, token }
-//   student-change-password { applicationId, currentPasswordHash, newPassword }  -> { ok, token } | { ok:false, code:'bad_password' }
+//   student-verify          { applicationId, passwordHash, scope? }              -> { ok, match, hasCredentials, mustChange, token }
+//   student-change-password { applicationId, currentPasswordHash, newPassword, scope? } -> { ok, token } | { ok:false, code:'bad_password' }
+//   student-status          { applicationId, scope? }                            -> { ok, disabled }   (has an admin switched this access off?)
+//     scope: 'portal' (default, the student portal) or 'application' (the application status page); a switched-off access answers
+//     { ok:false, code:'account_disabled' | 'application_disabled' } instead of a session
 //   teacher-verify          { teacherId, password }                              -> { ok, match }
+//
+// Action (signed session):
+//   transcript-codes        { portalToken } (student) or { adminToken, studentId } (admin "view as student")
+//                           -> { ok, codes: { standard, ministry, useval }, issueDate }
+//     The codes printed and encoded in the QR of the three transcript layouts. One record per student and layout is created on the
+//     server and then reused on every visit; when the student's GPA/credits change, the old record is marked 'superseded' (so an
+//     outdated printout no longer verifies as current) and a new one is issued. Browsers can no longer write to public.transcripts.
 //
 // Secrets: PORTAL_AUTH_ORIGINS (optional, comma list; default = the site + local dev origins)
 // Provided by Supabase: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 
 import { checkPrehashed, hashSecret, sha256Hex, verifyStoredPassword } from '../_shared/password.ts'
-import { signPortalToken } from '../_shared/send-policy.ts'
+import { signPortalToken, verifyPortalToken } from '../_shared/send-policy.ts'
+import { verifyAdminToken } from '../_shared/admin-token.ts'
 
 export type Env = (name: string) => string | undefined
 
@@ -102,7 +113,116 @@ async function storedStudentHash(deps: Deps, applicationId: string): Promise<{ h
   return { hash: found, mustChange: false, fromSecrets: false, lookupFailed: false }
 }
 
+// Which of this student's accesses has an admin switched off? null when the database could not be asked. A database that does not
+// have the columns yet (supabase/student-login-disable.sql not run) counts as "nothing disabled".
+//   portal       the student portal sign-in            application   the application status sign-in
+async function accessFlags(deps: Deps, applicationId: string): Promise<{ portal: boolean; application: boolean } | null> {
+  const r = await rest(deps, `application_secrets?select=login_disabled,application_view_disabled&application_id=eq.${applicationId}&limit=1`)
+  if (!r.ok) return str(obj(r.data).code) === '42703' ? { portal: false, application: false } : null
+  const row = obj(Array.isArray(r.data) && r.data.length ? r.data[0] : {})
+  return { portal: row.login_disabled === true, application: row.application_view_disabled === true }
+}
+
+const scopeOf = (body: Record<string, unknown>): 'portal' | 'application' => (body.scope === 'application' ? 'application' : 'portal')
+
+const DISABLED_MESSAGE = {
+  portal: 'Your student portal access has been disabled. Please contact the administration.',
+  application: 'Access to your application status has been disabled. Please contact the administration.',
+}
+
 const DEFAULT_PASSWORD_RE = /^welcome\d{4}!$/i
+
+const TRANSCRIPT_TYPES = [
+  { key: 'standard', type: 'standard' },
+  { key: 'ministry', type: 'ministry' },
+  { key: 'useval', type: 'us-evaluation' },
+] as const
+const STUDENT_ID_RE = /^[A-Za-z0-9-]{3,40}$/
+
+function randomCode(studentId: string, year: number): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(4))
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()
+  return `TR-${year}-${studentId}-${hex}`
+}
+
+// GPA and earned credits computed on the server from the grade tables (completed courses only, transfer credit included)
+async function academicTotals(deps: Deps, student: Row): Promise<{ gpa: number | null; credits: number } | null> {
+  const [g, t] = await Promise.all([
+    rest(deps, `student_grades?select=credits,grade,letter_grade,grade_points&student_id=eq.${encodeURIComponent(str(student.id))}`),
+    rest(deps, `transfer_credits?select=credits,grade_points&status=eq.approved&student_id=eq.${encodeURIComponent(str(student.student_id))}`),
+  ])
+  if (!g.ok || !t.ok) return null
+  let credits = 0
+  let quality = 0
+  for (const r of (Array.isArray(g.data) ? g.data : []) as Row[]) {
+    const letter = String(r.letter_grade || r.grade || '').toUpperCase()
+    if (letter === 'IP' || letter === 'IN PROGRESS' || !letter) continue
+    const c = Number(r.credits) || 0
+    credits += c
+    quality += c * (Number(r.grade_points) || 0)
+  }
+  for (const r of (Array.isArray(t.data) ? t.data : []) as Row[]) {
+    const c = Number(r.credits) || 0
+    credits += c
+    quality += c * (Number(r.grade_points) || 0)
+  }
+  return { gpa: credits > 0 ? Math.round((quality / credits) * 100) / 100 : null, credits: Math.round(credits * 10) / 10 }
+}
+
+async function issueTranscriptCodes(deps: Deps, student: Row, now: number): Promise<{ codes: Record<string, string>; issueDate: string } | null> {
+  const studentId = str(student.student_id)
+  const totals = await academicTotals(deps, student)
+  if (!totals) return null
+  const existing = await rest(deps, `transcripts?select=id,verification_code,transcript_type,issue_date,cumulative_gpa,total_credits&student_id=eq.${encodeURIComponent(studentId)}&status=eq.valid&order=created_at.desc`)
+  if (!existing.ok) return null
+  const rows = (Array.isArray(existing.data) ? existing.data : []) as Row[]
+  const codes: Record<string, string> = {}
+  let issueDate = ''
+  const today = new Date(now).toISOString().slice(0, 10)
+  const year = new Date(now).getUTCFullYear()
+
+  for (const v of TRANSCRIPT_TYPES) {
+    const mine = rows.filter((r) => r.transcript_type === v.type)
+    const current = mine[0]
+    const same = current && Number(current.total_credits ?? -1) === totals.credits &&
+      (current.cumulative_gpa == null ? totals.gpa == null : Number(current.cumulative_gpa) === totals.gpa)
+    // Older duplicates (and a record whose grades are out of date) stop verifying as current
+    const stale = mine.slice(same ? 1 : 0).map((r) => str(r.id)).filter((id) => UUID_RE.test(id))
+    if (stale.length) {
+      await rest(deps, `transcripts?id=in.(${stale.join(',')})`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'superseded', updated_at: new Date(now).toISOString() }) })
+    }
+    if (same) {
+      codes[v.key] = str(current.verification_code)
+      issueDate = issueDate || str(current.issue_date)
+      continue
+    }
+    let saved: Row | null = null
+    for (let attempt = 0; attempt < 5 && !saved; attempt++) {
+      const res = await rest(deps, 'transcripts', {
+        method: 'POST',
+        body: JSON.stringify([{
+          verification_code: randomCode(studentId, year),
+          student_id: studentId,
+          student_name: str(student.full_name) || 'Student',
+          date_of_birth: str(student.date_of_birth) || null,
+          program: str(student.program) || 'Nursing',
+          transcript_type: v.type,
+          status: 'valid',
+          cumulative_gpa: totals.gpa,
+          total_credits: totals.credits,
+          issue_date: today,
+          metadata: { issued_by: 'portal-auth' },
+        }]),
+      })
+      if (res.ok && Array.isArray(res.data) && res.data.length) saved = obj(res.data[0])
+      else if (res.status !== 409) return null   // only a duplicate code is retried
+    }
+    if (!saved) return null
+    codes[v.key] = str(saved.verification_code)
+    issueDate = issueDate || str(saved.issue_date)
+  }
+  return { codes, issueDate: issueDate || today }
+}
 
 export async function handlePortalAuth(req: Request, deps: Deps): Promise<Response> {
   const { env } = deps
@@ -125,6 +245,17 @@ export async function handlePortalAuth(req: Request, deps: Deps): Promise<Respon
   const tooMany = () => reply({ ok: false, code: 'too_many_attempts', error: 'Too many sign-in attempts. Please wait a few minutes.' }, 429, cors, { 'Retry-After': '300' })
 
   switch (body.action) {
+    case 'student-status': {
+      const applicationId = str(body.applicationId)
+      if (!UUID_RE.test(applicationId)) return reply({ ok: false, code: 'bad_request', error: 'applicationId is required' }, 400, cors)
+      const keyStatus = `status:${ip}`
+      if (throttled(keyStatus, 120, now)) return tooMany()
+      noteFailure(keyStatus, now)   // counts every call (kept apart from the sign-in counters), so one address cannot hammer this endpoint
+      const flags = await accessFlags(deps, applicationId)
+      if (flags === null) return reply({ ok: false, code: 'auth_unavailable', error: 'Authentication service unavailable. Please try again.' }, 503, cors)
+      return reply({ ok: true, disabled: flags[scopeOf(body)] }, 200, cors)
+    }
+
     case 'student-verify':
     case 'student-change-password': {
       const applicationId = str(body.applicationId)
@@ -150,8 +281,19 @@ export async function handlePortalAuth(req: Request, deps: Deps): Promise<Respon
         } catch (_e) { /* converted next time */ }
       }
 
+      // A correct password is not enough once an admin has switched this access off: no token, no sign-in
+      const scope = scopeOf(body)
+      let portalOff = false
+      if (match) {
+        const flags = await accessFlags(deps, applicationId)
+        if (flags === null) return reply({ ok: false, code: 'auth_unavailable', error: 'Authentication service unavailable. Please try again.' }, 503, cors)
+        if (flags[scope]) return reply({ ok: false, code: scope === 'portal' ? 'account_disabled' : 'application_disabled', error: DISABLED_MESSAGE[scope] }, 403, cors)
+        portalOff = flags.portal
+      }
+
       const secret = env('ADMIN_TOKEN_SECRET')
-      const canSign = !!secret && secret.length >= 32
+      // The token also lets a student use the portal's e-mail features, so a student whose portal is off never gets one (not even through the application sign-in)
+      const canSign = !!secret && secret.length >= 32 && !portalOff
 
       if (body.action === 'student-verify') {
         // A student who still has an admin-set/default password must create their own first: no session token until then
@@ -205,6 +347,39 @@ export async function handlePortalAuth(req: Request, deps: Deps): Promise<Respon
       const tsecret = env('ADMIN_TOKEN_SECRET')
       const ttoken = match && tsecret && tsecret.length >= 32 ? await signPortalToken(tsecret, { id: teacherId, role: 'teacher' }) : undefined
       return reply({ ok: true, match, ...(ttoken ? { token: ttoken } : {}) }, 200, cors)
+    }
+
+    case 'transcript-codes': {
+      const keyTx = `transcript:${ip}`
+      if (throttled(keyTx, 60, now)) return tooMany()
+      noteFailure(keyTx, now)
+      const secret = env('ADMIN_TOKEN_SECRET')
+      if (!secret || secret.length < 32) return reply({ ok: false, code: 'auth_unavailable', error: 'Authentication is not configured' }, 503, cors)
+      const select = 'select=id,student_id,application_id,full_name,program,date_of_birth'
+      let student: Row | null = null
+      const portal = await verifyPortalToken(secret, str(body.portalToken) || null, now)
+      if (portal && portal.role === 'student' && UUID_RE.test(portal.sub)) {
+        const r = await rest(deps, `students?${select}&application_id=eq.${portal.sub}&limit=1`)
+        if (!r.ok) return reply({ ok: false, code: 'db_error', error: 'Could not load the student record' }, 502, cors)
+        student = Array.isArray(r.data) && r.data.length ? obj(r.data[0]) : null
+        if (student) {
+          const flags = await accessFlags(deps, portal.sub)
+          if (flags?.portal) return reply({ ok: false, code: 'account_disabled', error: DISABLED_MESSAGE.portal }, 403, cors)
+        }
+      } else {
+        const admin = await verifyAdminToken(secret, str(body.adminToken) || null, now)
+        const wanted = str(body.studentId).trim()
+        if (!admin || !UUID_RE.test(admin.sub) || !STUDENT_ID_RE.test(wanted)) return reply({ ok: false, code: 'unauthorized', error: 'Please sign in again' }, 401, cors)
+        const a = await rest(deps, `admin_users?select=id&id=eq.${admin.sub}&status=eq.active&limit=1`)
+        if (!a.ok || !Array.isArray(a.data) || a.data.length !== 1) return reply({ ok: false, code: 'unauthorized', error: 'Please sign in again' }, 401, cors)
+        const r = await rest(deps, `students?${select}&student_id=eq.${encodeURIComponent(wanted)}&limit=1`)
+        if (!r.ok) return reply({ ok: false, code: 'db_error', error: 'Could not load the student record' }, 502, cors)
+        student = Array.isArray(r.data) && r.data.length ? obj(r.data[0]) : null
+      }
+      if (!student || !STUDENT_ID_RE.test(str(student.student_id))) return reply({ ok: false, code: 'no_student', error: 'No enrolled student record was found' }, 404, cors)
+      const issued = await issueTranscriptCodes(deps, student, now)
+      if (!issued) return reply({ ok: false, code: 'db_error', error: 'Could not issue the transcript codes' }, 502, cors)
+      return reply({ ok: true, ...issued }, 200, cors)
     }
 
     default:
