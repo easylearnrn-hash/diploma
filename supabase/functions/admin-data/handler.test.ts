@@ -7,13 +7,19 @@ import { clearGradeCaches } from './grade-access.ts'
 
 const SECRET = 'test-secret-test-secret-test-secret-0123456789'
 const BASE = 'https://db.example'
-const T1 = '11111111-1111-4111-8111-111111111111'   // teaches ENG 101 (Semester 1)
-const T2 = '22222222-2222-4222-8222-222222222222'   // teaches NUR101
+const T1 = '11111111-1111-4111-8111-111111111111'   // teaches ENG 101 to group g1 in Fall 2026, and ENG 101 in closed Spring 2026
+const T2 = '22222222-2222-4222-8222-222222222222'   // teaches NUR101 in Fall 2026
 const T3 = '33333333-3333-4333-8333-333333333333'   // no courses
 const T4 = '44444444-4444-4444-8444-444444444444'   // inactive
-const S1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'   // enrolled in ENG 101 and NUR101
-const S2 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'   // enrolled in ENG 101
-const S3 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3'   // not enrolled anywhere
+const S1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'   // on the rosters of O1 (ENG 101), O2 (NUR101), O3 (closed)
+const S2 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'   // on O1
+const S3 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3'   // on O9 only (another instructor's ENG 101 group)
+const O1 = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1'   // ENG 101 · Fall 2026 · T1
+const O2 = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2'   // NUR101 · Fall 2026 · T2
+const O3 = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd3'   // ENG 101 · Spring 2026 (closed) · T1
+const O9 = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd9'   // ENG 101 · Fall 2026 · another group · T2
+const FA26 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1'
+const SP26 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2'
 const APP1 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1'  // S1's application (student portal token subject)
 const ADMIN = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1'
 
@@ -35,21 +41,26 @@ function db(path: string, q: URLSearchParams): unknown[] | undefined {
     }
     return all[id] ? [all[id]] : []
   }
-  if (path === 'courses') {
-    const t = (q.get('teacher_id') || '').replace(/^eq\./, '')
+  if (path === 'course_offerings') {
+    const t = (q.get('instructor_id') || '').replace(/^eq\./, '')
     return [
-      { code: 'ENG 101', semester: 'Semester 1', teacher_id: T1 },
-      { code: 'NUR101', semester: 'Semester 1', teacher_id: T2 },
-    ].filter((c) => c.teacher_id === t)
+      { id: O1, status: 'active', semester_id: FA26, instructor_id: T1 },
+      { id: O3, status: 'completed', semester_id: SP26, instructor_id: T1 },
+      { id: O2, status: 'active', semester_id: FA26, instructor_id: T2 },
+      { id: O9, status: 'active', semester_id: FA26, instructor_id: T2 },
+    ].filter((o) => o.instructor_id === t)
   }
-  if (path === 'course_enrollments') {
+  if (path === 'course_offering_roster') {
+    const ids = (q.get('offering_id') || '').replace(/^in\.\(|\)$/g, '').split(',')
     return [
-      { course_code: 'ENG 101', semester: 'Semester 1', enrolled_group_ids: ['g1'] },
-      { course_code: 'ENG 101', semester: 'Semester 9', enrolled_group_ids: ['g3'] },   // another offering: not T1's
-      { course_code: 'NUR101', semester: 'Semester 1', enrolled_group_ids: ['g2'] },
-    ]
+      { offering_id: O1, course_code: 'ENG 101', student_id: S1 },
+      { offering_id: O1, course_code: 'ENG 101', student_id: S2 },
+      { offering_id: O2, course_code: 'NUR101', student_id: S1 },
+      { offering_id: O3, course_code: 'ENG 101', student_id: S1 },
+      { offering_id: O9, course_code: 'ENG 101', student_id: S3 },
+    ].filter((r) => ids.includes(r.offering_id))
   }
-  if (path === 'student_groups') return [{ id: 'g1', student_ids: [S1, S2] }, { id: 'g2', student_ids: [S1] }, { id: 'g3', student_ids: [S3] }]
+  if (path === 'academic_semesters') return [{ id: FA26, status: 'active' }, { id: SP26, status: 'closed' }]
   if (path === 'students') return (q.get('application_id') || '') === `eq.${APP1}` ? [{ id: S1, student_id: 'ACNHS-1000001' }] : []
   return undefined
 }
@@ -91,7 +102,8 @@ Deno.test('teacher reads only their course + enrolled students, own filters kept
   assertEquals(res.status, 200)
   assertEquals(upstream.length, 1)
   assertEquals(upstream[0].url.searchParams.get('student_id'), `eq.${S1}`)
-  assertEquals(scope(upstream[0].url), [`(and(course_code.eq."ENG 101",student_id.in.(${S1},${S2})))`])
+  // closed semesters stay readable
+  assertEquals(scope(upstream[0].url), [`(and(offering_id.eq.${O1},student_id.in.(${S1},${S2})),and(offering_id.eq.${O3},student_id.in.(${S1})))`])
 })
 
 Deno.test('teacher cannot widen the scope with their own or=, nor embed other tables', async () => {
@@ -105,7 +117,7 @@ Deno.test('teacher cannot widen the scope with their own or=, nor embed other ta
 
 Deno.test('teacher may grade an enrolled student of their course; actor recorded', async () => {
   clearGradeCaches()
-  const { res, upstream } = await send('student_grades', { teacher: T1, method: 'POST', body: { student_id: S2, course_code: 'ENG 101', grade: 'A', letter_grade: 'A', grade_points: 4 }, headers: { 'x-acnhs-actor': btoa('{"role":"admin"}') } })
+  const { res, upstream } = await send('student_grades', { teacher: T1, method: 'POST', body: { student_id: S2, offering_id: O1, grade: 'A', letter_grade: 'A', grade_points: 4 }, headers: { 'x-acnhs-actor': btoa('{"role":"admin"}') } })
   assertEquals(res.status, 200)
   const actor = actorOf(upstream[0].headers)
   assertEquals(actor.role, 'teacher')
@@ -113,13 +125,16 @@ Deno.test('teacher may grade an enrolled student of their course; actor recorded
   assertEquals(actor.name, 'Արմեն Teacher')   // UTF-8 survives the header
 })
 
-Deno.test('teacher cannot grade other courses, unenrolled students, or pick the row id', async () => {
+Deno.test('teacher cannot grade other offerings, students off the roster, closed semesters, or pick the row id', async () => {
   clearGradeCaches()
   for (const body of [
-    { student_id: S1, course_code: 'NUR101', grade: 'A' },           // another instructor's course
-    { student_id: S3, course_code: 'ENG 101', grade: 'A' },          // not enrolled (only in another offering of the code)
-    { id: '99999999-9999-4999-8999-999999999999', student_id: S1, course_code: 'ENG 101', grade: 'A' },
-    [{ student_id: S1, course_code: 'ENG 101' }, { student_id: S1, course_code: 'NUR101' }],
+    { student_id: S1, offering_id: O2, grade: 'A' },                 // another instructor's offering
+    { student_id: S3, offering_id: O1, grade: 'A' },                 // not on this offering's roster (in another group)
+    { student_id: S3, offering_id: O9, grade: 'A' },                 // same course code, another instructor's group
+    { student_id: S1, offering_id: O3, grade: 'A' },                 // own offering, but the semester is closed
+    { student_id: S1, course_code: 'ENG 101', grade: 'A' },          // no offering at all
+    { id: '99999999-9999-4999-8999-999999999999', student_id: S1, offering_id: O1, grade: 'A' },
+    [{ student_id: S1, offering_id: O1 }, { student_id: S1, offering_id: O2 }],
   ]) {
     const r = await send('student_grades', { teacher: T1, method: 'POST', body })
     assertEquals(r.res.status, 403, JSON.stringify(body))
@@ -133,17 +148,22 @@ Deno.test('teacher upsert of grade items must resolve on the course + student ke
   assertEquals(ok.res.status, 200)
   const bad = await send('student_grade_items', { teacher: T1, method: 'POST', query: 'on_conflict=id', headers: { prefer: 'resolution=merge-duplicates' }, body: [{ student_id: S1, course_code: 'ENG 101', grade_item_id: 'quiz', score: 90 }] })
   assertEquals(bad.res.status, 403)
+  const other = await send('student_grade_items', { teacher: T1, method: 'POST', query: 'on_conflict=student_id,course_code,grade_item_id', body: [{ student_id: S3, course_code: 'ENG 101', grade_item_id: 'quiz', score: 90 }] })
+  assertEquals(other.res.status, 403)
+  const items = await send('student_grade_items', { teacher: T1 })
+  assertEquals(scope(items.upstream[0].url), [`(and(course_code.eq."ENG 101",student_id.in.(${S1},${S2})))`])
 })
 
 Deno.test('teacher update/delete is limited to their scope; moving a grade out is refused', async () => {
   clearGradeCaches()
   const up = await send('student_grades', { teacher: T1, method: 'PATCH', query: 'id=eq.x', body: { letter_grade: 'B', grade: 'B', grade_points: 3 } })
   assertEquals(up.res.status, 200)
-  assertEquals(scope(up.upstream[0].url).length, 1)
-  lookupRows = (path, q) => (path === 'student_grades' && q.get('select') === 'course_code,student_id' ? [{ course_code: 'ENG 101', student_id: S1 }] : undefined)
-  const move = await send('student_grades', { teacher: T1, method: 'PATCH', query: 'id=eq.x', body: { course_code: 'NUR101', grade: 'A' } })
+  // changes reach only the open offering, never the closed semester's
+  assertEquals(scope(up.upstream[0].url), [`(and(offering_id.eq.${O1},student_id.in.(${S1},${S2})))`])
+  lookupRows = (path, q) => (path === 'student_grades' && q.get('select') === 'offering_id,student_id' ? [{ offering_id: O1, student_id: S1 }] : undefined)
+  const move = await send('student_grades', { teacher: T1, method: 'PATCH', query: 'id=eq.x', body: { offering_id: O2, grade: 'A' } })
   assertEquals(move.res.status, 403)
-  const keep = await send('student_grades', { teacher: T1, method: 'PATCH', query: 'id=eq.x', body: { course_code: 'ENG 101', student_id: S1, grade: 'A' } })
+  const keep = await send('student_grades', { teacher: T1, method: 'PATCH', query: 'id=eq.x', body: { offering_id: O1, student_id: S1, grade: 'A' } })
   assertEquals(keep.res.status, 200)
   lookupRows = () => undefined
   const del = await send('student_grades', { teacher: T1, method: 'DELETE', query: 'id=eq.x' })
@@ -161,17 +181,17 @@ Deno.test('teacher: no transfer credit, read-only audit log in scope, nothing wi
   const none = await send('student_grades', { teacher: T3 })
   assertEquals(none.json, [])
   assertEquals(none.upstream.length, 0)
-  assertEquals((await send('student_grades', { teacher: T3, method: 'POST', body: { student_id: S1, course_code: 'ENG 101' } })).res.status, 403)
+  assertEquals((await send('student_grades', { teacher: T3, method: 'POST', body: { student_id: S1, offering_id: O1 } })).res.status, 403)
   assertEquals((await send('student_grades', { teacher: T4 })).res.status, 401)
 })
 
-Deno.test('a teacher teaching two courses manages each with its own roster', async () => {
+Deno.test('an instructor with several offerings manages each with its own roster', async () => {
   clearGradeCaches()
-  lookupRows = (path, q) => (path === 'courses' && q.get('teacher_id') === `eq.${T1}` ? [{ code: 'ENG 101', semester: 'Semester 1' }, { code: 'NUR101', semester: 'Semester 1' }] : undefined)
-  const r = await send('student_grades', { teacher: T1 })
-  assertEquals(scope(r.upstream[0].url), [`(and(course_code.eq."ENG 101",student_id.in.(${S1},${S2})),and(course_code.eq."NUR101",student_id.in.(${S1})))`])
-  assertEquals((await send('student_grades', { teacher: T1, method: 'POST', body: { student_id: S2, course_code: 'NUR101' } })).res.status, 403)
-  lookupRows = () => undefined
+  const r = await send('student_grades', { teacher: T2 })
+  assertEquals(scope(r.upstream[0].url), [`(and(offering_id.eq.${O2},student_id.in.(${S1})),and(offering_id.eq.${O9},student_id.in.(${S3})))`])
+  assertEquals((await send('student_grades', { teacher: T2, method: 'POST', body: { student_id: S3, offering_id: O9 } })).res.status, 200)
+  assertEquals((await send('student_grades', { teacher: T2, method: 'POST', body: { student_id: S3, offering_id: O2 } })).res.status, 403)
+  assertEquals((await send('student_grades', { teacher: T2, method: 'POST', body: { student_id: S1, offering_id: O9 } })).res.status, 403)
 })
 
 Deno.test('students read only their own grades and transfers; viewer is read-only', async () => {
@@ -199,7 +219,7 @@ Deno.test('admins keep full access; their grade writes are attributed', async ()
 
 Deno.test('course / enrollment / group / teacher changes are admin-only', async () => {
   clearGradeCaches()
-  for (const table of ['courses', 'course_enrollments', 'student_groups', 'teachers']) {
+  for (const table of ['courses', 'course_enrollments', 'student_groups', 'teachers', 'academic_semesters', 'course_offerings', 'teacher_group_assignments']) {
     assertEquals((await send(table, { teacher: T1, method: 'PATCH', query: 'id=eq.x', body: { teacher_id: T1 } })).res.status, 401, table)
     assertEquals((await send(table, { method: 'POST', body: {} })).res.status, 401, table)
     assertEquals((await send(table, { admin: true, method: 'PATCH', query: 'id=eq.x', body: { name: 'x' } })).res.status, 200, table)

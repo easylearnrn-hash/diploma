@@ -64,7 +64,7 @@ const PROXIED_GRADE_TABLES = new Set(['student_grades', 'student_grade_items', '
 
 // Who teaches what, who is enrolled, teacher accounts: read directly, changed by admins only (through the gateway).
 // Without an admin session the change goes straight to the database, which refuses it (except a teacher's own last_login).
-const PROXIED_ADMIN_WRITES = new Set(['courses', 'course_enrollments', 'student_groups', 'teachers']);
+const PROXIED_ADMIN_WRITES = new Set(['courses', 'course_enrollments', 'student_groups', 'teachers', 'academic_semesters', 'course_offerings', 'teacher_group_assignments']);
 
 // ── Demonstration student (test@acnhs.am) ──
 // While the demo session is active every Supabase request is answered in the browser from fixture data (js/demo-student.js);

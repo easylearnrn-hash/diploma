@@ -351,11 +351,14 @@
                     .update({ last_login: new Date().toISOString() })
                     .eq('id', teacher.id);
 
-                // Get teacher's assigned groups
-                const { data: assignments } = await db
-                    .from('teacher_group_assignments')
-                    .select('group_id, role_title')
-                    .eq('teacher_id', teacher.id);
+                // The teacher's groups are the groups of their course offerings (course + semester + group + instructor)
+                const { data: offeringRows } = await db
+                    .from('course_offerings')
+                    .select('group_id')
+                    .eq('instructor_id', teacher.id)
+                    .neq('status', 'cancelled');
+                const assignments = [...new Set((offeringRows || []).map(r => r.group_id))]
+                    .map(group_id => ({ group_id, role_title: 'Course instructor' }));
 
                 // A teacher session must never carry an admin session left in this browser (the server would treat it as admin)
                 ['adminToken', 'isAdmin', 'primaryAdmin'].forEach(k => { sessionStorage.removeItem(k); localStorage.removeItem(k); });

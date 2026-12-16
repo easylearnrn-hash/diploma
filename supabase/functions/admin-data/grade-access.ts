@@ -1,9 +1,10 @@
 // Role-based access to grade data through the admin-data gateway (see GRADES-RBAC-SETUP.md).
 //
 //   admin    everything (requests are replayed unchanged)
-//   teacher  student_grades, student_grade_items: only rows of the courses they are the instructor of (courses.teacher_id), and only
-//            for students enrolled in that course (a student group enrolled in course_enrollments). They may read, enter, change and
-//            remove those grades. grade_audit_log: read, same scope. transfer_credits: never.
+//   teacher  student_grades, student_grade_items: only the course offerings they are the instructor of (course_offerings.instructor_id)
+//            and only for the students on that offering's roster (the members of the offering's group). They may read, enter,
+//            change and remove those grades; offerings of a closed semester are read-only. grade_audit_log: read, same scope.
+//            transfer_credits: never.
 //   student  read their own student_grades, student_grade_items and transfer_credits
 //   viewer   (test account) read-only
 //
@@ -28,9 +29,15 @@ const CACHE_MS = 20_000
 
 type Row = Record<string, unknown>
 
+export interface OfferingScope {
+  code: string            // catalog course code
+  writable: boolean       // false when the semester is closed
+  students: Set<string>   // students.id of the offering's roster
+}
+
 export interface TeacherScope {
   teacher: { id: string; name: string; email: string }
-  courses: Map<string, Set<string>>   // course code -> ids (students.id) of the students enrolled in it
+  offerings: Map<string, OfferingScope>   // course_offerings.id -> scope
 }
 
 export type Decision =
@@ -65,7 +72,7 @@ export function clearGradeCaches(): void {
   studentCache.clear()
 }
 
-// The courses a teacher is the instructor of, and who is enrolled in each. null = the database could not be asked.
+// The offerings a teacher is the instructor of, with their rosters. null = the database could not be asked.
 export async function teacherScope(deps: GradeDeps, teacherId: string, now: number): Promise<TeacherScope | 'inactive' | null> {
   const hit = teacherCache.get(teacherId)
   if (hit && now - hit.at < CACHE_MS) return hit.scope
@@ -75,32 +82,26 @@ export async function teacherScope(deps: GradeDeps, teacherId: string, now: numb
     teacherCache.set(teacherId, { at: now, scope: 'inactive' })
     return 'inactive'
   }
-  const courses = await rows(deps, `courses?select=code,semester&teacher_id=eq.${encodeURIComponent(teacherId)}`)
-  if (courses === null) return null
-  const scope: TeacherScope = { teacher: { id: teacherId, name: String(t[0].full_name || ''), email: String(t[0].email || '') }, courses: new Map() }
-  const codes = [...new Set(courses.map((c) => String(c.code || '')).filter(Boolean))]
-  codes.forEach((c) => scope.courses.set(c, new Set()))
-  if (codes.length) {
-    const enr = await rows(deps, `course_enrollments?select=course_code,semester,enrolled_group_ids&course_code=in.${encodeURIComponent(inList(codes))}`)
-    if (enr === null) return null
-    // An enrollment counts only for the course row (code + semester) this teacher teaches
-    const taught = new Set(courses.map((c) => `${c.code}\u0000${c.semester}`))
-    const groupsByCourse = new Map<string, Set<string>>()
-    for (const e of enr) {
-      if (!taught.has(`${e.course_code}\u0000${e.semester}`)) continue
-      const set = groupsByCourse.get(String(e.course_code)) || new Set<string>()
-      for (const g of Array.isArray(e.enrolled_group_ids) ? e.enrolled_group_ids : []) set.add(String(g))
-      groupsByCourse.set(String(e.course_code), set)
+  const scope: TeacherScope = { teacher: { id: teacherId, name: String(t[0].full_name || ''), email: String(t[0].email || '') }, offerings: new Map() }
+  const offerings = await rows(deps, `course_offerings?select=id,status,semester_id&instructor_id=eq.${encodeURIComponent(teacherId)}&status=neq.cancelled`)
+  if (offerings === null) return null
+  if (offerings.length) {
+    const ids = offerings.map((o) => String(o.id)).filter((i) => UUID_RE.test(i))
+    const semIds = [...new Set(offerings.map((o) => String(o.semester_id)).filter((i) => UUID_RE.test(i)))]
+    const [roster, sems] = await Promise.all([
+      rows(deps, `course_offering_roster?select=offering_id,course_code,student_id&offering_id=in.(${ids.join(',')})`),
+      semIds.length ? rows(deps, `academic_semesters?select=id,status&id=in.(${semIds.join(',')})`) : Promise.resolve([] as Row[]),
+    ])
+    if (roster === null || sems === null) return null
+    const closed = new Set(sems.filter((x) => x.status === 'closed').map((x) => String(x.id)))
+    for (const o of offerings) {
+      scope.offerings.set(String(o.id), { code: '', writable: !closed.has(String(o.semester_id)), students: new Set() })
     }
-    const allGroups = new Set([...groupsByCourse.values()].flatMap((s) => [...s]))
-    if (allGroups.size) {
-      const groups = await rows(deps, `student_groups?select=id,student_ids&id=in.${encodeURIComponent(inList(allGroups))}`)
-      if (groups === null) return null
-      const members = new Map(groups.map((g) => [String(g.id), (Array.isArray(g.student_ids) ? g.student_ids : []).map(String).filter((s) => UUID_RE.test(s))]))
-      for (const [code, gids] of groupsByCourse) {
-        const set = scope.courses.get(code)!
-        for (const gid of gids) for (const sid of members.get(gid) || []) set.add(sid)
-      }
+    for (const r of roster) {
+      const o = scope.offerings.get(String(r.offering_id))
+      if (!o || !UUID_RE.test(String(r.student_id))) continue
+      o.code = String(r.course_code || '')
+      o.students.add(String(r.student_id))
     }
   }
   teacherCache.set(teacherId, { at: now, scope })
@@ -121,17 +122,39 @@ async function studentOf(deps: GradeDeps, applicationId: string, now: number): P
   return found
 }
 
-// The rows a teacher may touch: (course, enrolled student) pairs, as one PostgREST logic tree
-function teacherFilter(scope: TeacherScope): string | null {
+// The rows a teacher may see (all their offerings) or change (offerings of semesters that are not closed), as one PostgREST
+// logic tree. Grades and the audit log are keyed by offering; grade items by course code.
+function teacherFilter(scope: TeacherScope, table: string, writable: boolean): string | null {
   const parts: string[] = []
-  for (const [code, students] of scope.courses) {
-    if (students.size) parts.push(`and(course_code.eq.${pgValue(code)},student_id.in.(${[...students].join(',')}))`)
+  if (table === 'student_grade_items') {
+    const byCode = new Map<string, Set<string>>()
+    for (const o of scope.offerings.values()) {
+      if ((writable && !o.writable) || !o.code || !o.students.size) continue
+      const set = byCode.get(o.code) || new Set<string>()
+      o.students.forEach((x) => set.add(x))
+      byCode.set(o.code, set)
+    }
+    for (const [code, students] of byCode) parts.push(`and(course_code.eq.${pgValue(code)},student_id.in.(${[...students].join(',')}))`)
+  } else {
+    for (const [id, o] of scope.offerings) {
+      if ((writable && !o.writable) || !o.students.size) continue
+      parts.push(`and(offering_id.eq.${id},student_id.in.(${[...o.students].join(',')}))`)
+    }
   }
   return parts.length ? `(${parts.join(',')})` : null
 }
 
-const inScope = (scope: TeacherScope, code: unknown, student: unknown): boolean =>
-  typeof code === 'string' && typeof student === 'string' && !!scope.courses.get(code)?.has(student)
+// May this teacher write this (offering or course, student) pair?
+function canWrite(scope: TeacherScope, table: string, row: Row): boolean {
+  const student = row.student_id
+  if (typeof student !== 'string') return false
+  if (table === 'student_grade_items') {
+    for (const o of scope.offerings.values()) if (o.writable && o.code && o.code === row.course_code && o.students.has(student)) return true
+    return false
+  }
+  const o = typeof row.offering_id === 'string' ? scope.offerings.get(row.offering_id) : undefined
+  return !!o && o.writable && o.students.has(student)
+}
 
 function parseBody(body: ArrayBuffer | undefined): Row[] | null {
   if (!body || !body.byteLength) return []
@@ -181,10 +204,14 @@ export async function gradeAccess(
   if (scope === null) return null
   if (scope === 'inactive') return refuse('This teacher account is not active', 401, 'unauthorized')
   const actor = { role: 'teacher', id: scope.teacher.id, name: scope.teacher.name, email: scope.teacher.email }
-  const filter = teacherFilter(scope)
 
-  if (read) return filter ? { ok: true, filters: [['or', filter]] } : { ok: true, filters: [], empty: true }
-  if (!filter) return refuse('You have no enrolled students in your assigned courses')
+  if (read) {
+    const f = teacherFilter(scope, table, false)
+    return f ? { ok: true, filters: [['or', f]] } : { ok: true, filters: [], empty: true }
+  }
+  const filter = teacherFilter(scope, table, true)
+  if (!filter) return refuse('You have no course offerings open for grading')
+  const key = table === 'student_grade_items' ? 'course_code' : 'offering_id'
 
   const list = parseBody(body)
   if (list === null) return refuse('Invalid request body', 400, 'bad_request')
@@ -195,14 +222,14 @@ export async function gradeAccess(
     if (!list.length) return refuse('Nothing to save', 400, 'bad_request')
     for (const r of list) {
       if ('id' in r) return refuse('Grade rows are identified by the server')
-      if (!inScope(scope, r.course_code, r.student_id)) return refuse('You can only grade students enrolled in your own courses')
+      if (!canWrite(scope, table, r)) return refuse('You can only grade the students of your own course offerings (open semesters only)')
     }
-    // An upsert must resolve on a key that contains the course and the student, so it cannot reach another course's row
+    // An upsert must resolve on a key that contains the offering (or course) and the student, so it cannot reach another row
     const onConflict = params.get('on_conflict') ?? ''
     const merging = /resolution=(merge|ignore)-duplicates/.test(prefer)
     if (onConflict || merging) {
       const cols = onConflict.split(',').map((s) => s.trim())
-      if (!cols.includes('course_code') || !cols.includes('student_id')) return refuse('Not allowed')
+      if (!cols.includes(key) || !cols.includes('student_id')) return refuse('Not allowed')
     }
     return { ok: true, filters: [], actor }
   }
@@ -211,18 +238,17 @@ export async function gradeAccess(
     if (list.length !== 1) return refuse('Invalid request body', 400, 'bad_request')
     const patch = list[0]
     if ('id' in patch) return refuse('Grade rows are identified by the server')
-    // Moving a grade to another course or student: the result must still be in this teacher's scope
-    if ('course_code' in patch || 'student_id' in patch) {
+    // Moving a grade to another offering or student: the result must still be in this teacher's scope
+    if (key in patch || 'student_id' in patch) {
       const q = new URLSearchParams(params)
       q.delete('select'); q.delete('columns')
-      q.set('select', 'course_code,student_id')
+      q.set('select', `${key},student_id`)
       q.append('or', filter)
       const targets = await rows(deps, `${table}?${q.toString()}`)
       if (targets === null) return null
       for (const t of targets) {
-        const code = 'course_code' in patch ? patch.course_code : t.course_code
-        const student = 'student_id' in patch ? patch.student_id : t.student_id
-        if (!inScope(scope, code, student)) return refuse('You can only grade students enrolled in your own courses')
+        const target = { [key]: key in patch ? patch[key] : t[key], student_id: 'student_id' in patch ? patch.student_id : t.student_id }
+        if (!canWrite(scope, table, target)) return refuse('You can only grade the students of your own course offerings (open semesters only)')
       }
     }
     return { ok: true, filters: [['or', filter]], actor }

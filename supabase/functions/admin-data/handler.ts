@@ -47,7 +47,7 @@ export const PORTAL_TABLES = new Set(['email_history'])
 export const ADMIN_READ_TABLES = new Set(['user_activity_log'])
 // Tables everyone may still read directly, but only admins may change: who teaches a course (courses.teacher_id), who is
 // enrolled (course_enrollments, student_groups) and teacher accounts. These decide what a teacher may grade.
-export const ADMIN_WRITE_TABLES = new Set(['courses', 'course_enrollments', 'student_groups', 'teachers'])
+export const ADMIN_WRITE_TABLES = new Set(['courses', 'course_enrollments', 'student_groups', 'teachers', 'academic_semesters', 'course_offerings', 'teacher_group_assignments'])
 // Grade tables (GRADE_TABLES in grade-access.ts): admins, teachers (own courses), students (own grades), the viewer (read)
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024
