@@ -252,6 +252,18 @@ body{
 .btn-close:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.26)}
 .hint{font-size:11.5px;color:rgba(226,232,240,.45);margin-top:-12px}
 
+.btn-print[disabled]{opacity:.7;cursor:progress;transform:none}
+.pdf-holder{position:fixed;left:-30000px;top:0;pointer-events:none}
+.pdf-stage{
+  width:calc(85.6mm + 22mm);padding:8mm 11mm 10mm;
+  background:radial-gradient(120mm 70mm at 50% -12%, #12284a 0%, #050b18 58%, #02050d 100%);
+  display:flex;flex-direction:column;align-items:center;
+}
+.pdf-stage .stage-label{margin:0 0 2.4mm;font-size:6.6px}
+.pdf-stage .stage-label ~ .stage-label{margin-top:6.5mm}
+.pdf-stage .card{transform:none;margin:0;box-shadow:0 5mm 9mm -3mm rgba(0,0,0,.7),0 0 0 .25mm rgba(201,168,76,.55)}
+.pdf-stage .status-badge{display:none}
+
 @media (max-width:620px){
   .card{transform:scale(1.05);margin-bottom:calc(54mm * .05)}
 }
@@ -361,13 +373,17 @@ body{
 
 <!-- CONTROLS -->
 <div class="controls">
-  <button class="btn-print" onclick="window.print()">
+  <button class="btn-print" id="btnPdf" type="button" onclick="downloadCardPdf(this)">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+    <span>Download PDF</span>
+  </button>
+  <button class="btn-close" type="button" onclick="window.print()">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
-    Print ID Card
+    Print
   </button>
   <button class="btn-close" onclick="window.close()">Close</button>
 </div>
-<p class="hint">Prints at standard card size (85.6 × 54 mm), front and back on separate pages.</p>
+<p class="hint">Download PDF saves both sides in high resolution, exactly as shown. Print is sized for card printers (85.6 × 54 mm).</p>
 
 <!-- Supabase CDN -->
 <script src="js/supabase.min.js"></script>
@@ -720,7 +736,9 @@ function populateCard(state) {
   // GENERATE BARCODE
   if (window.JsBarcode && (cardNumber !== '—' || studentId !== '—')) {
     try {
-      JsBarcode('#studentBarcode', cardNumber !== '—' ? cardNumber : studentId, {
+      const barcodeValue = cardNumber !== '—' ? cardNumber : studentId;
+      document.getElementById('studentBarcode').dataset.value = barcodeValue;
+      JsBarcode('#studentBarcode', barcodeValue, {
         format: "CODE128",
         width: 1.5,
         height: 40,
@@ -736,6 +754,203 @@ function populateCard(state) {
 
   // FORCE AC LOGO UPDATE (If script loaded)
   if (window.applyAcnshLogo) window.applyAcnshLogo();
+}
+
+// ───────── High-resolution PDF of both sides, laid out as on screen ─────────
+// Independent of the browser's print dialog (paper size, margins, background graphics).
+// Effects the canvas renderer cannot draw (conic/repeating gradients, CSS filters, blend modes, <canvas> copies)
+// are pre-rendered to images on the export copy only.
+const PX_PER_MM = 96 / 25.4;
+
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    const tag = document.createElement('script');
+    tag.src = src; tag.onload = resolve; tag.onerror = reject;
+    document.head.appendChild(tag);
+  });
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (/^https?:/i.test(src) && !src.startsWith(location.origin)) img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img); img.onerror = reject; img.src = src;
+  });
+}
+
+function guillocheImage(wMm, hMm, k) {
+  const mm = PX_PER_MM * k, c = document.createElement('canvas');
+  c.width = Math.round(wMm * mm); c.height = Math.round(hMm * mm);
+  const x = c.getContext('2d'), w = c.width, h = c.height;
+  const rings = (cx, cy, color, lineMm, stepMm) => {
+    x.strokeStyle = color; x.lineWidth = lineMm * mm;
+    const maxR = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy));
+    for (let r = stepMm * mm; r < maxR; r += stepMm * mm) { x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke(); }
+  };
+  rings(w * 1.12, h * 1.18, 'rgba(201,168,76,.13)', .18, .95);
+  rings(-w * .12, -h * .25, 'rgba(20,52,98,.07)', .16, .85);
+  return c.toDataURL('image/png');
+}
+
+function holoImage(px) {
+  const c = document.createElement('canvas'); c.width = c.height = px;
+  const x = c.getContext('2d'), colors = ['#f6e7b0', '#bfe3ff', '#f2c9ff', '#c9ffe0', '#ffe3b3', '#f6e7b0'];
+  let g;
+  if (x.createConicGradient) {
+    g = x.createConicGradient((30 - 90) * Math.PI / 180, px / 2, px / 2);
+  } else {
+    g = x.createLinearGradient(0, 0, px, px);
+  }
+  colors.forEach((col, i) => g.addColorStop(i / (colors.length - 1), col));
+  x.fillStyle = g; x.beginPath(); x.arc(px / 2, px / 2, px / 2, 0, Math.PI * 2); x.fill();
+  return c.toDataURL('image/png');
+}
+
+async function ghostImage(src, wMm, hMm, k) {
+  const img = await loadImage(src), mm = PX_PER_MM * k, c = document.createElement('canvas');
+  c.width = Math.round(wMm * mm); c.height = Math.round(hMm * mm);
+  const x = c.getContext('2d', { willReadFrequently: true }), s = Math.max(c.width / img.naturalWidth, c.height / img.naturalHeight);
+  const dw = img.naturalWidth * s, dh = img.naturalHeight * s;
+  x.drawImage(img, (c.width - dw) / 2, (c.height - dh) * 0.3, dw, dh);
+  const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const v = Math.min(255, Math.max(0, ((0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]) - 128) * 1.1 + 128));
+    // multiply-blend equivalent: black with alpha = darkness, so white areas disappear
+    p[i] = p[i + 1] = p[i + 2] = 0;
+    p[i + 3] = Math.round((255 - v) * p[i + 3] / 255);
+  }
+  x.putImageData(d, 0, 0);
+  return c.toDataURL('image/png');
+}
+
+async function buildPdfStage(k) {
+  const holder = document.createElement('div');
+  holder.className = 'pdf-holder';
+  const stage = document.createElement('div');
+  stage.className = 'pdf-stage';
+  holder.appendChild(stage);
+
+  const guilloche = guillocheImage(85.6, 54, k);
+  const holo = holoImage(Math.round(5 * PX_PER_MM * k));
+  const faces = [['Front', document.getElementById('cardFront')], ['Back', document.querySelector('.card.back')]];
+
+  for (const [label, card] of faces) {
+    const tag = document.createElement('p');
+    tag.className = 'stage-label'; tag.textContent = label;
+    stage.appendChild(tag);
+
+    const copy = card.cloneNode(true);
+    copy.removeAttribute('id');
+    copy.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+
+    // <canvas> pixels are not cloned: carry the barcode over as an image, re-drawn at print resolution
+    const srcCanvases = card.querySelectorAll('canvas');
+    copy.querySelectorAll('canvas').forEach((cv, i) => {
+      const img = new Image(), src = srcCanvases[i];
+      try {
+        if (window.JsBarcode && src.dataset.value) {
+          const hi = document.createElement('canvas');
+          JsBarcode(hi, src.dataset.value, { format: 'CODE128', width: 8, height: 160, displayValue: false, margin: 0, background: 'transparent', lineColor: '#0f172a' });
+          img.src = hi.toDataURL('image/png');
+        } else {
+          img.src = src.toDataURL('image/png');
+        }
+      } catch (_) { /* tainted: leave blank */ }
+      img.style.cssText = 'width:36mm;height:5.2mm;flex-shrink:0;display:block';
+      cv.replaceWith(img);
+    });
+
+    copy.querySelectorAll('.guilloche').forEach(el => {
+      el.style.background = `url("${guilloche}") center / 100% 100% no-repeat`;
+    });
+    copy.querySelectorAll('.holo').forEach(el => {
+      el.style.background = `url("${holo}") center / 100% 100% no-repeat`;
+      el.querySelectorAll('img').forEach(img => { img.style.mixBlendMode = 'normal'; img.style.opacity = '.32'; });
+    });
+    copy.querySelectorAll('.watermark').forEach(el => { el.style.filter = 'none'; });
+    copy.querySelectorAll('.b-info').forEach(el => {
+      el.style.boxShadow = 'none';
+      el.style.border = '.18mm solid rgba(201,168,76,.35)';
+      el.style.padding = 'calc(1.5mm - .18mm) calc(2mm - .18mm)';
+    });
+
+    const ghostSrc = (card.querySelector('.ghost')?.style.backgroundImage || '').replace(/^url\(["']?|["']?\)$/g, '');
+    for (const el of copy.querySelectorAll('.ghost')) {
+      el.style.filter = 'none'; el.style.mixBlendMode = 'normal';
+      if (!ghostSrc) continue;
+      try {
+        el.style.backgroundImage = `url("${await ghostImage(ghostSrc, 7.2, 9.2, k)}")`;
+        el.style.backgroundSize = '100% 100%';
+      } catch (_) { /* cross-origin photo without CORS: keep the colour version */ }
+    }
+    stage.appendChild(copy);
+  }
+
+  document.body.appendChild(holder);
+  // The canvas renderer misplaces glyphs when line-height < 1, so the cursive signature is drawn
+  // onto an image at the baseline measured from the live layout.
+  stage.querySelectorAll('.sig-mark').forEach(el => {
+    const box = el.getBoundingClientRect(), cs = getComputedStyle(el), text = el.textContent.trim();
+    const probe = document.createElement('span');
+    probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+    el.appendChild(probe);
+    const baseY = probe.getBoundingClientRect().top - box.top;
+    probe.remove();
+    const range = document.createRange(); range.selectNodeContents(el);
+    const startX = range.getBoundingClientRect().left - box.left;
+    const pad = parseFloat(cs.fontSize);
+    const c = document.createElement('canvas');
+    c.width = Math.ceil((box.width + pad * 2) * k); c.height = Math.ceil((box.height + pad * 2) * k);
+    const x = c.getContext('2d');
+    x.scale(k, k);
+    x.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    x.fillStyle = cs.color; x.textBaseline = 'alphabetic';
+    x.fillText(text, pad + startX, pad + baseY);
+    const img = new Image();
+    img.src = c.toDataURL('image/png');
+    img.style.cssText = `position:absolute;left:${-pad}px;top:${-pad}px;width:${box.width + pad * 2}px;height:${box.height + pad * 2}px;max-width:none`;
+    el.style.position = 'relative'; el.style.height = box.height + 'px';
+    el.textContent = ''; el.appendChild(img);
+  });
+  await Promise.all([...stage.querySelectorAll('img')].map(img => img.complete ? null : new Promise(r => { img.onload = img.onerror = r; })));
+  return { holder, stage };
+}
+
+async function downloadCardPdf(btn) {
+  const label = btn?.querySelector('span');
+  const reset = () => { if (btn) { btn.disabled = false; if (label) label.textContent = 'Download PDF'; } };
+  if (btn) { btn.disabled = true; if (label) label.textContent = 'Preparing…'; }
+  let holder = null;
+  try {
+    if (typeof html2pdf === 'undefined') await loadScriptOnce('js/html2pdf.bundle.min.js');
+    if (document.fonts) {
+      await Promise.all(["700 10px 'Playfair Display'", "800 10px 'Playfair Display'", "700 10px Inter", "800 10px Inter",
+        "600 10px 'IBM Plex Mono'", "20px 'Mrs Saint Delafield'"].map(f => document.fonts.load(f).catch(() => null)));
+      await document.fonts.ready;
+    }
+    const k = 6;
+    const built = await buildPdfStage(k);
+    holder = built.holder;
+    const rect = built.stage.getBoundingClientRect();
+    const wMm = rect.width / PX_PER_MM, hMm = rect.height / PX_PER_MM;
+    const id = (document.getElementById('studentId')?.textContent || 'card').trim().replace(/[^A-Za-z0-9-]+/g, '');
+    await html2pdf().set({
+      margin: 0,
+      filename: `ACNHS-Student-ID-${id}.pdf`,
+      image: { type: 'png' },
+      html2canvas: { scale: k, useCORS: true, backgroundColor: '#050b18', logging: false, letterRendering: true },
+      jsPDF: { unit: 'mm', format: [wMm, hMm], orientation: 'portrait', compress: true },
+      pagebreak: { mode: [] }
+    }).from(built.stage).save();
+  } catch (err) {
+    console.error('PDF export failed:', err);
+    alert(location.protocol === 'file:'
+      ? 'The PDF needs the page to be opened from the website or the local server (python3 start-server.py), not as a file.'
+      : 'The PDF could not be created. Please try again.');
+  } finally {
+    if (holder) holder.remove();
+    reset();
+  }
 }
 
 // Load data on page load
