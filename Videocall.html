@@ -1597,7 +1597,7 @@
     body.fs-mode .conference-body { grid-template-columns: minmax(0, 1fr) !important; padding: 0; gap: 0; }
     body.fs-mode .video-stage { border-radius: 0; border: none; padding: 10px; background: #000; transition: padding-right 0.2s; }
     body.fs-mode .video-grid:has(.video-tile:only-child) .video-tile { width: min(100%, calc((100dvh - 20px) * 16 / 9)); }
-    body.fs-mode .controls-row { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40; transition: opacity 0.25s, left 0.2s; }
+    body.fs-mode .controls-row { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40; transition: opacity 0.22s, transform 0.22s, left 0.2s; }
     body.fs-mode .control-group { box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
     body.fs-mode #inviteBtn, body.fs-mode #panelToggleBtn { display: none !important; }
     body.fs-mode #toggleFullscreenBtnControl { width: auto; padding: 6px 10px; }
@@ -1607,6 +1607,8 @@
       display: flex !important; position: fixed; top: 16px; right: 16px; bottom: 92px; width: min(380px, calc(100vw - 32px)); height: auto; z-index: 45;
       background: rgba(5,14,28,0.98); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 20px 60px rgba(0,0,0,0.6);
     }
+    body.fs-mode.fs-panel-open .side-panel { transition: bottom 0.22s; }
+    body.fs-mode.fs-panel-open.fs-idle .side-panel { bottom: 16px; }
     body.fs-mode.fs-panel-open .video-stage { padding-right: 406px; }
     body.fs-mode.fs-panel-open .controls-row { left: calc((100vw - 396px) / 2); }
     body.fs-mode .fs-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 2px 0 6px; font-weight: 700; color: var(--text-bright); font-size: 15px; }
@@ -1623,8 +1625,10 @@
     .fs-icon:focus-visible { outline: 2px solid var(--gold-500); outline-offset: 2px; }
     .fs-icon .panel-dot { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--gold-400); box-shadow: 0 0 0 2px rgba(4,14,28,0.95); }
     /* After a few seconds without the mouse moving only the videos stay on screen */
-    body.fs-mode.fs-idle { cursor: none; }
-    body.fs-mode.fs-idle .controls-row, body.fs-mode.fs-idle .fs-side { opacity: 0; pointer-events: none; }
+    body.fs-mode.fs-still { cursor: none; }
+    body.fs-mode .fs-side { transition: opacity 0.22s, transform 0.22s; }
+    body.fs-mode.fs-idle .controls-row { opacity: 0; transform: translate(-50%, 24px); pointer-events: none; }
+    body.fs-mode.fs-idle .fs-side { opacity: 0; transform: translateY(24px); pointer-events: none; }
     @media (max-width: 760px) {
       body.fs-mode.fs-panel-open .video-stage { padding-right: 10px; }
       body.fs-mode.fs-panel-open .controls-row { left: 50%; }
@@ -4499,16 +4503,28 @@
       const exit = document.exitFullscreen || document.webkitExitFullscreen;
       try { const p = exit.call(document); if (p && p.catch) p.catch(() => {}); } catch (_) { /* already left */ }
     }
+    // The control bar and panel icons stay hidden in fullscreen and slide up when the mouse comes near the bottom edge
+    // (a tap or a key shows them for a few seconds on touch screens / keyboards). The cursor hides after 3 s without moving.
+    const FS_REVEAL_ZONE = 130;
+    let fsStillTimer = null;
+    function fsBarsInUse() {
+      return !!document.querySelector('.controls-row:hover, .fs-side:hover, .controls-row :focus-visible, .fs-side :focus-visible');
+    }
+    function hideFullscreenBars() {
+      clearTimeout(fsIdleTimer); fsIdleTimer = null;
+      if (document.body.classList.contains('fs-mode') && !fsBarsInUse()) document.body.classList.add('fs-idle');
+    }
+    function revealFullscreenBars(holdMs) {
+      document.body.classList.remove('fs-idle');
+      clearTimeout(fsIdleTimer); fsIdleTimer = null;
+      if (holdMs) fsIdleTimer = setTimeout(hideFullscreenBars, holdMs);
+    }
     function wakeFullscreenControls() {
       const b = document.body;
-      b.classList.remove('fs-idle');
-      clearTimeout(fsIdleTimer);
+      b.classList.remove('fs-still');
+      clearTimeout(fsStillTimer);
       if (!b.classList.contains('fs-mode')) return;
-      fsIdleTimer = setTimeout(() => {
-        if (b.classList.contains('fs-mode') && !b.classList.contains('fs-panel-open') && !document.querySelector('.controls-row:hover, .fs-side:hover, .controls-row :focus-visible, .fs-side :focus-visible')) {
-          b.classList.add('fs-idle');
-        }
-      }, 3000);
+      fsStillTimer = setTimeout(() => { if (b.classList.contains('fs-mode') && !fsBarsInUse()) b.classList.add('fs-still'); }, 3000);
     }
     function setFocusMode(on) {
       const b = document.body;
@@ -4517,11 +4533,12 @@
         fsPanelWasClosed = b.classList.contains('panel-closed');
         b.classList.add('fs-mode');
         b.classList.remove('fs-panel-open');
+        revealFullscreenBars(1500);
         wakeFullscreenControls();
       } else {
-        b.classList.remove('fs-mode', 'fs-panel-open', 'fs-idle');
+        b.classList.remove('fs-mode', 'fs-panel-open', 'fs-idle', 'fs-still');
         b.classList.toggle('panel-closed', fsPanelWasClosed);
-        clearTimeout(fsIdleTimer);
+        clearTimeout(fsIdleTimer); clearTimeout(fsStillTimer);
       }
       updateMediaButtons();
       updatePanelBtns();
@@ -4540,13 +4557,25 @@
       if (!isBrowserFullscreen()) setFocusMode(false);
       updateMediaButtons();
     }));
-    ['mousemove', 'pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => {
-      if (document.body.classList.contains('fs-mode')) wakeFullscreenControls();
-    }, { passive: true }));
+    document.addEventListener('mousemove', (e) => {
+      if (!document.body.classList.contains('fs-mode')) return;
+      wakeFullscreenControls();
+      if (e.clientY >= window.innerHeight - FS_REVEAL_ZONE || fsBarsInUse()) revealFullscreenBars(0);
+      else if (!document.body.classList.contains('fs-idle') && !fsIdleTimer) fsIdleTimer = setTimeout(hideFullscreenBars, 700);
+    }, { passive: true });
+    document.addEventListener('pointerdown', (e) => {
+      if (!document.body.classList.contains('fs-mode') || e.pointerType === 'mouse') return;
+      wakeFullscreenControls();
+      revealFullscreenBars(4000);
+    }, { passive: true });
+    document.addEventListener('keydown', () => {
+      if (!document.body.classList.contains('fs-mode')) return;
+      wakeFullscreenControls();
+      revealFullscreenBars(4000);
+    });
     function setFullscreenDrawer(open) {
       document.body.classList.toggle('fs-panel-open', open);
       updatePanelBtns();
-      wakeFullscreenControls();
     }
     document.getElementById('fsSide')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-fs-tab]');
