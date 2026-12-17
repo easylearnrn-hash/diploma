@@ -15,6 +15,7 @@
 import { verifyAdminToken } from '../_shared/admin-token.ts'
 import { studentAddresses, verifyPortalToken } from '../_shared/send-policy.ts'
 import { actorHeader, GRADE_TABLES, gradeAccess, type GradeRole } from './grade-access.ts'
+import { IDENTITY_TABLES, identityAccess } from './identity-access.ts'
 
 export type Env = (name: string) => string | undefined
 
@@ -49,6 +50,7 @@ export const ADMIN_READ_TABLES = new Set(['user_activity_log'])
 // enrolled (course_enrollments, student_groups) and teacher accounts. These decide what a teacher may grade.
 export const ADMIN_WRITE_TABLES = new Set(['courses', 'course_enrollments', 'student_groups', 'teachers', 'academic_semesters', 'course_offerings', 'teacher_group_assignments', 'certificates'])
 // Grade and attendance tables (GRADE_TABLES in grade-access.ts): admins, teachers (own offerings), students (own records), the viewer (read)
+// applications / students (IDENTITY_TABLES in identity-access.ts): admins everything, students their own record, viewer read, teachers their rosters
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -194,7 +196,7 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
   const tail = at >= 0 ? u.pathname.slice(at + marker.length) : ''
   const table = decodeURIComponent(tail.split('/')[0] || '')
   const readOnly = req.method === 'GET' || req.method === 'HEAD'
-  const known = ADMIN_TABLES.has(table) || PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) ||
+  const known = ADMIN_TABLES.has(table) || PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table) ||
     (ADMIN_READ_TABLES.has(table) && readOnly) || (ADMIN_WRITE_TABLES.has(table) && !readOnly)
   if (!known || tail.split('/').filter(Boolean).length !== 1) return fail(403, 'table_not_available', 'This table is not available through the admin gateway', cors)
 
@@ -214,9 +216,9 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
       if (active) { role = 'admin'; subject = claims.sub; adminEmail = String(claims.email || '') }
     }
   }
-  if (!role && (PORTAL_TABLES.has(table) || GRADE_TABLES.has(table))) {
+  if (!role && (PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table))) {
     const p = await verifyPortalToken(secret, req.headers.get('x-portal-token'), now)
-    const roles = GRADE_TABLES.has(table) ? ['student', 'viewer', 'teacher'] : ['student', 'viewer']
+    const roles = GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table) ? ['student', 'viewer', 'teacher'] : ['student', 'viewer']
     if (p && UUID_RE.test(p.sub) && roles.includes(p.role)) { role = p.role as 'student' | 'viewer' | 'teacher'; subject = p.sub }
   }
   if (!role) return fail(401, 'unauthorized', 'Session required', cors)
@@ -238,6 +240,14 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
     }
     extra.push(...d.filters)
     actor = d.actor || null
+  } else if (role !== 'admin' && IDENTITY_TABLES.has(table)) {
+    const d = await identityAccess(table, role as 'student' | 'viewer' | 'teacher', subject, req.method, u.searchParams, body, deps, now)
+    if (d === null) return fail(503, 'auth_unavailable', 'Could not verify access', cors)
+    if (!d.ok) return fail(d.status, d.code, d.message, cors)
+    if (d.empty) {
+      return new Response(req.method === 'HEAD' ? null : '[]', { status: 200, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'content-range': '*/0' } })
+    }
+    extra.push(...d.filters)
   } else if (role !== 'admin') {
     const verdict = await portalAllows(table, role as 'student' | 'viewer', subject, req.method, u.searchParams, deps, now)
     if (verdict === null) return fail(503, 'auth_unavailable', 'Could not verify access', cors)

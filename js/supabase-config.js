@@ -66,6 +66,29 @@ const PROXIED_GRADE_TABLES = new Set(['student_grades', 'student_grade_items', '
 // Without an admin session the change goes straight to the database, which refuses it (except a teacher's own last_login).
 const PROXIED_ADMIN_WRITES = new Set(['courses', 'course_enrollments', 'student_groups', 'teachers', 'academic_semesters', 'course_offerings', 'teacher_group_assignments', 'certificates']);
 
+// Applicant and student records (phase 2B, DATA-LOCKDOWN-SETUP.md). With a session (admin, or a student/teacher/viewer portal token) every
+// request goes through the gateway, which limits students to their own record and teachers to their rosters. Pages without a session
+// (the public application form and its follow-up links) still use the database directly, where only public-safe columns can be read
+// and only form fields can be changed; "select=*" is narrowed to those columns so those pages keep working.
+const PROXIED_IDENTITY_TABLES = new Set(['applications', 'students']);
+const PUBLIC_COLUMNS = {
+  applications: 'id,reference_number,control_number,document_id,verification_hash,barcode,username,applicant_name,email,phone,institutional_email,program,start_term,submission_date,payload,status,status_message,status_history,status_updated_at,rfe_documents_requested,uploaded_documents,card_number,date_of_birth,applicant_name_armenian,active_student_semester,active_student_response',
+  students: 'id,student_id,full_name,email,program,start_term,status,application_id,metadata,group,group_name,enrollment_status,date_of_birth,created_at,updated_at'
+};
+function acnhsNarrowSelect(url, table) {
+  const cols = PUBLIC_COLUMNS[table];
+  if (!cols) return url;
+  try {
+    const u = new URL(url);
+    const sel = u.searchParams.get('select');
+    if (sel !== null && sel.trim() === '*') {
+      u.searchParams.set('select', cols);
+      return u.toString();
+    }
+  } catch (_) { /* leave unchanged */ }
+  return url;
+}
+
 // ── Demonstration student (test@acnhs.am) ──
 // While the demo session is active every Supabase request is answered in the browser from fixture data (js/demo-student.js);
 // nothing reaches the real database or Edge Functions. See js/demo-student.js.
@@ -140,8 +163,14 @@ async function acnhsRestFetch(input, init) {
   const token = acnhsAdminToken();
   const portalToken = acnhsPortalToken();
   const viaGateway = PROXIED_TABLES.has(table) || PROXIED_GRADE_TABLES.has(table) || (PROXIED_READ_ONLY.has(table) && isRead) ||
-    (PROXIED_ADMIN_WRITES.has(table) && !isRead && !!token);
-  if (!viaGateway) return fetch(input, init);
+    (PROXIED_ADMIN_WRITES.has(table) && !isRead && !!token) || (PROXIED_IDENTITY_TABLES.has(table) && (!!token || !!portalToken));
+  if (!viaGateway) {
+    if (PROXIED_IDENTITY_TABLES.has(table) && (typeof input === 'string' || input instanceof URL)) {
+      const narrowed = acnhsNarrowSelect(url, table);
+      if (narrowed !== url) return fetch(narrowed, init);
+    }
+    return fetch(input, init);
+  }
 
   if (!token && !portalToken) {
     // A session opened before the security update has no token: sign in again

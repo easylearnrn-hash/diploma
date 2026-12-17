@@ -252,6 +252,36 @@ Deno.test('attendance: instructor records own offerings only, closed read-only; 
   assertEquals((await send('attendance_records')).res.status, 401)
 })
 
+Deno.test('applications/students: own record for students, rosters for teachers, read-only viewer, nothing without a session', async () => {
+  clearGradeCaches(); lookupRows = () => undefined
+  const own = await send('applications', { student: APP1, query: 'select=*&username=eq.someone' })
+  assertEquals(own.res.status, 200)
+  assertEquals(own.upstream[0].url.searchParams.getAll('id'), [`eq.${APP1}`])
+  const rec = await send('students', { student: APP1, query: 'select=id&student_id=eq.ACNHS-1' })
+  assertEquals(rec.upstream[0].url.searchParams.getAll('application_id'), [`eq.${APP1}`])
+  const edit = await send('applications', { student: APP1, method: 'PATCH', query: 'id=eq.x', body: { uploaded_documents: [] } })
+  assertEquals(edit.res.status, 200)
+  assertEquals(edit.upstream[0].url.searchParams.getAll('id'), ['eq.x', `eq.${APP1}`])
+  for (const body of [{ status: 'ENROLLED' }, { institutional_email: 'registrar@acnhs.am' }, { username: 'hrach' }, { uploaded_documents: [], email: 'x@y.z' }]) {
+    const r = await send('applications', { student: APP1, method: 'PATCH', query: 'id=eq.x', body })
+    assertEquals(r.res.status, 403, JSON.stringify(body))
+    assertEquals(r.upstream.length, 0)
+  }
+  assertEquals((await send('applications', { student: APP1, method: 'DELETE', query: 'id=eq.x' })).res.status, 403)
+  assertEquals((await send('students', { student: APP1, method: 'POST', body: { full_name: 'x' } })).res.status, 403)
+  assertEquals((await send('applications', { student: APP1, query: 'select=*,students(*)' })).res.status, 403)
+  const t = await send('students', { teacher: T1, query: 'select=id,full_name' })
+  assertEquals(t.upstream[0].url.searchParams.getAll('id'), [`in.(${S1},${S2})`])
+  assertEquals((await send('applications', { teacher: T1 })).json, [])
+  assertEquals((await send('students', { teacher: T1, method: 'PATCH', query: 'id=eq.x', body: { full_name: 'x' } })).res.status, 403)
+  assertEquals((await send('applications', { viewer: APP1 })).res.status, 200)
+  assertEquals((await send('applications', { viewer: APP1, method: 'PATCH', query: 'id=eq.x', body: { payload: {} } })).res.status, 403)
+  assertEquals((await send('applications')).res.status, 401)
+  const adm = await send('applications', { admin: true, method: 'DELETE', query: 'id=eq.x' })
+  assertEquals(adm.res.status, 200)
+  assertEquals(scope(adm.upstream[0].url), [])
+})
+
 Deno.test('teacher scope is not taken from a forged token', async () => {
   clearGradeCaches()
   const forged = (await signPortalToken('another-secret-another-secret-another-secret', { id: T1, role: 'teacher' }))
