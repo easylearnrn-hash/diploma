@@ -10,6 +10,7 @@
   <link rel="shortcut icon" href="favicon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700;800;900&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
+  <script src="js/participant-overlay.js"></script>
   <style>
     /* Global utility — used to hide admin-only elements from students */
     .hidden { display: none !important; }
@@ -1589,6 +1590,21 @@
 
     .side-panel { min-height: 0; height: 100%; padding: 12px; border-radius: 20px; gap: 10px; overflow: hidden; }
 
+    /* ── Overlay on a participant (host) ── */
+    .tile-ovl-btn {
+      position: absolute; top: 10px; left: 10px; z-index: 6; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px;
+      border: 1px solid rgba(201,168,76,0.45); background: rgba(4,14,28,0.82); color: var(--gold-200); font: 600 11.5px 'Inter', system-ui, sans-serif;
+      cursor: pointer; opacity: 0; transition: opacity 0.15s;
+    }
+    .tile-ovl-btn svg { width: 14px; height: 14px; }
+    .video-tile:hover .tile-ovl-btn, .tile-ovl-btn:focus-visible { opacity: 1; }
+    @media (hover: none) { .tile-ovl-btn { opacity: 1; } }
+    .tile-ovl-btn:hover { background: rgba(201,168,76,0.2); }
+    .p-item-end { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .p-ovl-btn { padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(201,168,76,0.35); background: transparent; color: var(--gold-300); font: 600 11px 'Inter', system-ui, sans-serif; cursor: pointer; }
+    .p-ovl-btn:hover { background: rgba(201,168,76,0.12); }
+    .p-ovl-btn.on { background: rgba(201,168,76,0.18); color: var(--gold-200); }
+
     /* ── Fullscreen (video only, like Google Meet) ── */
     .fs-side, .fs-drawer-head { display: none; }
     body.fs-mode { overflow: hidden; background: #000; }
@@ -2399,56 +2415,9 @@
     // Logo and name banner, drawn at the size of the picture (so they look the same on any camera)
     // The call tiles are 16:9, so the outgoing picture is too: the camera is cover-cropped into it, never stretched
     const OVERLAY_W = 1280, OVERLAY_H = 720;
-    function drawCover(ctx, video, W, H) {
-      const vw = video.videoWidth, vh = video.videoHeight;
-      if (!vw || !vh) return;
-      const s = Math.max(W / vw, H / vh), sw = W / s, sh = H / s;
-      ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, W, H);
-    }
-    function paintOverlay(ctx, W, H, o) {
-      if (o.image) {
-        const ratio = (o.image.naturalWidth || o.image.width) / (o.image.naturalHeight || o.image.height) || 1;
-        const m = W * 0.025;
-        let tw = W * (o.scale / 100), th = tw / ratio;
-        if (th > H - m * 2) { th = H - m * 2; tw = th * ratio; }
-        ctx.drawImage(o.image, m + (W - tw - m * 2) * (o.x / 100), m + (H - th - m * 2) * (o.y / 100), tw, th);
-      }
-      if (o.title) {
-        const u = W / 1280;
-        const pad = 16 * u, bar = 6 * u, nameSize = Math.max(13, 34 * u), subSize = Math.max(10, 21 * u), gap = 5 * u;
-        ctx.textBaseline = 'top';
-        ctx.font = `700 ${nameSize}px Inter, system-ui, -apple-system, sans-serif`;
-        const nameW = ctx.measureText(o.title).width;
-        ctx.font = `500 ${subSize}px Inter, system-ui, -apple-system, sans-serif`;
-        const subW = o.subtitle ? ctx.measureText(o.subtitle).width : 0;
-        const boxW = Math.min(W - 64 * u, Math.max(nameW, subW) + pad * 2 + bar);
-        const boxH = pad * 2 + nameSize + (o.subtitle ? gap + subSize : 0);
-        const align = BANNER_ALIGNS.includes(o.align) ? o.align : 'left';
-        const bx = align === 'center' ? (W - boxW) / 2 : align === 'right' ? W - boxW - 32 * u : 32 * u;
-        // Low on the picture like a TV lower third; on the left it stays just clear of the name label every call tile prints there
-        const by = (align === 'left' ? H * 0.885 : H - 36 * u) - boxH;
-        // On the right the gold accent bar sits on the outer (right) edge and the text lines up with it
-        const barX = align === 'right' ? bx + boxW - bar : bx;
-        const textX = align === 'right' ? bx + boxW - bar - pad : align === 'center' ? bx + bar + (boxW - bar) / 2 : bx + bar + pad;
-        const textAlign = align === 'right' ? 'right' : align === 'center' ? 'center' : 'left';
-        ctx.fillStyle = 'rgba(4, 17, 31, 0.84)';
-        ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(bx, by, boxW, boxH, 10 * u); else ctx.rect(bx, by, boxW, boxH);
-        ctx.fill();
-        ctx.fillStyle = '#c9a84c';
-        ctx.fillRect(barX, by + 8 * u, bar, boxH - 16 * u);
-        ctx.textAlign = textAlign;
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `700 ${nameSize}px Inter, system-ui, -apple-system, sans-serif`;
-        ctx.fillText(o.title, textX, by + pad, boxW - bar - pad * 2);
-        if (o.subtitle) {
-          ctx.fillStyle = '#e3cc93';
-          ctx.font = `500 ${subSize}px Inter, system-ui, -apple-system, sans-serif`;
-          ctx.fillText(o.subtitle, textX, by + pad + nameSize + gap, boxW - bar - pad * 2);
-        }
-        ctx.textAlign = 'start';
-      }
-    }
+    // Drawing lives in js/participant-overlay.js, shared with the student page (overlays on participants' tiles)
+    function drawCover(ctx, video, W, H) { return window.ACNHSOverlay.drawCover(ctx, video, W, H); }
+    function paintOverlay(ctx, W, H, o) { return window.ACNHSOverlay.paint(ctx, W, H, o); }
     function appliedOverlay() {
       return { image: state.overlayImage, title: state.overlayTitle, subtitle: state.overlaySubtitle, align: state.overlayTitleAlign, scale: state.overlayScale, x: state.overlayX, y: state.overlayY };
     }
@@ -2571,7 +2540,7 @@
         g.addColorStop(0, '#0b2140'); g.addColorStop(1, '#040d1a');
         ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
         ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '500 15px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(state.rawVideoStream ? 'Starting camera…' : 'Camera is off — this is how it will look', W / 2, H / 2);
+        ctx.fillText(overlayTarget ? `${overlayTarget.name}'s camera is off — this is how it will look` : state.rawVideoStream ? 'Starting camera…' : 'Camera is off — this is how it will look', W / 2, H / 2);
         ctx.textAlign = 'start';
       }
       paintOverlay(ctx, W, H, { image: overlayDraft.selectedId ? overlayLogoById(overlayDraft.selectedId)?.imageObj : null,
@@ -2700,8 +2669,84 @@
       ovlStatus(`Deleted “${p.title || p.name}”.`);
     }
 
-    async function openOverlayWindow() {
+    // ── Overlays on other participants (host): everyone's page draws them on that person's tile (js/participant-overlay.js).
+    // The map travels over LiveKit, whose sender identity is verified, so pages only accept it from the session's host.
+    let participantOverlays = {};     // { <participant id>: { title, subtitle, align, logo, scale, x, y, presetId } }
+    let overlayTarget = null;         // { uid, name } while the window edits a participant's overlay
+    const participantOverlayKey = () => `acnhsParticipantOverlays:${state.sessionCode || ''}`;
+    function publishParticipantOverlays(destination) {
+      window.ACNHSOverlay.apply(participantOverlays);
+      try { sessionStorage.setItem(participantOverlayKey(), JSON.stringify(participantOverlays)); } catch (_) { /* storage blocked */ }
+      const lp = state.livekitRoom && state.livekitRoom.localParticipant;
+      if (!lp || typeof lp.sendText !== 'function') return;
+      const options = { topic: window.ACNHSOverlay.TOPIC };
+      if (destination) options.destinationIdentities = [destination];
+      lp.sendText(JSON.stringify({ overlays: window.ACNHSOverlay.cleanMap(participantOverlays) }), options)
+        .catch((e) => console.warn('[overlay] send failed', e));
+    }
+    function restoreParticipantOverlays() {
+      try { participantOverlays = JSON.parse(sessionStorage.getItem(participantOverlayKey()) || '{}') || {}; } catch (_) { participantOverlays = {}; }
+      window.ACNHSOverlay.apply(participantOverlays);
+    }
+    async function sessionHostId() {
+      if (state._hostFor === state.sessionId) return state._hostId;
+      if (!db || !state.sessionId) return null;
+      const { data } = await db.from('video_call_sessions').select('host_user_id').eq('session_id', state.sessionId).maybeSingle();
+      state._hostFor = state.sessionId;
+      state._hostId = data && data.host_user_id ? String(data.host_user_id) : null;
+      return state._hostId;
+    }
+    function participantName(uid) {
+      const row = (state.attendanceRowsDeduped || []).find(r => r.participant_user_id === uid);
+      return (row && row.participant_name) || 'Participant';
+    }
+    function openParticipantOverlay(uid, name) {
+      if (!state.isHost || !uid || uid === user.id) return;
+      openOverlayWindow({ uid, name: name || participantName(uid) });
+    }
+
+    async function openOverlayWindow(target) {
       await loadSavedOverlays();
+      overlayTarget = target && target.uid ? target : null;
+      const heading = document.getElementById('ovlHeading'), sub = document.querySelector('#overlayModal .ovl-sub');
+      document.querySelector('#overlayModal .ovl-hint').hidden = !!overlayTarget;
+      if (overlayTarget) {
+        const cur = participantOverlays[overlayTarget.uid];
+        heading.textContent = `Overlay for ${overlayTarget.name}`;
+        sub.textContent = `Everyone in the class sees this banner and logo on ${overlayTarget.name}'s video. Pick a saved overlay or create one.`;
+        overlayDraft = {
+          selectedId: cur && cur.logo ? await presetLogoId({ id: 'po-' + overlayTarget.uid, logo: cur.logo, title: cur.title, name: overlayTarget.name }) : null,
+          title: cur ? cur.title : overlayTarget.name, subtitle: cur ? cur.subtitle : '',
+          align: cur ? cur.align : 'left', scale: cur ? cur.scale : 18, x: cur ? cur.x : OVERLAY_POSITIONS['top-right'][0], y: cur ? cur.y : OVERLAY_POSITIONS['top-right'][1],
+          presetId: cur ? cur.presetId || null : null
+        };
+        dom.overlayTitleInput.value = overlayDraft.title;
+        document.getElementById('overlaySubtitleInput').value = overlayDraft.subtitle;
+        document.getElementById('overlayStatus').textContent = cur ? `An overlay is on ${overlayTarget.name} now.` : '';
+        document.getElementById('clearOverlayBtn').hidden = !cur;
+        renderOverlayList();
+        document.getElementById('overlayPresetSearch').value = '';
+        renderPresetList();
+        loadOverlayPresets();
+        const remote = state.remoteStreams[overlayTarget.uid];
+        const track = remote && remote.getVideoTracks()[0];
+        if (track && track.readyState === 'live') {
+          overlayPreviewVideo = document.createElement('video');
+          overlayPreviewVideo.muted = true; overlayPreviewVideo.playsInline = true;
+          overlayPreviewVideo.srcObject = new MediaStream([track]);
+          overlayPreviewVideo.play().catch(() => {});
+        }
+        dom.overlayModal.classList.remove('hidden');
+        dom.overlayModal.classList.add('ovl-open');
+        clearInterval(overlayPreviewTimer);
+        overlayPreviewTimer = setInterval(drawOverlayPreview, 66);
+        drawOverlayPreview();
+        setTimeout(() => dom.overlayTitleInput.focus(), 50);
+        return;
+      }
+      heading.textContent = 'Video overlay';
+      sub.textContent = "Pick an instructor's saved overlay, or create one with a name banner and a logo. Students see exactly what the preview shows.";
+      document.getElementById('clearOverlayBtn').hidden = false;
       const remembered = state._overlayRemembered || {};
       overlayDraft = {
         selectedId: overlayActive() ? state.selectedOverlayId : (overlayLogoById(remembered.selectedId) ? remembered.selectedId : (state.uploadedOverlays[0]?.id || null)),
@@ -2738,10 +2783,30 @@
       clearInterval(overlayPreviewTimer); overlayPreviewTimer = null;
       if (overlayPreviewVideo) { overlayPreviewVideo.srcObject = null; overlayPreviewVideo = null; }
       overlayDraft = null;
+      overlayTarget = null;
+    }
+
+    async function applyParticipantOverlay(remove) {
+      const t = overlayTarget;
+      if (remove) {
+        delete participantOverlays[t.uid];
+      } else {
+        const title = overlayDraft.title.trim(), subtitle = overlayDraft.subtitle.trim();
+        if (!title && !overlayDraft.selectedId) { ovlStatus('Type a name or choose a logo first.'); return; }
+        const logo = await draftLogoForSaving();
+        if (logo === undefined) { ovlStatus('That logo is too detailed. Please upload a smaller image.'); return; }
+        participantOverlays[t.uid] = { title, subtitle, align: overlayDraft.align, logo, scale: Math.round(overlayDraft.scale),
+          x: Math.round(overlayDraft.x * 10) / 10, y: Math.round(overlayDraft.y * 10) / 10, presetId: overlayDraft.presetId || null };
+      }
+      closeOverlayWindow();
+      publishParticipantOverlays();
+      renderAttendance();
+      showNotice(remove ? `Overlay removed from ${t.name}.` : `Overlay on ${t.name} — everyone in the class sees it now.`);
     }
 
     async function applyOverlayFromWindow(remove) {
       if (!overlayDraft) return;
+      if (overlayTarget) { await applyParticipantOverlay(remove); return; }
       if (remove) {
         state.overlayImage = null; state.overlayTitle = ''; state.overlaySubtitle = '';
         activePresetId = null;
@@ -2762,7 +2827,14 @@
       if (state.rawVideoStream) showNotice(remove ? 'Overlay removed.' : (overlayActive() ? 'Overlay on — students see it now.' : 'Overlay removed.'));
     }
 
-    if (dom.overlayBtn) dom.overlayBtn.addEventListener('click', openOverlayWindow);
+    if (dom.overlayBtn) dom.overlayBtn.addEventListener('click', () => openOverlayWindow());
+    // Overlay on a participant: the button on their tile or in the Participants list
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ovl-uid]');
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      openParticipantOverlay(b.dataset.ovlUid, b.dataset.ovlName);
+    });
     dom.closeOverlayModal?.addEventListener('click', closeOverlayWindow);
     document.getElementById('cancelOverlayBtn')?.addEventListener('click', closeOverlayWindow);
     dom.overlayModal?.addEventListener('click', (e) => { if (e.target === dom.overlayModal) closeOverlayWindow(); });
@@ -3578,7 +3650,10 @@
               <div>${escapeHtml(row.participant_name || 'Participant')}</div>
               <div style="font-size:11px;color:var(--text-muted);">${row.participant_email || ''}</div>
             </div>
-            <span class="role-badge ${roleClass}">${escapeHtml(row.participant_role || 'Student')}</span>
+            <span class="p-item-end">
+              ${state.isHost && row.participant_user_id && row.participant_user_id !== user.id ? `<button type="button" class="p-ovl-btn${participantOverlays[row.participant_user_id] ? ' on' : ''}" data-ovl-uid="${escapeHtml(row.participant_user_id)}" data-ovl-name="${escapeHtml(row.participant_name || 'Participant')}" title="Name banner / logo on this person's video">${participantOverlays[row.participant_user_id] ? 'Overlay on' : 'Overlay'}</button>` : ''}
+              <span class="role-badge ${roleClass}">${escapeHtml(row.participant_role || 'Student')}</span>
+            </span>
           </div>`;
       }).join('');
 
@@ -3627,8 +3702,9 @@
           .filter(uid => uid && uid !== user.id && !inBase.has(uid))
           .map(uid => ({
             participant_user_id: uid,
-            participant_name: uid,
-            participant_role: 'Student',
+            // not in the attendance list yet: the name the person joined the video with
+            participant_name: (state.livekitRoom && state.livekitRoom.remoteParticipants.get(uid)?.name) || 'Participant',
+            participant_role: 'Participant',
             is_present: true,
             _streamOnly: true
           }));
@@ -3662,6 +3738,7 @@
         return `
           <div class="video-tile" data-uid="${escapeHtml(uid)}" ${isLocal ? 'id="localVideoTile"' : ''}>
             <div class="tile-status"><span></span>${statusText}</div>
+            ${state.isHost && !isLocal && uid ? `<button type="button" class="tile-ovl-btn" data-ovl-uid="${escapeHtml(uid)}" data-ovl-name="${escapeHtml(row.participant_name || 'Participant')}" title="Add a name banner / logo to ${escapeHtml(row.participant_name || 'this participant')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span>${participantOverlays[uid] ? 'Edit overlay' : 'Overlay'}</span></button>` : ''}
             <div class="video-avatar" ${avatarStyle}>${escapeHtml(initials)}</div>
             <div class="tile-name-bar">
               <div class="tile-name">${displayName}</div>
@@ -3886,12 +3963,27 @@
       room.on(LivekitClient.RoomEvent.ParticipantConnected, (participant) => {
         const row = state.attendanceRowsDeduped.find(r => r.participant_user_id === participant.identity);
         if (row?.participant_name) showJoinToast(`${row.participant_name} joined`);
+        if (state.isHost && Object.keys(participantOverlays).length) setTimeout(() => publishParticipantOverlays(participant.identity), 1500);
       });
+      // Overlays the host put on participants (accepted only from the session's host)
+      if (typeof room.registerTextStreamHandler === 'function') {
+        room.registerTextStreamHandler(window.ACNHSOverlay.TOPIC, async (reader, info) => {
+          try {
+            const text = await reader.readAll();
+            if (state.isHost || !info || String(info.identity) !== await sessionHostId()) return;
+            window.ACNHSOverlay.apply(JSON.parse(text).overlays);
+          } catch (e) { console.warn('[overlay] receive failed', e); }
+        });
+      }
 
       // ── Connect ────────────────────────────────────────────────────
       try {
         await room.connect(LIVEKIT_URL, token);
         console.log('[LiveKit] Connected to room:', state.sessionCode);
+        if (state.isHost) {
+          restoreParticipantOverlays();
+          if (Object.keys(participantOverlays).length) setTimeout(() => publishParticipantOverlays(), 1500);
+        }
       } catch (e) {
         console.error('[LiveKit] Connect error:', e.message);
         showNotice('Failed to connect to video server. Check your internet connection.');

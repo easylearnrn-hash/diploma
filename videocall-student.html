@@ -7,6 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
+  <script src="js/participant-overlay.js"></script>
   <style>
     .hidden { display: none !important; }
 
@@ -1099,8 +1100,9 @@
         .filter(uid => uid && uid !== user.id && !inAttendance.has(uid))
         .map(uid => ({
           participant_user_id: uid,
-          participant_name: uid,
-          participant_role: 'Host',
+          // not in the attendance list yet: the name the person joined the video with
+          participant_name: (state.livekitRoom && state.livekitRoom.remoteParticipants.get(uid)?.name) || 'Participant',
+          participant_role: 'Participant',
           is_present: true,
           _streamOnly: true
         }));
@@ -1245,6 +1247,15 @@
         return;
       }
 
+      async function sessionHostId() {
+        if (state._hostFor === state.sessionId) return state._hostId;
+        if (!db || !state.sessionId) return null;
+        const { data } = await db.from('video_call_sessions').select('host_user_id').eq('session_id', state.sessionId).maybeSingle();
+        state._hostFor = state.sessionId;
+        state._hostId = data && data.host_user_id ? String(data.host_user_id) : null;
+        return state._hostId;
+      }
+
       // ── Create Room ────────────────────────────────────────────────
       const room = new LivekitClient.Room({ adaptiveStream: true, dynacast: true });
       state.livekitRoom = room;
@@ -1277,6 +1288,17 @@
         setTimeout(() => { if (state.sessionId && !state.livekitRoom) setupWebRTC(); }, wait);
       });
       room.on(LivekitClient.RoomEvent.Connected, () => { state._lkRetries = 0; });
+      // Name banners / logos the host puts on participants (js/participant-overlay.js). LiveKit verifies who sent
+      // them, so only the session's host is listened to.
+      if (typeof room.registerTextStreamHandler === 'function') {
+        room.registerTextStreamHandler(window.ACNHSOverlay.TOPIC, async (reader, info) => {
+          try {
+            const text = await reader.readAll();
+            if (!info || String(info.identity) !== await sessionHostId()) return;
+            window.ACNHSOverlay.apply(JSON.parse(text).overlays);
+          } catch (e) { console.warn('[overlay] receive failed', e); }
+        });
+      }
 
       room.on(LivekitClient.RoomEvent.ParticipantDisconnected, (participant) => {
         const uid = participant.identity;
