@@ -5,6 +5,7 @@ import { signPortalToken } from '../_shared/send-policy.ts'
 import { handleAdminData } from './handler.ts'
 import { clearGradeCaches } from './grade-access.ts'
 import { clearStorageCache } from './storage-access.ts'
+import { clearAppCache } from './app-access.ts'
 
 const SECRET = 'test-secret-test-secret-test-secret-0123456789'
 const BASE = 'https://db.example'
@@ -374,5 +375,48 @@ Deno.test('private documents: signed links for admins and for a student\'s own f
   const del = await send('__storage/object/application-documents', { method: 'DELETE', admin: true, body: { prefixes: [mine] } })
   assertEquals(del.res.status, 200)
   assertEquals(del.upstream.find((c) => c.url.pathname.startsWith('/storage/'))!.method, 'DELETE')
+  lookupRows = () => undefined
+})
+
+Deno.test('learning/finance tables: own rows for students, staff views for teachers, office fields stay with the office', async () => {
+  clearGradeCaches(); clearAppCache()
+  lookupRows = (path, q) => {
+    if (path === 'saved_test_sessions' && q.get('id') === 'eq.someone-elses') return [{ student_id: 'other@acnhs.am' }]
+    if (path === 'saved_test_sessions' && q.get('id') === 'eq.mine') return [{ student_id: 'ACNHS-1000001' }]
+    return undefined
+  }
+  const inv = await send('invoices', { student: APP1, query: 'select=*&student_id=eq.ACNHS-1000001' })
+  assert(inv.upstream[0].url.searchParams.getAll('student_id')[1].includes('"ACNHS-1000001"'))
+  assertEquals((await send('invoices', { student: APP1, method: 'PATCH', query: 'id=eq.1', body: { status: 'paid', notes: 'x' } })).res.status, 403)
+  const rc = await send('invoices', { student: APP1, method: 'PATCH', query: 'id=eq.1', body: { payment_receipts: [] } })
+  assertEquals(rc.res.status, 200)
+  assert(rc.upstream[0].url.searchParams.get('student_id')!.startsWith('in.('))
+  // tests: own e-mail / code only; an upsert cannot take over another person's saved session
+  assertEquals((await send('test_attempts', { student: APP1, method: 'POST', body: { student_id: 'other@acnhs.am', score_percent: 100 } })).res.status, 403)
+  assertEquals((await send('test_attempts', { student: APP1, method: 'POST', body: { student_id: 'ACNHS-1000001', score_percent: 70 } })).res.status, 200)
+  const up = { method: 'POST', headers: { prefer: 'resolution=merge-duplicates' } }
+  assertEquals((await send('saved_test_sessions', { ...up, student: APP1, body: { id: 'someone-elses', student_id: 'ACNHS-1000001' } })).res.status, 403)
+  assertEquals((await send('saved_test_sessions', { ...up, student: APP1, body: { id: 'mine', student_id: 'ACNHS-1000001' } })).res.status, 200)
+  // teachers: cold-call results for everyone, nothing from finance; students: only their own cold-call answers
+  assertEquals((await send('cold_call_responses', { teacher: T1 })).upstream[0].url.searchParams.getAll('student_id'), [])
+  assertEquals((await send('invoices', { teacher: T1 })).json, [])
+  assertEquals((await send('cold_call_sessions', { teacher: T1, method: 'POST', body: { teacher_email: 't2@acnhs.am' } })).res.status, 403)
+  assertEquals((await send('cold_call_sessions', { teacher: T1, method: 'POST', body: { teacher_email: 't1@acnhs.am' } })).res.status, 200)
+  assertEquals((await send('cold_call_responses', { student: APP1, method: 'POST', body: { student_id: S1, is_correct: true } })).res.status, 403)
+  // reference data: a question can be flagged, never rewritten; admins only for the rest
+  assertEquals((await send('test_questions', { student: APP1, method: 'PATCH', query: 'id=eq.q', body: { is_flagged: true } })).res.status, 200)
+  assertEquals((await send('test_questions', { student: APP1, method: 'PATCH', query: 'id=eq.q', body: { correct_answers: ['A'] } })).res.status, 403)
+  assertEquals((await send('portal_alerts', { teacher: T1, method: 'POST', body: { title: 'x' } })).res.status, 403)
+  assertEquals((await send('registrations', { student: APP1 })).json, [])
+  assertEquals((await send('profile_update_requests', { student: APP1, method: 'POST', body: { student_id: 'ACNHS-1000001', status: 'approved' } })).res.status, 403)
+  assertEquals((await send('profile_update_requests', { student: APP1, method: 'POST', body: { student_id: 'ACNHS-1000001', status: 'pending', description: 'x' } })).res.status, 200)
+  // viewer reads, never writes; nobody without a session
+  assertEquals((await send('invoices', { viewer: APP1 })).res.status, 200)
+  assertEquals((await send('module_progress', { viewer: APP1, method: 'POST', body: { student_id: S1 } })).res.status, 403)
+  assertEquals((await send('published_notes')).res.status, 401)
+  assertEquals((await send('video_call_chat', { student: APP1 })).res.status, 403)
+  assertEquals((await send('video_call_chat', { student: APP1, query: 'session_id=eq.s1' })).res.status, 200)
+  const adm = await send('registrations', { admin: true, method: 'DELETE', query: 'id=eq.1' })
+  assertEquals([adm.res.status, adm.upstream[0].url.search], [200, '?id=eq.1'])
   lookupRows = () => undefined
 })

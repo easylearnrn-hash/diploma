@@ -77,6 +77,17 @@ const PROXIED_IDENTITY_TABLES = new Set(['applications', 'students']);
 // Enrolment questionnaires and student forms: own records through the gateway (owned-access.ts). A student form can still be filed without a session.
 const PROXIED_OWNED_TABLES = new Set(['enrollment_questionnaires', 'student_form_submissions']);
 
+// Learning, finance, alert and video-call tables (phase 2D, app-access.ts in the gateway). Private ones are not readable with the public key:
+// with a session every request goes through the gateway (own rows for students, staff views for teachers, everything for admins).
+// A waiting-list sign-up (POST registrations) still goes straight to the database.
+const PROXIED_APP_PRIVATE = new Set(['invoices', 'registrations', 'profile_update_requests', 'portal_alert_impressions', 'portal_alert_responses',
+  'module_progress', 'published_notes', 'test_attempts', 'saved_test_sessions', 'test_grade_history', 'cold_call_sessions', 'cold_call_responses',
+  'video_call_chat', 'video_call_activity_log']);
+// Readable in public (reference data, live class links, call presence; live updates need that) but written only through the gateway.
+// Admins also read them through the gateway, so they see inactive / unpublished rows.
+const PROXIED_APP_PUBLIC_READ = new Set(['video_call_sessions', 'video_call_participants', 'video_call_lobby', 'teacher_sessions', 'test_questions',
+  'video_library', 'test_subjects', 'test_topics', 'test_configs', 'group_course_schedule', 'portal_alerts', 'class_join_links']);
+
 // ── Private documents (phase 2C) ──
 // The buckets below are private: a stored public URL (…/storage/v1/object/public/<bucket>/<path>) no longer opens. Links, images and
 // frames that point to one are swapped for a signed link (valid 1 hour) obtained through the gateway, which checks that the person may
@@ -252,7 +263,9 @@ async function acnhsRestFetch(input, init) {
   const viaGateway = PROXIED_TABLES.has(table) || PROXIED_GRADE_TABLES.has(table) || (PROXIED_READ_ONLY.has(table) && isRead) ||
     (PROXIED_LOG_WRITES.has(table) && method === 'POST') ||
     (PROXIED_ADMIN_WRITES.has(table) && !isRead && !!token) ||
-    ((PROXIED_IDENTITY_TABLES.has(table) || PROXIED_OWNED_TABLES.has(table)) && (!!token || !!portalToken) && !newApplication);
+    ((PROXIED_IDENTITY_TABLES.has(table) || PROXIED_OWNED_TABLES.has(table)) && (!!token || !!portalToken) && !newApplication) ||
+    (PROXIED_APP_PRIVATE.has(table) && (!!token || !!portalToken) && !(table === 'registrations' && method === 'POST' && !token)) ||
+    (PROXIED_APP_PUBLIC_READ.has(table) && (isRead ? !!token : (!!token || !!portalToken)));
   if (!viaGateway) return fetch(input, init);
 
   if (!token && !portalToken) {

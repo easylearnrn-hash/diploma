@@ -320,12 +320,9 @@
       return;
     }
 
-    const { data, error } = await db
-      .from('registrations')
-      .select('id, full_name, status, wl_response, wl_response_token')
-      .eq('id', regId)
-      .eq('wl_response_token', token)
-      .maybeSingle();
+    // The link's id + token are checked by the database (public.waitlist_link); the registrations table itself is not public
+    const { data: rows, error } = await db.rpc('waitlist_link', { p_id: regId, p_token: token });
+    const data = Array.isArray(rows) ? rows[0] : rows;
 
     if (error || !data) {
       showError('This link could not be verified. It may be invalid or expired. Please contact <strong>admissions@acnhs.am</strong> if you believe this is an error.');
@@ -353,14 +350,9 @@
 
     const newStatus = choice === 'YES' ? 'contacted' : 'rejected';
 
-    const { error } = await db
-      .from('registrations')
-      .update({ wl_response: choice, status: newStatus })
-      .eq('id', regId)
-      .eq('wl_response_token', token)
-      .is('wl_response', null);
+    const { data: saved, error } = await db.rpc('waitlist_answer', { p_id: regId, p_token: token, p_answer: choice });
 
-    if (error) {
+    if (error || saved !== true) {
       btnYes.disabled = false;
       btnNo.disabled  = false;
       alert('An error occurred while saving your response. Please try again or contact admissions@acnhs.am.');

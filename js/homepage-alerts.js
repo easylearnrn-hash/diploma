@@ -265,7 +265,9 @@
     var opts = { method: init.method || 'GET', headers: headers, cache: 'no-store', credentials: 'omit' };
     if (init.body) { opts.body = init.body; }
     if (ctl) { opts.signal = ctl.signal; }
-    return fetch(CFG.url + path, opts).then(
+    // js/supabase-config.js (when present) sends tables that are not public through the gateway with the visitor's session
+    var doFetch = (typeof acnhsRestFetch === 'function') ? acnhsRestFetch : fetch;
+    return doFetch(CFG.url + path, opts).then(
       function (r) { if (timer) { clearTimeout(timer); } return r; },
       function (e) { if (timer) { clearTimeout(timer); } throw e; }
     );

@@ -531,6 +531,9 @@
       // direct URL access won't have it — load it ourselves)
       if (typeof window.supabase === 'undefined' || typeof window.supabase.createClient === 'undefined') {
         await loadScript(prefix + 'js/supabase.min.js');
+      }
+      // The shared client sends published_notes through the gateway with the student's session (not readable with the public key)
+      if (typeof initSupabase !== 'function') {
         await loadScript(prefix + 'js/supabase-config.js');
       }
 

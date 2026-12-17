@@ -9256,40 +9256,27 @@ async function finHandleSubmit() {
     btn.textContent = `Pay ${_finFmt(chargeCents)}`;
     return;
   }
-  if (paymentIntent?.status === 'succeeded') await _finOnSuccess(amtCents);
+  if (paymentIntent?.status === 'succeeded') await _finOnSuccess(amtCents, paymentIntent.id);
 }
 
-async function _finOnSuccess(amtCents) {
+async function _finOnSuccess(amtCents, paymentIntentId) {
   if (_finInvoice) {
     try {
-      const supabase = initSupabase();
-      const { data: fresh } = await supabase.from('invoices').select('notes,total').eq('id', _finInvoice.id).single();
-      let updatedNotes = fresh?.notes || '';
-      const today = new Date().toLocaleDateString('en-US');
-
-      // Append one payment record per selected item
-      const checkedLabels = [];
+      // The payment is recorded on the server after Stripe confirms it (create-payment-intent, action record-invoice-payment):
+      // the portal can no longer change an invoice's status or notes itself
+      const items = [];
       document.querySelectorAll('#finItemSelector input[type=checkbox]:checked').forEach(cb => {
-        // Use data-desc (exact DB description) for reliable matching in invoice-view
+        // data-desc is the exact item description, so invoice-view can match the payment to the item
         const label = cb.dataset.desc || cb.closest('label')?.querySelector('.fin-item-label')?.firstChild?.textContent?.trim();
         const cents = parseInt(cb.dataset.cents || '0', 10);
-        if (cents > 0 && label) {
-          const fmtAmt = (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-          updatedNotes += `\n\n--- PARTIAL PAYMENT RECORDED ---\nDate: ${today}\nAmount: $${fmtAmt}\nApplied To: ${label}`;
-          checkedLabels.push(label);
-        }
+        if (cents > 0 && label) items.push({ label, cents });
       });
-      if (!checkedLabels.length) {
-        const fmtAmt = (amtCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        updatedNotes += `\n\n--- PARTIAL PAYMENT RECORDED ---\nDate: ${today}\nAmount: $${fmtAmt}\nApplied To: Tuition Payment`;
-      }
-
-      const totalCents    = Math.round((parseFloat(fresh?.total || _finInvoice.total) || 0) * 100);
-      const prevPaidCents = Math.round(_finCalcTotalPaid(_finInvoice) * 100);
-      const newPaidCents  = prevPaidCents + amtCents;
-      const newStatus     = newPaidCents >= totalCents ? 'paid' : 'partial';
-
-      await supabase.from('invoices').update({ status: newStatus, notes: updatedNotes }).eq('id', _finInvoice.id);
+      const portalToken = sessionStorage.getItem('portalToken') || localStorage.getItem('portalToken') || '';
+      const { data, error } = await initSupabase().functions.invoke('create-payment-intent', {
+        body: { action: 'record-invoice-payment', paymentIntentId, invoiceId: _finInvoice.id, items, amountCents: amtCents },
+        headers: portalToken ? { 'x-portal-token': portalToken } : {}
+      });
+      if (error || !data?.ok) console.warn('Invoice update failed:', error || data);
     } catch(e) { console.warn('Invoice update failed:', e); }
   }
 

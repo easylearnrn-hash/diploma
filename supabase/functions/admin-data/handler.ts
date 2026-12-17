@@ -18,6 +18,7 @@ import { actorHeader, GRADE_TABLES, gradeAccess, type GradeRole } from './grade-
 import { IDENTITY_TABLES, identityAccess } from './identity-access.ts'
 import { OWNED_TABLES, type OwnedRole, ownedAccess } from './owned-access.ts'
 import { storageAccess } from './storage-access.ts'
+import { APP_TABLES, type AppRole, appAccess } from './app-access.ts'
 
 export type Env = (name: string) => string | undefined
 
@@ -94,6 +95,7 @@ export const ADMIN_WRITE_TABLES = new Set(['courses', 'course_enrollments', 'stu
 // Grade and attendance tables (GRADE_TABLES in grade-access.ts): admins, teachers (own offerings), students (own records), the viewer (read)
 // applications / students (IDENTITY_TABLES in identity-access.ts): admins everything, students their own record, viewer read, teachers their rosters
 // enrollment_questionnaires / student_form_submissions (OWNED_TABLES in owned-access.ts): admins everything, students/applicants their own
+// Learning, finance, alert and video-call tables (APP_TABLES in app-access.ts): admins everything, others per RULES
 // Portal token roles: student, teacher, viewer, and applicant (a 2-hour session for one application, from portal-auth applicant-open)
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024
@@ -244,7 +246,7 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
   // /admin-data/__storage/<storage path>: signed links to private documents, and removing files (storage-access.ts)
   const storagePath = tail.startsWith('__storage/') ? tail.slice('__storage/'.length) : null
   const known = storagePath !== null || ADMIN_TABLES.has(table) || PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table) ||
-    (ADMIN_READ_TABLES.has(table) && readOnly) || (ADMIN_WRITE_TABLES.has(table) && !readOnly) || logWrite || OWNED_TABLES.has(table)
+    (ADMIN_READ_TABLES.has(table) && readOnly) || (ADMIN_WRITE_TABLES.has(table) && !readOnly) || logWrite || OWNED_TABLES.has(table) || APP_TABLES.has(table)
   if (!known || (storagePath === null && tail.split('/').filter(Boolean).length !== 1)) return fail(403, 'table_not_available', 'This table is not available through the admin gateway', cors)
 
   const secret = env('ADMIN_TOKEN_SECRET')
@@ -263,10 +265,10 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
       if (active) { role = 'admin'; subject = claims.sub; adminEmail = String(claims.email || '') }
     }
   }
-  if (!role && (PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table) || OWNED_TABLES.has(table) || logWrite || storagePath !== null)) {
+  if (!role && (PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table) || OWNED_TABLES.has(table) || APP_TABLES.has(table) || logWrite || storagePath !== null)) {
     const p = await verifyPortalToken(secret, req.headers.get('x-portal-token'), now)
     const roles = IDENTITY_TABLES.has(table) || OWNED_TABLES.has(table) || logWrite || storagePath !== null ? ['student', 'viewer', 'teacher', 'applicant']
-      : GRADE_TABLES.has(table) ? ['student', 'viewer', 'teacher'] : ['student', 'viewer']
+      : GRADE_TABLES.has(table) || APP_TABLES.has(table) ? ['student', 'viewer', 'teacher'] : ['student', 'viewer']
     if (p && UUID_RE.test(p.sub) && roles.includes(p.role)) { role = p.role as 'student' | 'viewer' | 'teacher' | 'applicant'; subject = p.sub }
   }
   if (!role) return fail(401, 'unauthorized', 'Session required', cors)
@@ -314,6 +316,15 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
     actor = d.actor || null
   } else if (role !== 'admin' && IDENTITY_TABLES.has(table)) {
     const d = await identityAccess(table, role as 'student' | 'viewer' | 'teacher' | 'applicant', subject, req.method, u.searchParams, body, deps, now)
+    if (d === null) return fail(503, 'auth_unavailable', 'Could not verify access', cors)
+    if (!d.ok) return fail(d.status, d.code, d.message, cors)
+    if (d.empty) {
+      return new Response(req.method === 'HEAD' ? null : '[]', { status: 200, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'content-range': '*/0' } })
+    }
+    extra.push(...d.filters)
+  } else if (role !== 'admin' && APP_TABLES.has(table)) {
+    const d = await appAccess(table, role as AppRole, subject, req.method, u.searchParams, req.headers.get('prefer') || '', body, deps, now,
+      () => (role === 'student' ? ownAddresses(deps, subject, now) : Promise.resolve(new Set<string>())))
     if (d === null) return fail(503, 'auth_unavailable', 'Could not verify access', cors)
     if (!d.ok) return fail(d.status, d.code, d.message, cors)
     if (d.empty) {

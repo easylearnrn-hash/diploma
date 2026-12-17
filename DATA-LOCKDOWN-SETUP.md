@@ -116,8 +116,7 @@ not rewritten; `js/supabase-config.js` swaps every link/image/frame/`window.open
 `/functions/v1/admin-data/__storage/...`, and supabase-js `createSignedUrl` / `remove` calls go there too. Admins may sign any file and
 remove files; students and applicants only files their own records point to; the read-only viewer any file; teachers none.
 
-Still open with the public key (not personal applicant data, next phases): `invoices`, `registrations`, `profile_update_requests`,
-video-call tables, test/quiz tables, `published_notes`.
+Phase 2D (below) covers the remaining tables.
 
 ## Passwords
 - `admin-auth` `student-credentials-set` refuses the old shared `Welcome<year>!` password and anything under 8 characters. Enrolment keeps the
@@ -126,4 +125,35 @@ video-call tables, test/quiz tables, `published_notes`.
 - `portal-auth` refuses the old shared default (`Welcome<year>!`, any year) at sign-in and as the "current password" of a password
   change (`default_password_blocked`): accounts still on it need an admin reset (Applications → student → Reset Password, or the
   student page's Reset Password).
+
+## Phase 2D (learning, finance, alert and video-call tables)
+Apply with `supabase/data-lockdown-phase2d.sql` after `admin-data` and `create-payment-intent` are live; roll back with `...-rollback.sql`.
+Rules live in `supabase/functions/admin-data/app-access.ts` (`RULES`); the browser routing in `js/supabase-config.js`
+(`PROXIED_APP_PRIVATE`, `PROXIED_APP_PUBLIC_READ`).
+
+| Tables | Public key | Student | Teacher | Admin |
+|---|---|---|---|---|
+| invoices | – | own; attach receipts | – | all |
+| profile_update_requests | – | own; submit (status pending) | – | all |
+| registrations | insert a waiting-list sign-up; e-mailed link via `waitlist_link` / `waitlist_answer` | – | – | all |
+| published_notes, module_progress | – | own notes / own progress | – | all |
+| portal_alert_impressions / _responses | – | own | – | all |
+| test_attempts, saved_test_sessions | – | own (signed-in e-mail / ids) | own | all |
+| test_grade_history | – | own | read all; add (cold call) | all |
+| cold_call_sessions / _responses | – | own answers (read) | own sessions; record answers | all |
+| video_call_chat | – | read per session; send as themselves | same | all |
+| video_call_activity_log | – | add own lines | read; add own | all |
+| video_call_sessions, _participants, _lobby, teacher_sessions | read (live updates) | own presence / lobby request | host, admit/deny | all |
+| test_questions, video_library | read | flag a question / count a view | same | all |
+| test_subjects, test_topics, test_configs, group_course_schedule, portal_alerts (active), class_join_links | read | – | – | all |
+
+The test viewer reads the student tables, never writes. Upserts cannot take over another person's row through the conflict key.
+
+Card/bank payments in the student portal: `create-payment-intent` action `record-invoice-payment` (with the student's portal token) asks
+Stripe that the PaymentIntent succeeded, was created for that invoice (`metadata.invoice_id`) and was not recorded before, checks the
+invoice is the student's and the amount, then appends the payment to the notes and sets `partial`/`paid`. The portal can no longer change
+an invoice's status or notes itself.
+
+Still readable in public by design: call presence (names/e-mails of people in a live call), live class links, practice-test questions
+including their answers (practice tests are checked in the browser), teacher list (no passwords).
 
