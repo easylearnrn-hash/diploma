@@ -1678,6 +1678,23 @@
     .ovl-primary:hover { color: var(--navy-900); filter: brightness(1.06); }
     .ovl-danger { color: #fca5a5; }
     .ovl-danger:hover { color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+    .ovl-saved { margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.07); }
+    .ovl-presets { display: flex; flex-direction: column; gap: 6px; max-height: 214px; overflow-y: auto; }
+    .ovl-preset { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 11px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); cursor: pointer; text-align: left; }
+    .ovl-preset:hover, .ovl-preset:focus-visible { border-color: var(--border-gold); outline: none; }
+    .ovl-preset.active { border-color: var(--gold-500); background: rgba(201,168,76,0.1); box-shadow: 0 0 0 2px rgba(201,168,76,0.25); }
+    .ovl-preset-logo { width: 34px; height: 34px; flex: none; border-radius: 8px; background: rgba(2,8,18,0.6); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .ovl-preset-logo img { max-width: 30px; max-height: 30px; object-fit: contain; }
+    .ovl-preset-logo .ovl-initials { font-size: 12px; font-weight: 700; color: var(--gold-300); }
+    .ovl-preset-text { flex: 1; min-width: 0; }
+    .ovl-preset-text b { display: block; font-size: 13.5px; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ovl-preset-text small { display: block; font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ovl-preset-del { width: 26px; height: 26px; flex: none; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--text-muted); cursor: pointer; font-size: 12px; opacity: 0.55; }
+    .ovl-preset:hover .ovl-preset-del, .ovl-preset-del:focus-visible { opacity: 1; }
+    .ovl-preset-del:hover { color: #fca5a5; border-color: rgba(239,68,68,0.35); }
+    .ovl-presets-empty { padding: 14px; border: 1px dashed rgba(255,255,255,0.12); border-radius: 11px; font-size: 12.5px; color: var(--text-muted); text-align: center; }
+    .ovl-saved-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .ovl-saved-actions .ovl-btn { flex: 1; }
     @media (max-width: 760px) { .ovl-body { grid-template-columns: 1fr; } .ovl-foot { flex-wrap: wrap; } .ovl-status { flex-basis: 100%; order: -1; } }
   </style>
 </head>
@@ -1920,7 +1937,7 @@
       <div class="ovl-head">
         <div>
           <div class="overlay-modal-title" id="ovlHeading">Video overlay</div>
-          <p class="ovl-sub">Add a name banner and a logo to your camera. Students see exactly what the preview shows.</p>
+          <p class="ovl-sub">Pick an instructor's saved overlay, or create one with a name banner and a logo. Students see exactly what the preview shows.</p>
         </div>
         <button type="button" class="ovl-close" id="closeOverlayModal" aria-label="Close" title="Close">✕</button>
       </div>
@@ -1928,6 +1945,15 @@
         <div class="ovl-preview-wrap">
           <canvas id="overlayPreview" width="640" height="360" aria-label="Preview of your video with the overlay"></canvas>
           <div class="ovl-hint">Tip: after applying, drag the logo on your own video to move it and scroll to resize it.</div>
+          <div class="ovl-saved">
+            <div class="ovl-label">Saved overlays <span class="ovl-muted" id="overlayPresetCount"></span></div>
+            <input type="search" id="overlayPresetSearch" class="ovl-input" placeholder="Search saved overlays…" aria-label="Search saved overlays" hidden>
+            <div class="ovl-presets" id="overlayPresetList" role="listbox" aria-label="Saved overlays"></div>
+            <div class="ovl-saved-actions">
+              <button type="button" class="ovl-btn" id="savePresetBtn">Save as new overlay</button>
+              <button type="button" class="ovl-btn" id="updatePresetBtn" hidden>Update saved overlay</button>
+            </div>
+          </div>
         </div>
         <div class="ovl-form">
           <div class="ovl-section">
@@ -2307,7 +2333,7 @@
 
     function persistUploadedOverlays() {
       try {
-        localStorage.setItem(OVERLAY_STORE, JSON.stringify(state.uploadedOverlays.filter(o => !o.builtIn).map(o => ({ id: o.id, name: o.name, url: o.url }))));
+        localStorage.setItem(OVERLAY_STORE, JSON.stringify(state.uploadedOverlays.filter(o => !o.builtIn && !o.fromPreset).map(o => ({ id: o.id, name: o.name, url: o.url }))));
         return true;
       } catch (_) { return false; }
     }
@@ -2465,7 +2491,7 @@
           <div class="ovl-logo${overlayDraft.selectedId === o.id ? ' active' : ''}" data-logo="${escapeHtml(o.id)}" role="button" tabindex="0" title="${escapeHtml(o.name)}">
             <img src="${o.url}" alt="">
             <span>${escapeHtml(o.name)}</span>
-            ${o.builtIn ? '' : `<button type="button" class="ovl-del" data-del="${escapeHtml(o.id)}" aria-label="Delete ${escapeHtml(o.name)}" title="Delete">✕</button>`}
+            ${o.builtIn || o.fromPreset ? '' : `<button type="button" class="ovl-del" data-del="${escapeHtml(o.id)}" aria-label="Delete ${escapeHtml(o.name)}" title="Delete">✕</button>`}
           </div>`));
       dom.overlayList.innerHTML = items.join('');
       const hasLogo = !!overlayDraft.selectedId;
@@ -2503,6 +2529,128 @@
         title: overlayDraft.title.trim(), subtitle: overlayDraft.subtitle.trim(), align: overlayDraft.align, scale: overlayDraft.scale, x: overlayDraft.x, y: overlayDraft.y });
     }
 
+    // ── Saved overlays: a shared library (video_overlay_presets, through the gateway) so each instructor's overlay can be picked again ──
+    let overlayPresets = null;        // null = not loaded yet
+    let overlayPresetError = '';
+    let activePresetId = null;        // the saved overlay that is on now
+    const ovlStatus = (t) => { const el = document.getElementById('overlayStatus'); if (el) el.textContent = t; };
+
+    async function loadOverlayPresets() {
+      const { data, error } = await db.from('video_overlay_presets')
+        .select('id,name,title,subtitle,title_align,logo,logo_scale,logo_x,logo_y,updated_at').order('name', { ascending: true });
+      if (error) { overlayPresetError = 'Saved overlays could not be loaded. Check your connection and reopen this window.'; console.warn('overlay presets', error); }
+      else { overlayPresets = data || []; overlayPresetError = ''; }
+      renderPresetList();
+    }
+    function presetLogoUrl(p) { return p.logo === 'acnhs-seal' ? window.ACNHS_LOGO_DATA_URL : p.logo; }
+    function renderPresetList() {
+      const list = document.getElementById('overlayPresetList');
+      if (!list || !overlayDraft) return;
+      const search = document.getElementById('overlayPresetSearch');
+      const all = overlayPresets || [];
+      search.hidden = all.length <= 5;
+      document.getElementById('overlayPresetCount').textContent = all.length ? `${all.length}` : '';
+      const q = search.hidden ? '' : search.value.trim().toLowerCase();
+      const shown = all.filter(p => !q || `${p.name} ${p.title} ${p.subtitle}`.toLowerCase().includes(q));
+      if (overlayPresetError) list.innerHTML = `<div class="ovl-presets-empty">${escapeHtml(overlayPresetError)}</div>`;
+      else if (overlayPresets === null) list.innerHTML = '<div class="ovl-presets-empty">Loading saved overlays…</div>';
+      else if (!all.length) list.innerHTML = '<div class="ovl-presets-empty">No saved overlays yet. Set up an instructor\'s banner and logo, then press “Save as new overlay”. Everyone who hosts a class can reuse it.</div>';
+      else if (!shown.length) list.innerHTML = '<div class="ovl-presets-empty">No saved overlay matches your search.</div>';
+      else list.innerHTML = shown.map(p => {
+        const url = presetLogoUrl(p);
+        const initials = (p.title || p.name).split(/\s+/).filter(w => /^[A-Za-zԱ-Ֆա-ֆ]/.test(w) && !/^(dr|prof|mr|mrs|ms)\.?$/i.test(w)).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '★';
+        return `<div class="ovl-preset${overlayDraft.presetId === p.id ? ' active' : ''}" data-preset="${escapeHtml(p.id)}" role="option" tabindex="0" aria-selected="${overlayDraft.presetId === p.id}">
+          <span class="ovl-preset-logo">${url ? `<img src="${escapeHtml(url)}" alt="">` : `<span class="ovl-initials">${escapeHtml(initials)}</span>`}</span>
+          <span class="ovl-preset-text"><b>${escapeHtml(p.title || p.name)}</b><small>${escapeHtml(p.subtitle || (p.title ? 'No subtitle' : 'Logo only'))}</small></span>
+          <button type="button" class="ovl-preset-del" data-preset-del="${escapeHtml(p.id)}" aria-label="Delete saved overlay ${escapeHtml(p.title || p.name)}" title="Delete">✕</button>
+        </div>`;
+      }).join('');
+      const current = all.find(p => p.id === overlayDraft.presetId);
+      const upd = document.getElementById('updatePresetBtn');
+      upd.hidden = !current;
+      upd.textContent = 'Save changes to selected';
+      upd.title = current ? `Save the changes to “${current.title || current.name}” for everyone` : '';
+    }
+
+    // The logo is stored with the overlay so it works on any computer; uploads are shrunk to a light PNG first
+    async function draftLogoForSaving() {
+      const id = overlayDraft.selectedId;
+      if (!id) return null;
+      if (id === 'acnhs-seal') return 'acnhs-seal';
+      const entry = overlayLogoById(id);
+      if (!entry) return null;
+      if (entry.fromPreset) return entry.url;
+      const img = entry.imageObj, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+      const k = Math.min(1, 480 / Math.max(w, h, 1));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      let url = c.toDataURL('image/png');
+      if (url.length > 1400000) url = c.toDataURL('image/webp', 0.9);
+      return url.length > 1400000 ? undefined : url;
+    }
+    async function presetLogoId(p) {
+      if (!p.logo) return null;
+      if (p.logo === 'acnhs-seal') return overlayLogoById('acnhs-seal') ? 'acnhs-seal' : null;
+      const same = state.uploadedOverlays.find(o => o.url === p.logo);
+      if (same) return same.id;
+      try {
+        const entry = { id: 'p-' + p.id, name: (p.title || p.name).slice(0, 40), url: p.logo, imageObj: await loadImage(p.logo), fromPreset: true };
+        state.uploadedOverlays.push(entry);
+        return entry.id;
+      } catch (_) { return null; }
+    }
+    async function choosePreset(id) {
+      const p = (overlayPresets || []).find(x => x.id === id);
+      if (!p || !overlayDraft) return;
+      overlayDraft.presetId = p.id;
+      overlayDraft.title = p.title || ''; overlayDraft.subtitle = p.subtitle || '';
+      overlayDraft.align = BANNER_ALIGNS.includes(p.title_align) ? p.title_align : 'left';
+      overlayDraft.scale = Number(p.logo_scale) || 18; overlayDraft.x = Number(p.logo_x); overlayDraft.y = Number(p.logo_y);
+      overlayDraft.selectedId = await presetLogoId(p);
+      dom.overlayTitleInput.value = overlayDraft.title;
+      document.getElementById('overlaySubtitleInput').value = overlayDraft.subtitle;
+      renderOverlayList(); renderPresetList();
+      ovlStatus(`Loaded “${p.title || p.name}”. Press Apply to show it in the class.`);
+    }
+    async function savePreset(update) {
+      if (!overlayDraft) return;
+      const title = overlayDraft.title.trim(), subtitle = overlayDraft.subtitle.trim();
+      if (!title && !overlayDraft.selectedId) { ovlStatus('Type a name or choose a logo before saving.'); return; }
+      const logo = await draftLogoForSaving();
+      if (logo === undefined) { ovlStatus('That logo is too detailed to save. Please upload a smaller image.'); return; }
+      const row = { name: (title || 'Logo only').slice(0, 80), title, subtitle, title_align: overlayDraft.align, logo,
+        logo_scale: Math.round(overlayDraft.scale), logo_x: Math.round(overlayDraft.x * 10) / 10, logo_y: Math.round(overlayDraft.y * 10) / 10 };
+      const btn = document.getElementById(update ? 'updatePresetBtn' : 'savePresetBtn');
+      btn.disabled = true; ovlStatus('Saving…');
+      const cols = 'id,name,title,subtitle,title_align,logo,logo_scale,logo_x,logo_y,updated_at';
+      const { data, error } = update && overlayDraft.presetId
+        ? await db.from('video_overlay_presets').update({ ...row, updated_at: new Date().toISOString() }).eq('id', overlayDraft.presetId).select(cols)
+        : await db.from('video_overlay_presets').insert(row).select(cols);
+      btn.disabled = false;
+      if (error || !data || !data[0]) { console.warn('save overlay', error); ovlStatus('The overlay could not be saved. Please try again.'); return; }
+      const saved = data[0];
+      overlayPresets = (overlayPresets || []).filter(p => p.id !== saved.id).concat(saved).sort((a, b) => a.name.localeCompare(b.name));
+      overlayDraft.presetId = saved.id;
+      if (saved.logo && saved.logo !== 'acnhs-seal' && overlayDraft.selectedId && !overlayLogoById(overlayDraft.selectedId)?.fromPreset) {
+        overlayDraft.selectedId = await presetLogoId(saved);
+        renderOverlayList();
+      }
+      renderPresetList();
+      ovlStatus(update ? `Saved changes to “${saved.title || saved.name}”.` : `Saved “${saved.title || saved.name}”. It is now in the list for every class.`);
+    }
+    async function deletePreset(id) {
+      const p = (overlayPresets || []).find(x => x.id === id);
+      if (!p || !confirm(`Delete the saved overlay “${p.title || p.name}”? This removes it for everyone who hosts classes.`)) return;
+      const { error } = await db.from('video_overlay_presets').delete().eq('id', id);
+      if (error) { ovlStatus('The overlay could not be deleted. Please try again.'); return; }
+      overlayPresets = overlayPresets.filter(x => x.id !== id);
+      if (overlayDraft && overlayDraft.presetId === id) overlayDraft.presetId = null;
+      if (activePresetId === id) activePresetId = null;
+      renderPresetList();
+      ovlStatus(`Deleted “${p.title || p.name}”.`);
+    }
+
     async function openOverlayWindow() {
       await loadSavedOverlays();
       const remembered = state._overlayRemembered || {};
@@ -2510,13 +2658,17 @@
         selectedId: overlayActive() ? state.selectedOverlayId : (overlayLogoById(remembered.selectedId) ? remembered.selectedId : (state.uploadedOverlays[0]?.id || null)),
         title: overlayActive() ? (state.overlayTitle || '') : (remembered.title || user.name || ''),
         subtitle: overlayActive() ? (state.overlaySubtitle || '') : (remembered.subtitle || ''),
-        align: state.overlayTitleAlign, scale: state.overlayScale, x: state.overlayX, y: state.overlayY
+        align: state.overlayTitleAlign, scale: state.overlayScale, x: state.overlayX, y: state.overlayY,
+        presetId: overlayActive() ? activePresetId : null
       };
       if (!state.overlayImage && !state._overlayRemembered?.overlayX) { overlayDraft.x = OVERLAY_POSITIONS['top-right'][0]; overlayDraft.y = OVERLAY_POSITIONS['top-right'][1]; overlayDraft.scale = Math.min(overlayDraft.scale, 18); }
       dom.overlayTitleInput.value = overlayDraft.title;
       document.getElementById('overlaySubtitleInput').value = overlayDraft.subtitle;
       document.getElementById('overlayStatus').textContent = overlayActive() ? 'An overlay is on now.' : '';
       renderOverlayList();
+      document.getElementById('overlayPresetSearch').value = '';
+      renderPresetList();
+      loadOverlayPresets();
       const raw = state.rawVideoStream && state.rawVideoStream.getVideoTracks()[0];
       if (raw && raw.readyState === 'live') {
         overlayPreviewVideo = document.createElement('video');
@@ -2543,7 +2695,9 @@
       if (!overlayDraft) return;
       if (remove) {
         state.overlayImage = null; state.overlayTitle = ''; state.overlaySubtitle = '';
+        activePresetId = null;
       } else {
+        activePresetId = overlayDraft.presetId || null;
         state.selectedOverlayId = overlayDraft.selectedId || null;
         state.overlayImage = state.selectedOverlayId ? overlayLogoById(state.selectedOverlayId)?.imageObj || null : null;
         state.overlayTitle = overlayDraft.title.trim();
@@ -2581,6 +2735,19 @@
       [overlayDraft.x, overlayDraft.y] = OVERLAY_POSITIONS[b.dataset.pos];
       renderOverlayList();
     });
+    document.getElementById('overlayPresetList')?.addEventListener('click', (e) => {
+      const del = e.target.closest('[data-preset-del]');
+      if (del) { e.stopPropagation(); deletePreset(del.dataset.presetDel); return; }
+      const item = e.target.closest('[data-preset]');
+      if (item) choosePreset(item.dataset.preset);
+    });
+    document.getElementById('overlayPresetList')?.addEventListener('keydown', (e) => {
+      const item = e.target.closest('[data-preset]');
+      if (item && e.target === item && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choosePreset(item.dataset.preset); }
+    });
+    document.getElementById('overlayPresetSearch')?.addEventListener('input', renderPresetList);
+    document.getElementById('savePresetBtn')?.addEventListener('click', () => savePreset(false));
+    document.getElementById('updatePresetBtn')?.addEventListener('click', () => savePreset(true));
     dom.overlayList?.addEventListener('click', (e) => {
       if (!overlayDraft) return;
       const del = e.target.closest('[data-del]');

@@ -55,6 +55,11 @@ export const RULES: Record<string, Rule> = {
   video_call_lobby: { owner: 'user_id', student: { write: ['POST'] }, teacher: { write: ['POST', 'PATCH'], own: false, columns: ['status', 'decided_at', 'session_id', 'session_code', 'user_id', 'user_name', 'user_role', 'user_email', 'requested_at'] } },
   // live test sessions run by a teacher (students follow them read-only)
   teacher_sessions: { teacher: { write: ['POST', 'PATCH', 'DELETE'], own: false } },
+  // saved video overlays: a shared library for whoever hosts a class (admins and instructors); private, students never see it
+  video_overlay_presets: {
+    teacher: { read: 'all', write: ['POST', 'PATCH', 'DELETE'], own: false,
+      columns: ['name', 'title', 'subtitle', 'title_align', 'logo', 'logo_scale', 'logo_x', 'logo_y', 'updated_at'] },
+  },
   // reference data written by admins; signed-in users may only flag a question or count a video view
   test_questions: { student: { write: ['PATCH'], own: false, columns: ['is_flagged'] }, teacher: { write: ['PATCH'], own: false, columns: ['is_flagged'] } },
   video_library: { student: { write: ['PATCH'], own: false, columns: ['view_count'] }, teacher: { write: ['PATCH'], own: false, columns: ['view_count'] } },

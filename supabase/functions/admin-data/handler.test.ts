@@ -424,6 +424,20 @@ Deno.test('learning/finance tables: own rows for students, staff views for teach
   lookupRows = () => undefined
 })
 
+Deno.test('saved video overlays: shared by admins and teachers, closed to students, viewers and the public', async () => {
+  clearGradeCaches(); clearAppCache()
+  const row = { name: 'Dr. A', title: 'Dr. A', subtitle: 'Anatomy', title_align: 'right', logo: 'acnhs-seal', logo_scale: 18, logo_x: 97, logo_y: 5 }
+  assertEquals((await send('video_overlay_presets', { teacher: T1 })).res.status, 200)
+  assertEquals((await send('video_overlay_presets', { teacher: T1, method: 'POST', body: row })).res.status, 200)
+  assertEquals((await send('video_overlay_presets', { teacher: T1, method: 'PATCH', query: 'id=eq.p1', body: { subtitle: 'Physiology' } })).res.status, 200)
+  assertEquals((await send('video_overlay_presets', { teacher: T1, method: 'POST', body: { ...row, id: 'chosen', created_at: 'x' } })).res.status, 403)
+  assertEquals((await send('video_overlay_presets', { student: APP1 })).json, [])
+  assertEquals((await send('video_overlay_presets', { student: APP1, method: 'POST', body: row })).res.status, 403)
+  assertEquals((await send('video_overlay_presets', { viewer: APP1 })).json, [])
+  assertEquals((await send('video_overlay_presets')).res.status, 401)
+  assertEquals((await send('video_overlay_presets', { admin: true, method: 'DELETE', query: 'id=eq.p1' })).res.status, 200)
+})
+
 Deno.test('inserts as supabase-js sends them (?columns=) work; a listed column missing from the body is refused', async () => {
   clearGradeCaches(); clearAppCache()
   const cols = 'columns=%22session_id%22%2C%22host_user_id%22%2C%22status%22'
