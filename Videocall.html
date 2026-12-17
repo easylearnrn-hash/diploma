@@ -1588,6 +1588,49 @@
     .control-btn:focus-visible { outline: 2px solid var(--gold-500); outline-offset: 2px; }
 
     .side-panel { min-height: 0; height: 100%; padding: 12px; border-radius: 20px; gap: 10px; overflow: hidden; }
+
+    /* ── Fullscreen (video only, like Google Meet) ── */
+    .fs-side, .fs-drawer-head { display: none; }
+    body.fs-mode { overflow: hidden; background: #000; }
+    body.fs-mode .conference-header { display: none !important; }
+    body.fs-mode .page-shell { height: 100vh; height: 100dvh; padding: 0; }
+    body.fs-mode .conference-body { grid-template-columns: minmax(0, 1fr) !important; padding: 0; gap: 0; }
+    body.fs-mode .video-stage { border-radius: 0; border: none; padding: 10px; background: #000; transition: padding-right 0.2s; }
+    body.fs-mode .video-grid:has(.video-tile:only-child) .video-tile { width: min(100%, calc((100dvh - 20px) * 16 / 9)); }
+    body.fs-mode .controls-row { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40; transition: opacity 0.25s, left 0.2s; }
+    body.fs-mode .control-group { box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+    body.fs-mode #inviteBtn, body.fs-mode #panelToggleBtn { display: none !important; }
+    body.fs-mode #toggleFullscreenBtnControl { width: auto; padding: 6px 10px; }
+    body.fs-mode #toggleFullscreenBtnControl span { max-width: none; }
+    body.fs-mode .side-panel { display: none !important; }
+    body.fs-mode.fs-panel-open .side-panel {
+      display: flex !important; position: fixed; top: 16px; right: 16px; bottom: 92px; width: min(380px, calc(100vw - 32px)); height: auto; z-index: 45;
+      background: rgba(5,14,28,0.98); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+    }
+    body.fs-mode.fs-panel-open .video-stage { padding-right: 406px; }
+    body.fs-mode.fs-panel-open .controls-row { left: calc((100vw - 396px) / 2); }
+    body.fs-mode .fs-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 2px 0 6px; font-weight: 700; color: var(--text-bright); font-size: 15px; }
+    .fs-drawer-close { width: 32px; height: 32px; border-radius: 50%; border: none; background: rgba(255,255,255,0.06); color: var(--text-secondary); cursor: pointer; font-size: 13px; }
+    .fs-drawer-close:hover { background: rgba(255,255,255,0.12); color: #fff; }
+    body.fs-mode .fs-side {
+      display: flex; gap: 4px; position: fixed; right: 16px; bottom: 16px; z-index: 46; padding: 6px; border-radius: 999px;
+      background: rgba(4,14,28,0.92); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.5); transition: opacity 0.25s;
+    }
+    .fs-icon { position: relative; width: 46px; height: 46px; border-radius: 50%; border: none; background: transparent; color: var(--text-secondary); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+    .fs-icon svg { width: 21px; height: 21px; }
+    .fs-icon:hover { background: rgba(255,255,255,0.08); color: #fff; }
+    .fs-icon.active { background: rgba(201,168,76,0.2); color: var(--gold-200); }
+    .fs-icon:focus-visible { outline: 2px solid var(--gold-500); outline-offset: 2px; }
+    .fs-icon .panel-dot { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--gold-400); box-shadow: 0 0 0 2px rgba(4,14,28,0.95); }
+    /* After a few seconds without the mouse moving only the videos stay on screen */
+    body.fs-mode.fs-idle { cursor: none; }
+    body.fs-mode.fs-idle .controls-row, body.fs-mode.fs-idle .fs-side { opacity: 0; pointer-events: none; }
+    @media (max-width: 760px) {
+      body.fs-mode.fs-panel-open .video-stage { padding-right: 10px; }
+      body.fs-mode.fs-panel-open .controls-row { left: 50%; }
+      body.fs-mode.fs-panel-open .side-panel { left: 8px; right: 8px; width: auto; top: 8px; }
+      body.fs-mode .controls-row { bottom: 82px; }
+    }
     .panel-tabs { display: flex; gap: 4px; padding: 4px; background: rgba(255,255,255,0.04); border-radius: 12px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
     .tab-btn { flex: 1 1 auto; padding: 8px 8px; border-radius: 9px; font-size: 12px; white-space: nowrap; border: none; text-transform: none; letter-spacing: 0; }
     .panel-content.active { display: flex; min-height: 0; overflow: hidden; }
@@ -1841,7 +1884,24 @@
         </div>
       </div>
 
+      <!-- Fullscreen: small panel icons at the bottom right (like Google Meet); each opens its tab in a drawer on the right -->
+      <div class="fs-side" id="fsSide" role="toolbar" aria-label="Class panels">
+        <button type="button" class="fs-icon" data-fs-tab="chat" title="Chat" aria-label="Chat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <i class="panel-dot" id="fsChatDot" hidden aria-hidden="true"></i>
+        </button>
+        <button type="button" class="fs-icon" data-fs-tab="participants" title="Participants" aria-label="Participants">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </button>
+        <button type="button" class="fs-icon host-only" data-fs-tab="attendance" title="Attendance" aria-label="Attendance">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        </button>
+      </div>
       <aside class="side-panel hidden" id="sidePanel">
+        <div class="fs-drawer-head">
+          <span id="fsDrawerTitle">In this class</span>
+          <button type="button" class="fs-drawer-close" id="fsDrawerClose" aria-label="Close panel" title="Close">✕</button>
+        </div>
         <div class="panel-tabs">
           <button class="tab-btn active" data-tab="chat">Chat</button>
           <button class="tab-btn" data-tab="participants">Participants</button>
@@ -3168,6 +3228,7 @@
       state.callStatus = status;
       // The layout follows the call: a start/join screen before, the classroom during (see the "Layout" CSS)
       document.body.dataset.call = status;
+      if (['idle', 'ended', 'failed'].includes(status) && document.body.classList.contains('fs-mode')) { setFocusMode(false); exitBrowserFullscreen(); }
       const statusMap = {
         idle: { text: 'Idle', color: 'var(--warning)', message: 'Ready' },
         connecting: { text: 'Connecting', color: 'var(--warning)', message: 'Connecting' },
@@ -3866,7 +3927,7 @@
           const msg = payload.payload;
           if (!msg || msg.userId === user.id) return;
           appendChatBubble(msg.userName || 'Participant', msg.message || '', msg.time || '', false);
-          if (!chatVisible()) { const dot = document.getElementById('panelUnreadDot'); if (dot) dot.hidden = false; }
+          markChatUnread();
         });
 
         state.broadcastChannel.on('broadcast', { event: 'hand-status' }, payload => {
@@ -4426,24 +4487,77 @@
       setTimeout(() => dom.authNotice.classList.remove('show'), 4000);
     }
 
-    function toggleFullscreen() {
-      const confBody = document.querySelector('.conference-body');
-      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-        if (confBody.requestFullscreen) {
-          confBody.requestFullscreen();
-        } else if (confBody.webkitRequestFullscreen) {
-          confBody.webkitRequestFullscreen();
-        } else {
-          document.documentElement.requestFullscreen();
-        }
-      } else {
-        if (document.exitFullscreen) {
-          document.exitFullscreen();
-        } else if (document.webkitExitFullscreen) {
-          document.webkitExitFullscreen();
-        }
-      }
+    // Fullscreen during a class shows only the videos (body.fs-mode); the controls fade out until the mouse moves.
+    // The whole page goes fullscreen so notices and windows (e.g. Set Overlay) still appear. Without browser fullscreen
+    // (iPhone) the page still switches to the video-only layout.
+    let fsIdleTimer = null;
+    let fsPanelWasClosed = false;
+    function isBrowserFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+    function inCallLayout() { return !['idle', 'ended'].includes(document.body.dataset.call || 'idle'); }
+    function exitBrowserFullscreen() {
+      if (!isBrowserFullscreen()) return;
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      try { const p = exit.call(document); if (p && p.catch) p.catch(() => {}); } catch (_) { /* already left */ }
     }
+    function wakeFullscreenControls() {
+      const b = document.body;
+      b.classList.remove('fs-idle');
+      clearTimeout(fsIdleTimer);
+      if (!b.classList.contains('fs-mode')) return;
+      fsIdleTimer = setTimeout(() => {
+        if (b.classList.contains('fs-mode') && !b.classList.contains('fs-panel-open') && !document.querySelector('.controls-row:hover, .fs-side:hover, .controls-row :focus-visible, .fs-side :focus-visible')) {
+          b.classList.add('fs-idle');
+        }
+      }, 3000);
+    }
+    function setFocusMode(on) {
+      const b = document.body;
+      if (on === b.classList.contains('fs-mode')) return;
+      if (on) {
+        fsPanelWasClosed = b.classList.contains('panel-closed');
+        b.classList.add('fs-mode');
+        b.classList.remove('fs-panel-open');
+        wakeFullscreenControls();
+      } else {
+        b.classList.remove('fs-mode', 'fs-panel-open', 'fs-idle');
+        b.classList.toggle('panel-closed', fsPanelWasClosed);
+        clearTimeout(fsIdleTimer);
+      }
+      updateMediaButtons();
+      updatePanelBtns();
+    }
+    function toggleFullscreen() {
+      if (document.body.classList.contains('fs-mode')) { setFocusMode(false); exitBrowserFullscreen(); return; }
+      if (!inCallLayout()) {
+        if (isBrowserFullscreen()) { exitBrowserFullscreen(); return; }
+      } else {
+        setFocusMode(true);
+      }
+      const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req) { try { const p = req.call(el); if (p && p.catch) p.catch(() => {}); } catch (_) { /* not allowed here */ } }
+    }
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, () => {
+      if (!isBrowserFullscreen()) setFocusMode(false);
+      updateMediaButtons();
+    }));
+    ['mousemove', 'pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => {
+      if (document.body.classList.contains('fs-mode')) wakeFullscreenControls();
+    }, { passive: true }));
+    function setFullscreenDrawer(open) {
+      document.body.classList.toggle('fs-panel-open', open);
+      updatePanelBtns();
+      wakeFullscreenControls();
+    }
+    document.getElementById('fsSide')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-fs-tab]');
+      if (!btn) return;
+      const tab = btn.dataset.fsTab;
+      const showing = document.body.classList.contains('fs-panel-open') && document.getElementById(`${tab}Panel`)?.classList.contains('active');
+      if (showing) { setFullscreenDrawer(false); return; }
+      switchPanel(tab);
+      setFullscreenDrawer(true);
+    });
+    document.getElementById('fsDrawerClose')?.addEventListener('click', () => setFullscreenDrawer(false));
 
     function startTimer() {
       stopTimer();
@@ -4647,6 +4761,8 @@
       document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
       document.querySelector(`[data-tab="${panel}"]`)?.classList.add('active');
       document.body.classList.remove('panel-closed');
+      // In fullscreen a panel opens as the drawer on the right (e.g. when someone knocks in the lobby)
+      if (document.body.classList.contains('fs-mode')) document.body.classList.add('fs-panel-open');
       ['chat', 'participants', 'attendance', 'lobby', 'info'].forEach((name) => {
         document.getElementById(`${name}Panel`)?.classList.toggle('active', name === panel);
       });
@@ -4952,7 +5068,7 @@
         '');
 
       // Special case: if in fullscreen mode, override the button to show "Exit Fullscreen"
-      if (document.fullscreenElement || document.webkitFullscreenElement) {
+      if (document.body.classList.contains('fs-mode') || isBrowserFullscreen()) {
         setBtn(dom.toggleFullscreenBtnControl,
           `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5a2 2 0 0 1 2-2h3m10 0h3a2 2 0 0 1 2 2v3m0 10v3a2 2 0 0 1-2 2h-3m-10 0H5a2 2 0 0 1-2-2v-3"/></svg>`,
           'Exit Fullscreen',
@@ -4961,7 +5077,13 @@
     }
 
     function chatVisible() {
-      return !document.body.classList.contains('panel-closed') && !!document.getElementById('chatPanel')?.classList.contains('active');
+      const b = document.body;
+      const open = b.classList.contains('fs-mode') ? b.classList.contains('fs-panel-open') : !b.classList.contains('panel-closed');
+      return open && !!document.getElementById('chatPanel')?.classList.contains('active');
+    }
+    function markChatUnread() {
+      if (chatVisible()) return;
+      ['panelUnreadDot', 'fsChatDot'].forEach((id) => { const d = document.getElementById(id); if (d) d.hidden = false; });
     }
     function updatePanelBtns() {
       const open = !document.body.classList.contains('panel-closed');
@@ -4970,7 +5092,15 @@
       btn.classList.toggle('active', open);
       btn.setAttribute('aria-pressed', String(open));
       btn.title = open ? 'Hide chat, participants and attendance' : 'Show chat, participants and attendance';
-      if (chatVisible()) document.getElementById('panelUnreadDot').hidden = true;
+      const fsOpen = document.body.classList.contains('fs-panel-open');
+      document.querySelectorAll('#fsSide [data-fs-tab]').forEach((b) => {
+        const on = fsOpen && !!document.getElementById(`${b.dataset.fsTab}Panel`)?.classList.contains('active');
+        b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+      });
+      const title = document.getElementById('fsDrawerTitle');
+      const activeTab = document.querySelector('.tab-btn.active');
+      if (title) title.textContent = activeTab ? activeTab.textContent.trim() : 'In this class';
+      if (chatVisible()) ['panelUnreadDot', 'fsChatDot'].forEach((id) => { const d = document.getElementById(id); if (d) d.hidden = true; });
     }
 
     // ── Speaking / audio-level detection (Google Meet–style) ──────
