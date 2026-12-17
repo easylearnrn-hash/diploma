@@ -24,7 +24,8 @@ supabase db query --linked -f supabase/data-lockdown-phase1.sql
 Local testing (file:// or localhost) needs `http://localhost:8000,null` added to the `ADMIN_AUTH_ORIGINS` secret.
 
 ## Not locked yet
-Tables that students, teachers or the public also use (`students`, `applications`, `invoices`, video-call tables, ...).
+Tables that students, teachers or the public also use (`invoices`, video-call tables, ...). `applications`, `students` and
+`certificates` are partly locked: see Phase 2B.
 Grades, transfer credit and the course/enrollment/teacher tables are covered in [GRADES-RBAC-SETUP.md](GRADES-RBAC-SETUP.md).
 
 ## send-email is no longer open
@@ -36,6 +37,10 @@ Grades, transfer credit and the course/enrollment/teacher tables are covered in 
 | admin | `x-admin-token` | any sender and recipient (600/hour) |
 | teacher | `x-portal-token` (from `teacher-verify`) | from `hub@acnhs.am` only (class notices) |
 | student | `x-portal-token` (from `student-verify`) | only from their own campus address (30/hour, no attachments) |
+
+A student's "own" addresses come only from their application: `institutional_email` (or the username once the status says
+enrolled) and the personal `email` after the application leaves SUBMITTED. Admin mailboxes and office addresses
+(`admissions@`, `student-services@`, `documents@`, ...) are never treated as a student's own, even if a form typed them in.
 | test viewer | `x-portal-token` (from `viewer-login`) | from any @acnhs.am address |
 | website forms (no login) | none | from `admissions@`, `student-services@`, `documents@`, `do-not-reply@`; to `student-services@acnhs.am`, `acnhs.2026@gmail.com`, or the applicant who applied in the last 3 hours (3 per address/hour, 10 per IP/hour, no attachments) |
 
@@ -63,3 +68,22 @@ refusals are only logged); `supabase secrets unset SEND_EMAIL_ENFORCE` turns it 
 - `export_sessions`, `export_session_notes`: admin gateway. `admin_private_notes`: owner only (real Supabase login).
 - `institutions`, `course_grade_items`, `sms_logs`, `sms_verifications`, `teacher_password_resets`: no page uses them; closed.
 Apply with `supabase/data-lockdown-phase2a.sql`, roll back with `...-rollback.sql`.
+
+## Phase 2B (applications, students, certificates)
+Fixes for the user-management security audit. Apply with `supabase/data-lockdown-phase2b.sql`, roll back with `...-rollback.sql`.
+
+| Who | `applications` | `students` | `certificates` |
+|---|---|---|---|
+| public (anon key) | read public-safe columns only (no `credentials_screenshot`, `admin_notes`, ...); insert a new form (status forced to SUBMITTED, `institutional_email`/`admin_notes`/`card_number` cleared); update form fields only; no delete | read safe columns; update `full_name`, `date_of_birth`, `metadata`; no insert/delete | read only (verify page) |
+| admin (`x-admin-token`, gateway) | everything | everything | everything |
+| student (`x-portal-token`) | own row, read + form fields | own row, read + allowed fields | read |
+| teacher | nothing | roster students, read only | read |
+| test viewer | read only | read only | read |
+
+- `js/supabase-config.js` sends `applications`/`students` through the `admin-data` gateway when an admin or portal token exists;
+  without a session `select=*` is narrowed to the public columns (`PUBLIC_COLUMNS`).
+- `admin-auth` now checks permissions on the server (`ACTION_PERMS`): only `manage_users` can list/create/edit admins or disable
+  students; non-primary admins cannot edit the primary admin (`admin_users.is_primary`, see `supabase/admin-permissions.sql`),
+  change their own role/permissions, delete themselves, or grant permissions they do not have.
+- Still open: personal data in `applications.payload` and public document buckets are readable with the anon key; moving the
+  public lookups (login, application status, final/info forms) to server endpoints is the next step.
