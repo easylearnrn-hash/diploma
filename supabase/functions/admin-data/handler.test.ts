@@ -219,7 +219,7 @@ Deno.test('admins keep full access; their grade writes are attributed', async ()
 
 Deno.test('course / enrollment / group / teacher changes are admin-only', async () => {
   clearGradeCaches()
-  for (const table of ['courses', 'course_enrollments', 'student_groups', 'teachers', 'academic_semesters', 'course_offerings', 'teacher_group_assignments']) {
+  for (const table of ['courses', 'course_enrollments', 'student_groups', 'teachers', 'academic_semesters', 'course_offerings', 'teacher_group_assignments', 'certificates']) {
     assertEquals((await send(table, { teacher: T1, method: 'PATCH', query: 'id=eq.x', body: { teacher_id: T1 } })).res.status, 401, table)
     assertEquals((await send(table, { method: 'POST', body: {} })).res.status, 401, table)
     assertEquals((await send(table, { admin: true, method: 'PATCH', query: 'id=eq.x', body: { name: 'x' } })).res.status, 200, table)

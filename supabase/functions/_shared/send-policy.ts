@@ -71,27 +71,41 @@ async function rest(deps: PolicyDeps, path: string): Promise<unknown[] | null> {
 
 const lower = (v: unknown): string => (typeof v === 'string' ? v.trim().toLowerCase() : '')
 
-// The addresses a student may send from: every campus/personal address recorded for their application and student record
+// Office and staff mailboxes are never a student's own, whatever a record says
+const RESERVED_LOCAL = new Set(['admissions', 'registrar', 'info', 'hub', 'admin', 'administrator', 'support', 'finance', 'office', 'president',
+  'noreply', 'no-reply', 'hr', 'accounting', 'contact', 'billing', 'it', 'security', 'postmaster', 'abuse', 'webmaster'])
+
+// The addresses a student may send from / read. Campus (@acnhs.am) addresses come only from fields the Registrar provisions
+// (applications.institutional_email / username, students.metadata), never from the self-submitted application payload or the
+// personal e-mail field; a personal address is accepted only outside @acnhs.am. Staff accounts and office mailboxes are excluded.
 export async function studentAddresses(deps: PolicyDeps, applicationId: string): Promise<Set<string> | null> {
-  const [apps, studs] = await Promise.all([
-    rest(deps, `applications?select=email,institutional_email,username,payload&id=eq.${applicationId}&limit=1`),
+  const [apps, studs, staff] = await Promise.all([
+    rest(deps, `applications?select=email,institutional_email,username&id=eq.${applicationId}&limit=1`),
     rest(deps, `students?select=email,metadata&application_id=eq.${applicationId}&limit=5`),
+    rest(deps, 'admin_users?select=email&limit=1000'),
   ])
-  if (apps === null || studs === null) return null
+  if (apps === null || studs === null || staff === null) return null
+  const staffSet = new Set((staff as Record<string, unknown>[]).map((r) => lower(r.email)).filter(Boolean))
   const out = new Set<string>()
-  const add = (v: unknown) => { const a = lower(v); if (a.includes('@')) out.add(a) }
+  const isCampus = (a: string) => a.endsWith('@acnhs.am')
+  const addCampus = (v: unknown) => { const a = lower(v); if (a.includes('@') && isCampus(a)) out.add(a) }
+  const addPersonal = (v: unknown) => { const a = lower(v); if (a.includes('@') && !isCampus(a)) out.add(a) }
   const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
   for (const a of apps as Record<string, unknown>[]) {
-    add(a.email); add(a.institutional_email)
-    const p = obj(a.payload)
-    add(p.institutionalEmail); add(obj(p.studentPortal).institutionalEmail)
+    addPersonal(a.email)
+    addCampus(a.institutional_email)
     const u = lower(a.username)
-    if (u && !u.includes('@')) out.add(`${u}@acnhs.am`); else add(u)
+    if (u && !u.includes('@')) out.add(`${u}@acnhs.am`); else addCampus(u)
   }
   for (const s of studs as Record<string, unknown>[]) {
-    add(s.email)
+    const e = lower(s.email)
+    if (isCampus(e)) addCampus(e); else addPersonal(e)
     const m = obj(s.metadata)
-    add(m.institutional_email); add(obj(m.portal).institutional_email)
+    addCampus(m.institutional_email); addCampus(obj(m.portal).institutional_email)
+  }
+  for (const a of [...out]) {
+    const local = a.slice(0, a.indexOf('@'))
+    if (staffSet.has(a) || (isCampus(a) && RESERVED_LOCAL.has(local))) out.delete(a)
   }
   return out
 }

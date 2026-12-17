@@ -28,9 +28,9 @@ const HASH_RE = /^[0-9a-f]{64}$/i
 const DEFAULT_ORIGINS = ['https://www.acnhs.am', 'https://acnhs.am', 'http://localhost:8000', 'http://127.0.0.1:8000', 'null']
 
 // Exactly what the login pages used to read (without password_hash)
-const PROFILE_COLS = 'id,name,email,username,role,permissions,email_permissions,signature,title,phone_ext,status'
+const PROFILE_COLS = 'id,name,email,username,role,permissions,email_permissions,signature,title,phone_ext,status,is_primary'
 // Everything admin-users.html used to read with select('*'), minus password_hash
-const LIST_COLS = 'id,name,email,username,role,title,phone_ext,signature,status,permissions,email_permissions,forward_enabled,forward_to_email,created_at,updated_at,last_login'
+const LIST_COLS = 'id,name,email,username,role,title,phone_ext,signature,status,permissions,email_permissions,forward_enabled,forward_to_email,created_at,updated_at,last_login,is_primary'
 const WRITABLE = ['name', 'username', 'role', 'title', 'phone_ext', 'email', 'signature', 'status', 'permissions', 'email_permissions', 'password_hash', 'forward_enabled', 'forward_to_email']
 
 const failures = new Map<string, number[]>()   // login brute-force throttle, per instance
@@ -116,6 +116,42 @@ async function findAdminByIdentifier(deps: Deps, identifier: string): Promise<Ro
 // from the admin's point of view, including "ACTIVE STUDENT" records that were never enrolled.
 export function isEnrolledStatus(status: string): boolean {
   return status.trim().toLowerCase().includes('enroll')
+}
+
+// ── Authorization: the permission keys set in User Management are enforced here, not only in the pages ──
+// is_primary (supabase/admin-permissions.sql) marks the owner account; it cannot be set through this API.
+const isPrimary = (r: Row): boolean => r.is_primary === true
+// Permission objects compared by their granted keys only (key order and explicit false values do not matter)
+const canon = (v: unknown): string => JSON.stringify(Object.keys(v && typeof v === 'object' ? v as Record<string, unknown> : {}).filter((k) => (v as Record<string, unknown>)[k] === true).sort())
+const permsOf = (r: Row): Record<string, unknown> => (r.permissions && typeof r.permissions === 'object' ? r.permissions as Record<string, unknown> : {})
+export const hasPerm = (r: Row, ...keys: string[]): boolean => isPrimary(r) || keys.some((k) => permsOf(r)[k] === true)
+
+// Which permission each management action needs (any one of the listed keys)
+export const ACTION_PERMS: Record<string, string[]> = {
+  'users-list': ['manage_users'], 'users-get': ['manage_users'], 'users-create': ['manage_users'], 'users-update': ['manage_users'], 'users-delete': ['manage_users'],
+  'students-list': ['manage_users'], 'student-login-set': ['manage_users'],
+  'student-credentials-get': ['edit_students', 'edit_applications', 'manage_users'], 'student-credentials-set': ['edit_students', 'edit_applications', 'manage_users'],
+  'teacher-set-password': ['manage_users', 'manage_courses'],
+  'rehash-passwords': [],   // primary only
+}
+
+// A change another admin may not make: touching the primary account, editing one's own role/permissions/status,
+// creating a super admin, or granting a permission one does not hold. Returns the reason, or null when allowed.
+export function escalationReason(me: Row, target: Row | null, data: Row, action: string): string | null {
+  if (isPrimary(me)) return null
+  if (target && isPrimary(target)) return 'Only the primary administrator can change or remove the primary administrator account'
+  if (action === 'users-delete') return target && String(target.id) === String(me.id) ? 'You cannot delete your own account' : null
+  const self = target && String(target.id) === String(me.id)
+  if (self && (['role', 'status'].some((k) => k in data && String(data[k] ?? '') !== String(target![k] ?? '')) ||
+      ('permissions' in data && canon(data.permissions) !== canon(target!.permissions)))) return 'You cannot change your own role, permissions or status'
+  if (typeof data.role === 'string' && /super/i.test(data.role)) return 'Only the primary administrator can create a super administrator'
+  if ('permissions' in data) {
+    const wanted = data.permissions && typeof data.permissions === 'object' ? data.permissions as Record<string, unknown> : {}
+    const mine = permsOf(me)
+    const extra = Object.keys(wanted).filter((k) => wanted[k] === true && mine[k] !== true)
+    if (extra.length) return `You cannot grant permissions you do not have (${extra.join(', ')})`
+  }
+  return null
 }
 
 function publicProfile(row: Row): Row {
@@ -261,6 +297,11 @@ export async function handleAdminAuth(req: Request, deps: Deps): Promise<Respons
   if (!Array.isArray(meRes.data) || !meRes.data.length) return reply({ ok: false, code: 'unauthorized', error: 'Please sign in again' }, 401, cors)
   const me = meRes.data[0] as Row
 
+  const needed = ACTION_PERMS[body.action]
+  if (needed && !(needed.length ? hasPerm(me, ...needed) : isPrimary(me))) {
+    return reply({ ok: false, code: 'forbidden', error: 'Your account does not have permission for this action' }, 403, cors)
+  }
+
   switch (body.action) {
     case 'me':
       return reply({ ok: true, user: me }, 200, cors)
@@ -303,12 +344,19 @@ export async function handleAdminAuth(req: Request, deps: Deps): Promise<Respons
       // stored salted and slow, never as the bare SHA-256 the page sent
       if (typeof data.password_hash === 'string') data.password_hash = await hashSecret(data.password_hash.toLowerCase())
       if (body.action === 'users-create') {
+        const why = escalationReason(me, null, data, body.action)
+        if (why) return reply({ ok: false, code: 'forbidden', error: why }, 403, cors)
         const r = await rest(deps, 'admin_users', { method: 'POST', body: JSON.stringify([data]) })
         return r.ok ? reply({ ok: true, user: Array.isArray(r.data) ? publicProfile((r.data as Row[])[0] || {}) : null }, 200, cors) : dbError(r.data, r.status, cors)
       }
       const id = String(body.id || '')
       if (!UUID_RE.test(id)) return reply({ ok: false, code: 'bad_request', error: 'Invalid id' }, 400, cors)
       if (!Object.keys(data).length) return reply({ ok: false, code: 'bad_request', error: 'Nothing to update' }, 400, cors)
+      const target = await rest(deps, `admin_users?select=id,is_primary,role,status,permissions&id=eq.${encodeURIComponent(id)}&limit=1`)
+      if (!target.ok) return dbError(target.data, target.status, cors)
+      if (!Array.isArray(target.data) || !target.data.length) return reply({ ok: false, code: 'not_found', error: 'User not found' }, 404, cors)
+      const why = escalationReason(me, target.data[0] as Row, data, body.action)
+      if (why) return reply({ ok: false, code: 'forbidden', error: why }, 403, cors)
       const r = await rest(deps, `admin_users?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) })
       if (!r.ok) return dbError(r.data, r.status, cors)
       return Array.isArray(r.data) && r.data.length ? reply({ ok: true, user: publicProfile(r.data[0] as Row) }, 200, cors) : reply({ ok: false, code: 'not_found', error: 'User not found' }, 404, cors)
@@ -317,6 +365,11 @@ export async function handleAdminAuth(req: Request, deps: Deps): Promise<Respons
     case 'users-delete': {
       const id = String(body.id || '')
       if (!UUID_RE.test(id)) return reply({ ok: false, code: 'bad_request', error: 'Invalid id' }, 400, cors)
+      const target = await rest(deps, `admin_users?select=id,is_primary&id=eq.${encodeURIComponent(id)}&limit=1`)
+      if (!target.ok) return dbError(target.data, target.status, cors)
+      if (!Array.isArray(target.data) || !target.data.length) return reply({ ok: false, code: 'not_found', error: 'User not found' }, 404, cors)
+      const why = escalationReason(me, target.data[0] as Row, {}, body.action)
+      if (why) return reply({ ok: false, code: 'forbidden', error: why }, 403, cors)
       const r = await rest(deps, `admin_users?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' })
       if (!r.ok) return dbError(r.data, r.status, cors)
       return Array.isArray(r.data) && r.data.length ? reply({ ok: true }, 200, cors) : reply({ ok: false, code: 'not_found', error: 'User not found' }, 404, cors)
