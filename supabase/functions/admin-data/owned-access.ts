@@ -7,6 +7,7 @@
 // The scope is appended by the gateway; inserted rows must name the signed-in person themselves.
 
 import type { Decision, GradeDeps } from './grade-access.ts'
+import { columnsParamOk } from './columns-param.ts'
 
 type Row = Record<string, unknown>
 export const OWNED_TABLES = new Set(['enrollment_questionnaires', 'student_form_submissions'])
@@ -57,7 +58,7 @@ export async function ownedAccess(
 ): Promise<Decision | null> {
   const read = READ.has(method)
   for (const v of params.getAll('select')) if (/[()]/.test(v)) return refuse('Embedded selects are not available for this account')
-  if (params.has('columns')) return refuse('Not allowed')
+  if (!columnsParamOk(params, body)) return refuse('Not allowed')
   if (role === 'viewer') return read ? { ok: true, filters: [] } : refuse('This account is read-only')
   if (role === 'teacher') return read ? NOTHING : refuse('Not allowed')
 

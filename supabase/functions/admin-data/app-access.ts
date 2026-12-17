@@ -9,6 +9,7 @@
 // and e-mail. The tables that are only read in public (reference data, live class links, call presence) are written here and read directly.
 
 import type { Decision, GradeDeps } from './grade-access.ts'
+import { columnsParamOk } from './columns-param.ts'
 
 type Row = Record<string, unknown>
 export type AppRole = 'student' | 'teacher' | 'viewer'
@@ -130,7 +131,7 @@ export async function appAccess(
   const rule = RULES[table]
   if (!rule) return refuse('Not allowed')
   for (const v of params.getAll('select')) if (/[()]/.test(v)) return refuse('Embedded selects are not available for this account')
-  if (params.has('columns')) return refuse('Not allowed')
+  if (!columnsParamOk(params, body)) return refuse('Not allowed')
   const read = READ.has(method)
 
   if (role === 'viewer') {

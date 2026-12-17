@@ -1203,6 +1203,27 @@
       try { state.broadcastChannel.send(payload); } catch (_) {}
     }
 
+    // What a participant's tile plays: their shared screen while they present (otherwise their camera), plus their microphone.
+    // (A <video> shows only one video track, so camera and screen must not be in the same stream.)
+    function rebuildRemoteStream(participant, leaving) {
+      const uid = participant.identity;
+      const S = LivekitClient.Track.Source;
+      const live = [...participant.trackPublications.values()]
+        .map(p => ({ source: p.source, kind: p.kind, mst: p.track && p.track.mediaStreamTrack }))
+        .filter(p => p.mst && p.mst !== leaving && p.mst.readyState !== 'ended');
+      const screen = live.find(p => p.kind === 'video' && p.source === S.ScreenShare);
+      const camera = live.find(p => p.kind === 'video' && p.source !== S.ScreenShare);
+      const mic = live.find(p => p.kind === 'audio' && p.source !== S.ScreenShareAudio);
+      const tracks = [(screen || camera || {}).mst, (mic || {}).mst].filter(Boolean);
+      const current = state.remoteStreams[uid];
+      const same = current && current.getTracks().length === tracks.length && tracks.every(t => current.getTracks().includes(t));
+      if (!same) {
+        if (!tracks.length) { detachSpeakingDetection(uid); delete state.remoteStreams[uid]; }
+        else { state.remoteStreams[uid] = new MediaStream(tracks); attachSpeakingDetection(uid, state.remoteStreams[uid]); }
+      }
+      updateVideoGrid();
+    }
+
     async function setupWebRTC() {
       if (!db || !state.sessionCode) return;
       if (state.livekitRoom) return; // already set up
@@ -1228,25 +1249,34 @@
       const room = new LivekitClient.Room({ adaptiveStream: true, dynacast: true });
       state.livekitRoom = room;
 
-      room.on(LivekitClient.RoomEvent.TrackSubscribed, (track, _pub, participant) => {
-        const uid = participant.identity;
-        if (!state.remoteStreams[uid]) state.remoteStreams[uid] = new MediaStream();
-        state.remoteStreams[uid].addTrack(track.mediaStreamTrack);
-        attachSpeakingDetection(uid, state.remoteStreams[uid]);
-        updateVideoGrid();
-      });
+      room.on(LivekitClient.RoomEvent.TrackSubscribed, (_track, _pub, participant) => rebuildRemoteStream(participant));
+      room.on(LivekitClient.RoomEvent.TrackUnsubscribed, (track, _pub, participant) => rebuildRemoteStream(participant, track.mediaStreamTrack));
+      // A presenter starting or stopping their camera/screen while already subscribed
+      room.on(LivekitClient.RoomEvent.TrackMuted, (_pub, participant) => { if (participant !== room.localParticipant) rebuildRemoteStream(participant); });
+      room.on(LivekitClient.RoomEvent.TrackUnmuted, (_pub, participant) => { if (participant !== room.localParticipant) rebuildRemoteStream(participant); });
 
-      room.on(LivekitClient.RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
-        const uid = participant.identity;
-        if (state.remoteStreams[uid]) {
-          state.remoteStreams[uid].removeTrack(track.mediaStreamTrack);
-          if (!state.remoteStreams[uid].getTracks().length) {
-            detachSpeakingDetection(uid);
-            delete state.remoteStreams[uid];
-          }
-        }
+      // Connection quality: LiveKit retries short drops itself; say so, and rejoin after a drop it could not recover from
+      room.on(LivekitClient.RoomEvent.Reconnecting, () => showNotice('Connection unstable — reconnecting…'));
+      room.on(LivekitClient.RoomEvent.Reconnected, () => { state._lkRetries = 0; showNotice('Reconnected.'); });
+      room.on(LivekitClient.RoomEvent.Disconnected, (reason) => {
+        if (state.livekitRoom !== room) return;
+        state.livekitRoom = null;
+        Object.keys(state.remoteStreams).forEach(uid => detachSpeakingDetection(uid));
+        state.remoteStreams = {};
         updateVideoGrid();
+        const R = LivekitClient.DisconnectReason || {};
+        const final = [R.CLIENT_INITIATED, R.DUPLICATE_IDENTITY, R.PARTICIPANT_REMOVED, R.ROOM_DELETED].includes(reason);
+        if (final || !state.sessionId) {
+          if (reason === R.DUPLICATE_IDENTITY) showNotice('You joined this class from another window or device, so this one was disconnected.');
+          return;
+        }
+        state._lkRetries = (state._lkRetries || 0) + 1;
+        if (state._lkRetries > 6) { showNotice('Lost connection to the video server. Please refresh the page.'); return; }
+        const wait = Math.min(20000, 2000 * state._lkRetries);
+        showNotice(`Connection lost — rejoining in ${Math.round(wait / 1000)} s…`);
+        setTimeout(() => { if (state.sessionId && !state.livekitRoom) setupWebRTC(); }, wait);
       });
+      room.on(LivekitClient.RoomEvent.Connected, () => { state._lkRetries = 0; });
 
       room.on(LivekitClient.RoomEvent.ParticipantDisconnected, (participant) => {
         const uid = participant.identity;
@@ -1274,6 +1304,17 @@
         const audioTrack = state.localStream.getAudioTracks()[0];
         if (videoTrack) await room.localParticipant.publishTrack(videoTrack, { source: LivekitClient.Track.Source.Camera });
         if (audioTrack) await room.localParticipant.publishTrack(audioTrack, { source: LivekitClient.Track.Source.Microphone });
+      }
+
+      // A microphone or camera that stops (unplugged headset, another app took it): tell the person instead of going silent
+      if (state.localStream) {
+        state.localStream.getTracks().forEach(t => {
+          if (t._acnhsWatch) return;
+          t._acnhsWatch = true;
+          t.addEventListener('ended', () => showNotice(t.kind === 'audio'
+            ? 'Your microphone stopped working. Check that it is connected, then refresh the page to rejoin.'
+            : 'Your camera stopped working. Check that it is connected, then refresh the page to rejoin.'));
+        });
       }
 
       // ── Broadcast channel for chat / hand-status / session-ended ──

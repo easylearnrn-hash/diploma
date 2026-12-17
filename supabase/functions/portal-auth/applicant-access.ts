@@ -32,10 +32,10 @@ export function loginFilters(identifier: string, mode: LoginMode): string[] {
       `control_number=eq.${q(upper)}`, `control_number=eq.${q(trimmed)}`, `payload->>username=eq.${q(lower)}`, `payload->>username=eq.${q(trimmed)}`]
     return [...new Set(list)]
   }
-  if (mode === 'videocall') return [`email=eq.${q(lower)}`, `username=eq.${q(lower)}`, `payload->>institutionalEmail=eq.${q(lower)}`]
+  if (mode === 'videocall') return [`email=eq.${q(lower)}`, `username=eq.${q(lower)}`, `institutional_email=eq.${q(lower)}`, `payload->>institutionalEmail=eq.${q(lower)}`]
   const domain = INSTITUTIONAL_DOMAINS.find((d) => lower.endsWith(d))
   if (!domain) return []
-  const list = [`username=eq.${q(lower)}`, `email=eq.${q(lower)}`]
+  const list = [`username=eq.${q(lower)}`, `institutional_email=eq.${q(lower)}`, `email=eq.${q(lower)}`]
   const prefix = lower.slice(0, lower.length - domain.length)
   if (PREFIX_RE.test(prefix)) {
     list.push(`username=eq.${q(prefix)}`, `username=ilike.${q(prefix.replace(/_/g, '\\_') + '.%')}`, `payload->>username=ilike.${q(prefix.replace(/_/g, '\\_') + '%')}`)

@@ -423,3 +423,14 @@ Deno.test('learning/finance tables: own rows for students, staff views for teach
   assertEquals([adm.res.status, adm.upstream[0].url.search], [200, '?id=eq.1'])
   lookupRows = () => undefined
 })
+
+Deno.test('inserts as supabase-js sends them (?columns=) work; a listed column missing from the body is refused', async () => {
+  clearGradeCaches(); clearAppCache()
+  const cols = 'columns=%22session_id%22%2C%22host_user_id%22%2C%22status%22'
+  const ok = await send('video_call_sessions', { teacher: T1, method: 'POST', query: cols, body: [{ session_id: 's1', host_user_id: T1, status: 'live' }] })
+  assertEquals(ok.res.status, 200)
+  const sneaky = await send('video_call_sessions', { teacher: T1, method: 'POST', query: cols + '%2C%22room_code%22', body: [{ session_id: 's1', host_user_id: T1, status: 'live' }] })
+  assertEquals(sneaky.res.status, 403)
+  const q = await send('enrollment_questionnaires', { headers: { 'x-portal-token': await signPortalToken(SECRET, { id: APP1, role: 'applicant' }) }, method: 'POST', query: 'columns=%22application_id%22%2C%22questionnaire_data%22', body: [{ application_id: APP1, questionnaire_data: {} }] })
+  assertEquals(q.res.status, 200)
+})
