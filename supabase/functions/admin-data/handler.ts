@@ -16,6 +16,8 @@ import { verifyAdminToken } from '../_shared/admin-token.ts'
 import { studentAddresses, verifyPortalToken } from '../_shared/send-policy.ts'
 import { actorHeader, GRADE_TABLES, gradeAccess, type GradeRole } from './grade-access.ts'
 import { IDENTITY_TABLES, identityAccess } from './identity-access.ts'
+import { OWNED_TABLES, type OwnedRole, ownedAccess } from './owned-access.ts'
+import { storageAccess } from './storage-access.ts'
 
 export type Env = (name: string) => string | undefined
 
@@ -44,13 +46,55 @@ export const ADMIN_TABLES = new Set([
 
 // Tables that signed-in students (and the test viewer) may also use, under the rules in portalAllows()
 export const PORTAL_TABLES = new Set(['email_history'])
-// Tables whose reads (GET/HEAD) go through the gateway for admins only; the browser still inserts into them directly
+// Tables whose reads (GET/HEAD) go through the gateway for admins only
 export const ADMIN_READ_TABLES = new Set(['user_activity_log'])
+// Log tables any signed-in person may add lines to (POST only). The gateway keeps the known columns, shortens long text and
+// records who really wrote the line: the page cannot write a line in somebody else's name. The public key cannot insert any more.
+export const LOG_TABLES = new Set(['user_activity_log'])
+const LOG_TEXT = ['action_type', 'action_category', 'action_description', 'target_type', 'target_id', 'target_name', 'user_agent', 'session_id']
+const LOG_JSON = ['old_value', 'new_value', 'metadata']
+const LOG_MAX_ROWS = 20
+
+const clip = (v: unknown, n: number): string | null => (v == null ? null : String(v).slice(0, n))
+
+function jsonOrNull(v: unknown): unknown {
+  if (v == null) return null
+  let out = v
+  if (typeof v === 'string') { try { out = JSON.parse(v) } catch (_e) { out = { value: v } } }
+  const text = JSON.stringify(out)
+  return text && text.length <= 20_000 ? out : { truncated: true }
+}
+
+// Rebuild the log lines from the page: known columns only, identity from the signed session
+export function cleanLogRows(raw: unknown, who: { role: string; id: string; email: string; name?: string }, ownEmails: Set<string> | null): Record<string, unknown>[] | null {
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : null
+  if (!list || !list.length || list.length > LOG_MAX_ROWS) return null
+  const rows: Record<string, unknown>[] = []
+  for (const item of list) {
+    if (!item || typeof item !== 'object') return null
+    const r = item as Record<string, unknown>
+    const out: Record<string, unknown> = {}
+    for (const k of LOG_TEXT) out[k] = clip(r[k], k === 'action_description' ? 1000 : k === 'user_agent' ? 400 : 200)
+    for (const k of LOG_JSON) out[k] = jsonOrNull(r[k])
+    if (!out.action_type || !out.action_category || !out.action_description) return null
+    const given = String(r.user_email || '').trim().toLowerCase()
+    const email = who.role === 'admin' ? who.email.toLowerCase() : ownEmails && ownEmails.has(given) ? given : `${who.role}:${who.id}`
+    out.user_email = email
+    out.user_name = who.role === 'admin' ? (clip(r.user_name, 200) || email) : (ownEmails && ownEmails.has(given) ? clip(r.user_name, 200) || email : email)
+    const meta = out.metadata && typeof out.metadata === 'object' && !Array.isArray(out.metadata) ? out.metadata as Record<string, unknown> : {}
+    out.metadata = { ...meta, actor: { role: who.role, id: who.id } }
+    if (who.role === 'admin') out.user_id = who.id
+    rows.push(out)
+  }
+  return rows
+}
 // Tables everyone may still read directly, but only admins may change: who teaches a course (courses.teacher_id), who is
 // enrolled (course_enrollments, student_groups) and teacher accounts. These decide what a teacher may grade.
 export const ADMIN_WRITE_TABLES = new Set(['courses', 'course_enrollments', 'student_groups', 'teachers', 'academic_semesters', 'course_offerings', 'teacher_group_assignments', 'certificates'])
 // Grade and attendance tables (GRADE_TABLES in grade-access.ts): admins, teachers (own offerings), students (own records), the viewer (read)
 // applications / students (IDENTITY_TABLES in identity-access.ts): admins everything, students their own record, viewer read, teachers their rosters
+// enrollment_questionnaires / student_form_submissions (OWNED_TABLES in owned-access.ts): admins everything, students/applicants their own
+// Portal token roles: student, teacher, viewer, and applicant (a 2-hour session for one application, from portal-auth applicant-open)
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -196,15 +240,18 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
   const tail = at >= 0 ? u.pathname.slice(at + marker.length) : ''
   const table = decodeURIComponent(tail.split('/')[0] || '')
   const readOnly = req.method === 'GET' || req.method === 'HEAD'
-  const known = ADMIN_TABLES.has(table) || PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table) ||
-    (ADMIN_READ_TABLES.has(table) && readOnly) || (ADMIN_WRITE_TABLES.has(table) && !readOnly)
-  if (!known || tail.split('/').filter(Boolean).length !== 1) return fail(403, 'table_not_available', 'This table is not available through the admin gateway', cors)
+  const logWrite = LOG_TABLES.has(table) && req.method === 'POST'
+  // /admin-data/__storage/<storage path>: signed links to private documents, and removing files (storage-access.ts)
+  const storagePath = tail.startsWith('__storage/') ? tail.slice('__storage/'.length) : null
+  const known = storagePath !== null || ADMIN_TABLES.has(table) || PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table) ||
+    (ADMIN_READ_TABLES.has(table) && readOnly) || (ADMIN_WRITE_TABLES.has(table) && !readOnly) || logWrite || OWNED_TABLES.has(table)
+  if (!known || (storagePath === null && tail.split('/').filter(Boolean).length !== 1)) return fail(403, 'table_not_available', 'This table is not available through the admin gateway', cors)
 
   const secret = env('ADMIN_TOKEN_SECRET')
   if (!secret || secret.length < 32) return fail(503, 'not_configured', 'Admin authentication is not configured', cors)
 
   // Who is asking: an active admin, or (for PORTAL_TABLES only) a signed-in student / the test viewer
-  let role: 'admin' | 'student' | 'viewer' | 'teacher' | null = null
+  let role: 'admin' | 'student' | 'viewer' | 'teacher' | 'applicant' | null = null
   let subject = ''
   let adminEmail = ''
   const adminToken = req.headers.get('x-admin-token')
@@ -216,10 +263,11 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
       if (active) { role = 'admin'; subject = claims.sub; adminEmail = String(claims.email || '') }
     }
   }
-  if (!role && (PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table))) {
+  if (!role && (PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table) || OWNED_TABLES.has(table) || logWrite || storagePath !== null)) {
     const p = await verifyPortalToken(secret, req.headers.get('x-portal-token'), now)
-    const roles = GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table) ? ['student', 'viewer', 'teacher'] : ['student', 'viewer']
-    if (p && UUID_RE.test(p.sub) && roles.includes(p.role)) { role = p.role as 'student' | 'viewer' | 'teacher'; subject = p.sub }
+    const roles = IDENTITY_TABLES.has(table) || OWNED_TABLES.has(table) || logWrite || storagePath !== null ? ['student', 'viewer', 'teacher', 'applicant']
+      : GRADE_TABLES.has(table) ? ['student', 'viewer', 'teacher'] : ['student', 'viewer']
+    if (p && UUID_RE.test(p.sub) && roles.includes(p.role)) { role = p.role as 'student' | 'viewer' | 'teacher' | 'applicant'; subject = p.sub }
   }
   if (!role) return fail(401, 'unauthorized', 'Session required', cors)
 
@@ -227,6 +275,30 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
   if (declared > MAX_BODY_BYTES) return fail(413, 'too_large', 'Request too large', cors)
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer()
   if (body && body.byteLength > MAX_BODY_BYTES) return fail(413, 'too_large', 'Request too large', cors)
+
+  if (storagePath !== null) {
+    const answer = await storageAccess(storagePath, req.method, body, role, subject, deps, now, cors,
+      () => (role === 'student' ? ownAddresses(deps, subject, now) : Promise.resolve(null)))
+    return answer ?? fail(503, 'auth_unavailable', 'Could not verify access', cors)
+  }
+
+  if (logWrite) {
+    let parsed: unknown = null
+    try { parsed = JSON.parse(new TextDecoder().decode(body)) } catch (_e) { return fail(400, 'bad_request', 'Invalid JSON body', cors) }
+    const own = role === 'student' ? await ownAddresses(deps, subject, now) : null
+    const rows = cleanLogRows(parsed, { role, id: subject, email: adminEmail }, own)
+    if (!rows) return fail(400, 'bad_request', 'Invalid log entry', cors)
+    const url = env('SUPABASE_URL')
+    const key = env('SUPABASE_SERVICE_ROLE_KEY')
+    if (!url || !key) return fail(503, 'not_configured', 'Database access is not configured', cors)
+    let res: Response
+    try {
+      res = await deps.fetchFn(`${url}/rest/v1/${table}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: new TextEncoder().encode(JSON.stringify(rows)) })
+    } catch (_e) {
+      return fail(502, 'upstream_unreachable', 'Could not reach the database', cors)
+    }
+    return new Response(null, { status: res.ok ? 201 : res.status, headers: { ...cors, 'Cache-Control': 'no-store' } })
+  }
 
   // Extra filters the gateway adds to the request (never taken from the page), and who is changing grades (for the audit log)
   const extra: [string, string][] = []
@@ -241,7 +313,15 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
     extra.push(...d.filters)
     actor = d.actor || null
   } else if (role !== 'admin' && IDENTITY_TABLES.has(table)) {
-    const d = await identityAccess(table, role as 'student' | 'viewer' | 'teacher', subject, req.method, u.searchParams, body, deps, now)
+    const d = await identityAccess(table, role as 'student' | 'viewer' | 'teacher' | 'applicant', subject, req.method, u.searchParams, body, deps, now)
+    if (d === null) return fail(503, 'auth_unavailable', 'Could not verify access', cors)
+    if (!d.ok) return fail(d.status, d.code, d.message, cors)
+    if (d.empty) {
+      return new Response(req.method === 'HEAD' ? null : '[]', { status: 200, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'content-range': '*/0' } })
+    }
+    extra.push(...d.filters)
+  } else if (role !== 'admin' && OWNED_TABLES.has(table)) {
+    const d = await ownedAccess(table, role as OwnedRole, subject, req.method, u.searchParams, body, deps)
     if (d === null) return fail(503, 'auth_unavailable', 'Could not verify access', cors)
     if (!d.ok) return fail(d.status, d.code, d.message, cors)
     if (d.empty) {

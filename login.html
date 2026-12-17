@@ -563,13 +563,18 @@ body{
     <button class="modal-close" onclick="closeDocumentUploadModal()">&times;</button>
     <div class="modal-header" style="margin-bottom:24px;">
       <h2>Upload Requested Documents</h2>
-      <p>Please provide your Control Number so we can attach the files to the correct application.</p>
+      <p>Enter your Control Number and date of birth so we can attach the files to the correct application.</p>
     </div>
 
     <form id="documentUploadForm">
       <div class="form-group">
         <label for="uploadControlNumber">Control Number</label>
         <input type="text" id="uploadControlNumber" name="uploadControlNumber" placeholder="ACNHS-CTRL-0001" required>
+      </div>
+
+      <div class="form-group">
+        <label for="uploadDateOfBirth">Date of birth <span style="color:var(--text-muted);font-weight:400;">(confirms it is your application)</span></label>
+        <input type="date" id="uploadDateOfBirth" name="uploadDateOfBirth" required autocomplete="bday">
       </div>
 
       <div class="form-group">
@@ -1003,24 +1008,16 @@ document.getElementById('applicationLoginForm').addEventListener('submit', async
     // Hash the provided password using SHA-256
     const passwordHash = await hashPassword(password);
     
-    const application = await fetchApplicationForStatusLogin(supabase, username);
-
-    if (!application) {
-      throw new Error('Invalid username or password');
-    }
-
-    // The password is checked on the server; the stored hash never reaches the browser
-    const check = await PortalAuth.verifyStudent(application.id, passwordHash, 'application');
+    // The account is looked up and the password checked on the server; the record comes back only when the password is right
+    const check = await PortalAuth.studentLogin(username, passwordHash, 'application');
     if (!check.ok) {
       if (check.reason === 'application_disabled') throw new Error(check.message);
       throw new Error(check.reason === 'too_many_attempts' ? check.message : 'Login is temporarily unavailable. Please try again in a moment.');
     }
-    if (!check.hasCredentials) {
-      throw new Error('This application does not have login credentials yet. Please contact admissions so we can regenerate them.');
-    }
-    if (!check.match) {
+    if (!check.match || !check.application) {
       throw new Error('Invalid username or password');
     }
+    const application = check.application;
     if (check.mustChange) {
       // temporary password: the student creates their own before continuing
       const changed = await PortalAuth.promptNewPassword({ applicationId: application.id, currentPassword: password, scope: 'application' });
@@ -1043,12 +1040,7 @@ document.getElementById('applicationLoginForm').addEventListener('submit', async
     sessionStorage.setItem('applicationId', application.id);
 
     if (isEnrollmentLockedStatus(application.status)) {
-      let studentRecord = null;
-      try {
-        studentRecord = await fetchLinkedStudentRecord(supabase, application);
-      } catch (studentLookupError) {
-        console.warn('⚠️ Failed to load linked student record for enrolled applicant:', studentLookupError);
-      }
+      const studentRecord = check.student || null;
 
       const campusEmail = deriveInstitutionalEmail(application, studentRecord) ||
         deriveCampusEmailFromNames(application, studentRecord) ||
@@ -1156,35 +1148,29 @@ async function authenticateStudentPortalLogin(supabase, email, password, submitB
     throw createStudentLoginError('Please enter your campus or personal email address.', 'STUDENT_NOT_FOUND');
   }
 
+  if (!isInstitutionalEmail(normalizedEmail)) {
+    throw createStudentLoginError('Please sign in with your @acnhs.am campus email. Applicants who have not enrolled yet use the Application Status tab.', 'STUDENT_NOT_FOUND');
+  }
+
   const passwordHash = await hashPassword(password);
-  const application = await fetchApplicationByEmailOrPortalFields(supabase, normalizedEmail);
-
-  if (!application) {
-    if (isInstitutionalEmail(normalizedEmail)) {
-      throw createStudentLoginError('Your campus login has not been provisioned yet. Please wait for the enrollment team to issue your student portal access.', 'STUDENT_NOT_FOUND');
-    }
-    throw createStudentLoginError('We could not find a student account with that email. Double-check the spelling or use the Application Status tab.', 'STUDENT_NOT_FOUND');
-  }
-
-  if (!isStudentPortalEligibleStatus(application.status)) {
-    throw Object.assign(
-      createStudentLoginError('Your enrollment is still in progress. Please continue through the Application Status tab until you receive your campus login.', 'STUDENT_NOT_ENROLLED'),
-      { status: application.status }
-    );
-  }
-
-  // The password is checked on the server; the stored hash never reaches the browser
-  const check = await PortalAuth.verifyStudent(application.id, passwordHash);
+  // The account is looked up and the password checked on the server; the record comes back only when the password is right
+  // (an unknown e-mail and a wrong password get the same answer)
+  const check = await PortalAuth.studentLogin(normalizedEmail, passwordHash, 'portal');
   if (!check.ok) {
     if (check.reason === 'account_disabled') throw createStudentLoginError(check.message, 'STUDENT_ACCOUNT_DISABLED');
     throw createStudentLoginError(check.reason === 'too_many_attempts' ? check.message : 'Login is temporarily unavailable. Please try again in a moment.', 'STUDENT_AUTH_UNAVAILABLE');
   }
-  if (!check.hasCredentials) {
-    throw createStudentLoginError('Your student portal password has not been provisioned yet. Please contact admissions to regenerate your credentials.', 'STUDENT_PASSWORD_MISSING');
+  if (!check.match || !check.application) {
+    throw createStudentLoginError('Incorrect email or password. Please try again or request a reset from admissions.', 'STUDENT_INVALID_PASSWORD');
   }
+  const application = check.application;
 
-  if (!check.match) {
-    throw createStudentLoginError('Incorrect password. Please try again or request a reset from admissions.', 'STUDENT_INVALID_PASSWORD');
+  if (!isStudentPortalEligibleStatus(application.status)) {
+    PortalAuth.clear();
+    throw Object.assign(
+      createStudentLoginError('Your enrollment is still in progress. Please continue through the Application Status tab until you receive your campus login.', 'STUDENT_NOT_ENROLLED'),
+      { status: application.status }
+    );
   }
 
   if (check.mustChange) {
@@ -1199,8 +1185,8 @@ async function authenticateStudentPortalLogin(supabase, email, password, submitB
     submitBtn.textContent = 'Opening student portal...';
   }
 
-  // Fetch linked student record for complete profile data
-  const studentRecord = await fetchLinkedStudentRecord(supabase, application);
+  // Linked student record for complete profile data (returned by the sign-in; read again through the session if missing)
+  const studentRecord = check.student || await fetchLinkedStudentRecord(supabase, application).catch(() => null);
 
   persistStudentPortalSession(application, { 
     loginEmail: normalizedEmail,
@@ -1213,71 +1199,6 @@ async function authenticateStudentPortalLogin(supabase, email, password, submitB
   }, 900);
 
   return true;
-}
-
-async function fetchApplicationByEmailOrPortalFields(supabase, email) {
-  if (!supabase || !email) return null;
-  const selectFields = 'id, reference_number, applicant_name, status, username, email, payload';
-  const normalizedEmail = email.toLowerCase().trim();
-
-  let data, error;
-
-  // For institutional emails (@acnhs.am etc.), do the prefix-username lookup FIRST
-  // before any slow JSONB queries that may timeout.
-  if (isInstitutionalEmail(normalizedEmail)) {
-    // Exact email → username match
-    ({ data, error } = await supabase
-      .from('applications')
-      .select(selectFields)
-      .eq('username', normalizedEmail)
-      .limit(1));
-    if (!error && data && data.length > 0) return data[0];
-
-    // Exact email → email column match
-    ({ data, error } = await supabase
-      .from('applications')
-      .select(selectFields)
-      .eq('email', normalizedEmail)
-      .limit(1));
-    if (!error && data && data.length > 0) return data[0];
-
-    // Derive the username prefix: strip the @domain part
-    // e.g. m.mkhitaryan@acnhs.am → "m.mkhitaryan"
-    const domainMatch = INSTITUTIONAL_EMAIL_DOMAINS.find(d => normalizedEmail.endsWith(d));
-    if (domainMatch) {
-      const usernamePrefix = normalizedEmail.slice(0, normalizedEmail.length - domainMatch.length);
-      if (usernamePrefix) {
-        // Exact prefix match (username stored without numeric suffix)
-        ({ data, error } = await supabase
-          .from('applications')
-          .select(selectFields)
-          .eq('username', usernamePrefix)
-          .limit(1));
-        if (error) console.warn('Prefix-exact username lookup failed:', error.message);
-        if (!error && data && data.length > 0) return data[0];
-
-        // Prefix match (e.g. username stored as "m.mkhitaryan.1234")
-        ({ data, error } = await supabase
-          .from('applications')
-          .select(selectFields)
-          .ilike('username', `${usernamePrefix}.%`)
-          .limit(1));
-        if (error) console.warn('Prefix-ilike username lookup failed:', error.message);
-        if (!error && data && data.length > 0) return data[0];
-
-        // Also try payload username
-        ({ data, error } = await supabase
-          .from('applications')
-          .select(selectFields)
-          .ilike('payload->>username', `${usernamePrefix}%`)
-          .limit(1));
-        if (error) console.warn('Prefix-ilike payload username lookup failed:', error.message);
-        if (!error && data && data.length > 0) return data[0];
-      }
-    }
-  }
-
-  return null;
 }
 
 function isEnrollmentLockedStatus(status = '') {
@@ -1482,53 +1403,6 @@ function persistStudentPortalSession(application = {}, context = {}) {
     sessionStorage.setItem('studentPortalStatus', application.status);
     localStorage.setItem('studentPortalStatus', application.status);
   }
-}
-
-const APPLICATION_LOGIN_SELECT = 'id, reference_number, applicant_name, status, username, email, payload';
-
-async function fetchApplicationForStatusLogin(supabase, username = '') {
-  if (!supabase) return null;
-  const trimmed = (username || '').trim();
-  if (!trimmed) return null;
-
-  const normalized = trimmed.toLowerCase();
-  const upper = trimmed.toUpperCase();
-
-  const buildBaseQuery = () =>
-    supabase
-      .from('applications')
-      .select(APPLICATION_LOGIN_SELECT)
-      .maybeSingle();
-
-  const steps = [
-    { label: 'username-normalized', build: query => query.eq('username', normalized) },
-    { label: 'username-trimmed', build: query => query.eq('username', trimmed) },
-    { label: 'reference-upper', build: query => query.eq('reference_number', upper) },
-    { label: 'reference-trimmed', build: query => query.eq('reference_number', trimmed) },
-    { label: 'control-upper', build: query => query.eq('control_number', upper) },
-    { label: 'control-trimmed', build: query => query.eq('control_number', trimmed) },
-    { label: 'payload-username-normalized', build: query => query.filter('payload->>username', 'eq', normalized) },
-    { label: 'payload-username-trimmed', build: query => query.filter('payload->>username', 'eq', trimmed) }
-  ];
-
-  for (const step of steps) {
-    try {
-      const query = step.build(buildBaseQuery());
-      const { data, error } = await query;
-      if (error) {
-        console.warn('Application lookup step failed:', step.label, error.message || error);
-        continue;
-      }
-      if (data) {
-        console.log('✅ Application found via', step.label);
-        return data;
-      }
-    } catch (lookupError) {
-      console.warn('Application lookup exception:', step.label, lookupError);
-    }
-  }
-
-  return null;
 }
 
 // Show custom styled alert matching the ACNHS design system
@@ -1853,6 +1727,12 @@ async function handleDocumentUpload(event) {
     return;
   }
 
+  const dateOfBirth = (document.getElementById('uploadDateOfBirth') || {}).value || '';
+  if (!dateOfBirth) {
+    showLoginAlert('Please enter your date of birth.', 'error');
+    return;
+  }
+
   const files = Array.from(requestedDocumentsInput.files || []);
   if (files.length === 0) {
     showLoginAlert('Please choose at least one document to upload.', 'error');
@@ -1879,18 +1759,21 @@ async function handleDocumentUpload(event) {
       throw new Error('Supabase not configured');
     }
 
+    // The control number and date of birth open a short session for this one application (checked on the server);
+    // the application itself is then read and updated through that session
+    const opened = await PortalAuth.openApplication({ control: normalizedControlNumber, dateOfBirth });
+    if (!opened.ok) {
+      showLoginAlert(opened.reason === 'not_found'
+        ? 'No application matches this Control Number and date of birth. Please double-check both and try again.'
+        : (opened.message || 'We could not open your application. Please try again.'), 'error');
+      return;
+    }
+
     const { data: application, error: applicationError } = await supabase
       .from('applications')
       .select('id, reference_number, applicant_name, uploaded_documents, control_number')
-      .eq('control_number', normalizedControlNumber)
+      .eq('id', opened.application.id)
       .maybeSingle();
-
-    console.log('🔍 Application lookup:', {
-      controlNumber: normalizedControlNumber,
-      found: !!application,
-      error: applicationError,
-      application: application
-    });
 
     if (applicationError) {
       throw applicationError;
@@ -1942,14 +1825,6 @@ async function handleDocumentUpload(event) {
 
     const existingDocs = Array.isArray(application.uploaded_documents) ? application.uploaded_documents : [];
     const updatedDocs = [...existingDocs, ...newEntries];
-
-    console.log('📤 Updating database:', {
-      applicationId: application.id,
-      existingDocsCount: existingDocs.length,
-      newEntriesCount: newEntries.length,
-      updatedDocsCount: updatedDocs.length,
-      newEntries: newEntries
-    });
 
     const { error: updateError } = await supabase
       .from('applications')

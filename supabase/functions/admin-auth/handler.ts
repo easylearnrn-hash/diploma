@@ -154,6 +154,23 @@ export function escalationReason(me: Row, target: Row | null, data: Row, action:
   return null
 }
 
+// The old shared default (Welcome2026!) is refused: everyone knew it
+export const DEFAULT_PASSWORD_RE = /^welcome\d{4}!$/i
+
+// A temporary student password: 12 characters without look-alikes (no I, l, O, 0, 1), at least two of each kind
+export function randomStudentPassword(): string {
+  const sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghjkmnpqrstuvwxyz', '23456789']
+  const all = sets.join('')
+  const pick = (chars: string) => chars[crypto.getRandomValues(new Uint32Array(1))[0] % chars.length]
+  const out = [pick(sets[0]), pick(sets[0]), pick(sets[1]), pick(sets[1]), pick(sets[2]), pick(sets[2])]
+  while (out.length < 12) out.push(pick(all))
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]]
+  }
+  return out.join('')
+}
+
 function publicProfile(row: Row): Row {
   const { password_hash: _drop, ...rest } = row
   return rest
@@ -387,16 +404,28 @@ export async function handleAdminAuth(req: Request, deps: Deps): Promise<Respons
 
     case 'student-credentials-set': {
       const id = String(body.applicationId || '')
-      const password = typeof body.password === 'string' ? body.password : ''
+      // generate: the server picks a random temporary password (returned once so the admin can pass it on)
+      // keepExisting: leave a password the student already has (e.g. the one they chose when they applied) untouched
+      const generate = body.generate === true
+      const password = generate ? randomStudentPassword() : typeof body.password === 'string' ? body.password : ''
       if (!UUID_RE.test(id) || password.length < 1 || password.length > 200) return reply({ ok: false, code: 'bad_request', error: 'applicationId and password are required' }, 400, cors)
+      if (password.length < 8) return reply({ ok: false, code: 'weak_password', error: 'The password must have at least 8 characters' }, 400, cors)
+      if (DEFAULT_PASSWORD_RE.test(password)) return reply({ ok: false, code: 'weak_password', error: 'The shared default password (Welcome + year + !) is no longer allowed. Use a random password.' }, 400, cors)
       const exists = await rest(deps, `applications?select=id&id=eq.${encodeURIComponent(id)}&limit=1`)
       if (!exists.ok) return dbError(exists.data, exists.status, cors)
       if (!Array.isArray(exists.data) || !exists.data.length) return reply({ ok: false, code: 'not_found', error: 'Application not found' }, 404, cors)
+      if (body.keepExisting === true) {
+        const cur = await rest(deps, `application_secrets?select=password_hash,plain_password&application_id=eq.${encodeURIComponent(id)}&limit=1`)
+        if (!cur.ok) return dbError(cur.data, cur.status, cors)
+        const row = (Array.isArray(cur.data) && cur.data.length ? cur.data[0] : {}) as Row
+        // An existing password is kept, unless it is the old shared default
+        if (row.password_hash && !DEFAULT_PASSWORD_RE.test(String(row.plain_password || ''))) return reply({ ok: true, kept: true }, 200, cors)
+      }
       // mustChange: the student has to create their own password at the next sign-in (default or admin-set passwords)
       const record: Row = { application_id: id, password_hash: await hashSecret(await sha256Hex(password)), plain_password: password, must_change: body.mustChange === true, source: 'server', updated_at: new Date(now).toISOString() }
-      if (body.latest === true) record.latest_password = password
+      if (body.latest === true || generate) record.latest_password = password
       const r = await rest(deps, 'application_secrets?on_conflict=application_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([record]) })
-      return r.ok ? reply({ ok: true }, 200, cors) : dbError(r.data, r.status, cors)
+      return r.ok ? reply({ ok: true, ...(generate ? { password } : {}) }, 200, cors) : dbError(r.data, r.status, cors)
     }
 
     /* ───────────── sign-in switches: every application, split into enrolled students and applicants by the page ───────────── */

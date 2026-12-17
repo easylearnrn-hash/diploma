@@ -100,6 +100,9 @@
       get: async (applicationId) => { const r = await call('student-credentials-get', { applicationId }); return { password: r.password, latestPassword: r.latestPassword, hasPassword: r.hasPassword }; },
       // opts.mustChange: the student has to create their own password at the next sign-in (use it for default / admin-set passwords)
       set: async (applicationId, password, opts) => { await call('student-credentials-set', { applicationId, password, latest: !!(opts && opts.latest), mustChange: !!(opts && opts.mustChange) }); },
+      // Keeps the student's own password; only when there is none (or it is the old shared default) the server creates a random
+      // temporary one. Resolves { kept: true } or { password } (shown to the admin once).
+      ensure: async (applicationId) => { const r = await call('student-credentials-set', { applicationId, generate: true, keepExisting: true, latest: true, mustChange: true }); return r.kept ? { kept: true } : { password: r.password }; },
     },
     // Every student who can sign in, each with loginDisabled (student portal) and applicationDisabled (application status) flags
     students: {

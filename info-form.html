@@ -273,6 +273,8 @@
   }
   .lookup-row .inp { flex: 1; font-family: 'Courier New', monospace; font-size: 13px; letter-spacing: .5px; text-transform: uppercase; }
   .lookup-row .inp::placeholder { text-transform: none; letter-spacing: 0; }
+  .lookup-dob-row { flex-wrap: wrap; }
+  .lookup-dob-row .inp { flex: 0 1 280px; min-width: 200px; font-family: 'Inter', sans-serif; font-size: 14px; letter-spacing: 0; text-transform: none; }
 
   .btn {
     height: 44px;
@@ -613,6 +615,14 @@
         <div class="field-hint">Your Control Number was sent to your email after submission (e.g.: <span class="hy-accent">· Ձեր վերահսկիչ համարը ուղարկված է Ձեր հաստատման էլ-նամակում (օր.՝</span><strong>ACNHS-2025-XXXXXX</strong>)</div>
         <div class="lookup-row">
           <input class="inp" type="text" id="controlInput" placeholder="ACNHS-2025-XXXXXX" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="lookupDobInput">Date of Birth <span class="hy-accent">· Ծննդյան Ամսաթիվ</span> <span class="req">*</span></label>
+        <div class="field-hint" id="lookupDobHint">Used to confirm it is your application <span class="hy-accent">· Օգտագործվում է հաստատելու համար, որ դիմումը Ձերն է</span></div>
+        <div class="lookup-row lookup-dob-row">
+          <input class="inp" type="date" id="lookupDobInput" autocomplete="bday">
           <button class="btn btn-gold" id="lookupBtn" onclick="lookupRecord()">
             🔍 Find Application
           </button>
@@ -925,12 +935,65 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="js/supabase-config.js"></script>
+<script src="js/portal-auth.js"></script>
 <script>
 /* ════════════════════════════════════════════════
    State
 ════════════════════════════════════════════════ */
 let foundRecord = null;
 const sb = initSupabase();
+
+/* ════════════════════════════════════════════════
+   Applicant session
+   The application is opened on the server with control number + date of birth
+   (PortalAuth.openApplication). Afterwards js/supabase-config.js sends the
+   applications / enrollment_questionnaires requests through the gateway, which
+   limits them to that one application.
+════════════════════════════════════════════════ */
+const APPLICANT_SESSION_MS = 110 * 60 * 1000; // server sessions last 2 hours; renew a little early
+
+function normalizeControl(value) {
+  return String(value || '').trim().toUpperCase();
+}
+
+function hasApplicantSession(control) {
+  try {
+    const c = normalizeControl(control);
+    return !!c
+      && !!sessionStorage.getItem('portalToken')
+      && sessionStorage.getItem('applicantControl') === c
+      && Number(sessionStorage.getItem('applicantSessionExpires') || 0) > Date.now();
+  } catch (_) {
+    return false;
+  }
+}
+
+function forgetApplicantSession() {
+  try {
+    sessionStorage.removeItem('applicantControl');
+    sessionStorage.removeItem('applicantSessionExpires');
+  } catch (_) { /* storage blocked */ }
+}
+
+async function openApplicantSession(control, dateOfBirth) {
+  if (typeof PortalAuth === 'undefined' || !PortalAuth.openApplication) {
+    return { ok: false, reason: 'not_configured', message: 'The verification service could not be loaded. Please refresh the page and try again.' };
+  }
+  const c = normalizeControl(control);
+  const res = await PortalAuth.openApplication({ control: c, dateOfBirth });
+  if (res && res.ok) {
+    try {
+      sessionStorage.setItem('applicantControl', c);
+      sessionStorage.setItem('applicantSessionExpires', String(Date.now() + APPLICANT_SESSION_MS));
+    } catch (_) { /* storage blocked */ }
+    return res;
+  }
+  return {
+    ...(res || {}),
+    ok: false,
+    message: (res && res.message) || 'We could not confirm your application. Please check your Control Number and date of birth and try again.'
+  };
+}
 
 /* ════════════════════════════════════════════════
    Armenian character detection
@@ -987,12 +1050,30 @@ async function lookupRecord() {
   const btn = document.getElementById('lookupBtn');
   const err = document.getElementById('lookupErr');
   const found = document.getElementById('foundCard');
+  const dobValue = document.getElementById('lookupDobInput').value;
+  const reusedSession = hasApplicantSession(raw);
   hideMsg('lookupErr');
+
+  if (!reusedSession && !dobValue) {
+    showMsg('lookupErr', '⚠️', 'Please enter your date of birth to confirm it is your application.');
+    document.getElementById('lookupDobInput').focus();
+    return;
+  }
+
   found.style.display = 'none';
   btn.disabled = true;
   btn.innerHTML = '⏳ Looking up…';
 
   try {
+    // Open the applicant session for this application before reading it
+    if (!reusedSession) {
+      const session = await openApplicantSession(raw, dobValue);
+      if (!session.ok) {
+        showMsg('lookupErr', '❌', session.message);
+        return;
+      }
+    }
+
     // Run both queries in parallel to avoid sequential round-trips
     const [appResult, qResult] = await Promise.all([
       sb.from('applications')
@@ -1010,7 +1091,13 @@ async function lookupRecord() {
     const { data: qData } = qResult;
 
     if (error || !data) {
-      showMsg('lookupErr', '❌', 'No application found with that control number. Please check and try again, or contact admin@acnhs.am');
+      forgetApplicantSession();
+      if (reusedSession) {
+        showMsg('lookupErr', '⚠️', 'Your session has expired. Please enter your date of birth and press Find Application again.');
+        document.getElementById('lookupDobInput').focus();
+      } else {
+        showMsg('lookupErr', '❌', 'No application found with that control number. Please check and try again, or contact admin@acnhs.am');
+      }
       return;
     }
 
@@ -1135,9 +1222,21 @@ async function lookupRecord() {
   }
 }
 
-document.getElementById('controlInput').addEventListener('keydown', e => {
-  if (e.key === 'Enter') lookupRecord();
+['controlInput', 'lookupDobInput'].forEach(id => {
+  document.getElementById(id).addEventListener('keydown', e => {
+    if (e.key === 'Enter') lookupRecord();
+  });
 });
+
+// Reloaded in a tab that already has an applicant session: reopen the same application without asking again
+(function resumeApplicantSession() {
+  let remembered = '';
+  try { remembered = sessionStorage.getItem('applicantControl') || ''; } catch (_) { /* storage blocked */ }
+  if (remembered && hasApplicantSession(remembered)) {
+    document.getElementById('controlInput').value = remembered;
+    lookupRecord();
+  }
+})();
 
 /* ════════════════════════════════════════════════
    Validation
@@ -1378,6 +1477,23 @@ async function submitForm() {
 
   hideMsg('submitErr');
   hideMsg('confirmErr');
+
+  // Writes go through the applicant session opened for this application
+  if (!hasApplicantSession(foundRecord.control_number)) {
+    const dobValue = document.getElementById('lookupDobInput').value;
+    const session = dobValue
+      ? await openApplicantSession(foundRecord.control_number, dobValue)
+      : { ok: false, message: 'Your session has expired. Please enter your date of birth in step 1 and submit again.' };
+    if (session.ok && session.application && session.application.id && session.application.id !== foundRecord.id) {
+      forgetApplicantSession();
+      session.ok = false;
+      session.message = 'This session belongs to a different application. Please reload the page and find your application again.';
+    }
+    if (!session.ok) {
+      showMsg('submitErr', '⚠️', session.message);
+      return;
+    }
+  }
 
   if (!document.getElementById('confirmCheck').checked) {
     showMsg('confirmErr', '⚠️', 'You must confirm the information is accurate before submitting.');

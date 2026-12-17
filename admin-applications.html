@@ -3614,11 +3614,15 @@
         console.error('Error updating application credentials:', appUpdateError);
         // Don't throw - student record is already updated
       } else {
-        // Default password (Welcome<year>!) is saved on the server: the hash and plain password are never written from the browser
+        // The student keeps the password they chose when they applied (the enrolment e-mail says so). Only an account without one
+        // (or still on the old shared Welcome<year>! default) gets a random temporary password, created on the server.
         try {
-          await AdminAuth.studentCredentials.set(app.id, 'Welcome' + new Date().getFullYear() + '!', { mustChange: true });
+          const cred = await AdminAuth.studentCredentials.ensure(app.id);
+          if (cred && cred.password && typeof showNotification === 'function') {
+            showNotification('Temporary password created', `${escapeHtml(app.applicant_name || 'The student')} had no password of their own. Temporary password: <strong>${escapeHtml(cred.password)}</strong> (they must change it at the first sign-in; it is also shown under Credentials).`, 'success');
+          }
         } catch (credError) {
-          console.error('Could not set the default password:', credError);
+          console.error('Could not prepare the student password:', credError);
         }
       }
 
@@ -6803,46 +6807,19 @@
       }
     }
     
-    /**
-     * Generate a secure random password
-     * Same algorithm as admission-form.html
-     * 12 characters: 2 uppercase + 2 lowercase + 8 numbers
-     */
-    // DEFAULT PASSWORD FOR ALL STUDENTS
-    // The default password follows the calendar year (Welcome2027! in 2027); a student must replace it at the first sign-in
-    const DEFAULT_STUDENT_PASSWORD = 'Welcome' + new Date().getFullYear() + '!';
-    
+    // A random temporary password for a reset (12 characters, no look-alikes such as I/l/O/0/1); the student must replace it
+    // at the next sign-in. The shared Welcome<year>! default is gone: everyone could guess it.
     function generateSecurePassword() {
-      // Always return the default password for all students
-      // Students can change this from their Profile > Security Settings
-      return DEFAULT_STUDENT_PASSWORD;
-      
-      /* OLD RANDOM PASSWORD GENERATION - DEPRECATED
-      // Using limited character sets to avoid confusion (no I, l, O, 0, 1)
-      const uppercase = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-      const lowercase = 'abcdefghjkmnpqrstuvwxyz';
-      const numbers = '23456789';
-      
-      let password = '';
-      
-      // Ensure at least 2 uppercase letters
-      for (let i = 0; i < 2; i++) {
-        password += uppercase.charAt(Math.floor(Math.random() * uppercase.length));
+      const sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghjkmnpqrstuvwxyz', '23456789'];
+      const all = sets.join('');
+      const pick = (chars) => chars[crypto.getRandomValues(new Uint32Array(1))[0] % chars.length];
+      const out = [pick(sets[0]), pick(sets[0]), pick(sets[1]), pick(sets[1]), pick(sets[2]), pick(sets[2])];
+      while (out.length < 12) out.push(pick(all));
+      for (let i = out.length - 1; i > 0; i--) {
+        const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
+        [out[i], out[j]] = [out[j], out[i]];
       }
-      
-      // Ensure at least 2 lowercase letters
-      for (let i = 0; i < 2; i++) {
-        password += lowercase.charAt(Math.floor(Math.random() * lowercase.length));
-      }
-      
-      // Fill the rest with numbers (8 more characters for total of 12)
-      for (let i = 0; i < 8; i++) {
-        password += numbers.charAt(Math.floor(Math.random() * numbers.length));
-      }
-      
-      // Shuffle the password to randomize position
-      return password.split('').sort(() => Math.random() - 0.5).join('');
-      */
+      return out.join('');
     }
 
     /**

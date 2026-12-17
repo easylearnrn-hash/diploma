@@ -1212,21 +1212,27 @@ window.addEventListener('DOMContentLoaded', function() {
   const urlParams = new URLSearchParams(window.location.search);
   const ctrlNumber = urlParams.get('ctrl');
   
-  console.log('URL params:', window.location.search);
-  console.log('Control number from URL:', ctrlNumber);
-  
+  // A control number alone (old QR codes and links) no longer opens the application: anyone could guess one. It shows the public
+  // verification of the document instead; the applicant signs in to see the application itself.
   if (ctrlNumber && ctrlNumber.trim() !== '') {
-    // Direct access via QR code with control number - bypass login check
-    console.log('Loading via QR code with control number:', ctrlNumber);
-    loadApplicationByControlNumber(ctrlNumber);
-    return; // EXIT HERE - don't check login
+    window.location.replace('verify.html?ctrl=' + encodeURIComponent(ctrlNumber.trim()));
+    return;
   }
   
-  // Normal login check (only if no control number)
   const isApplicationLogin = sessionStorage.getItem('isApplicationLogin') === 'true';
   
   if (!isApplicationLogin) {
     alert('Please log in to view your application status.');
+    window.location.href = 'login.html';
+    return;
+  }
+
+  // The application is read through the signed session from the sign-in page; a session opened before the security update has none
+  let hasSession = false;
+  try { hasSession = !!(sessionStorage.getItem('portalToken') || localStorage.getItem('portalToken')); } catch (_) { hasSession = false; }
+  if (!hasSession) {
+    ['isApplicationLogin', 'applicationUsername', 'applicationReference', 'applicantName', 'applicationId', 'qrCodeAccess'].forEach(function (k) { sessionStorage.removeItem(k); });
+    alert('Please sign in again to view your application status (security update).');
     window.location.href = 'login.html';
     return;
   }
@@ -1245,70 +1251,6 @@ window.addEventListener('DOMContentLoaded', function() {
     });
   }
 });
-
-// Load application by control number (for QR code access)
-async function loadApplicationByControlNumber(ctrlNumber) {
-  const loadingState = document.getElementById('loadingState');
-  const errorState = document.getElementById('errorState');
-  const mainContent = document.getElementById('mainContent');
-  
-  loadingState.style.display = 'block';
-  errorState.style.display = 'none';
-  mainContent.style.display = 'none';
-  
-  try {
-    const supabase = initSupabase();
-    if (!supabase) {
-      throw new Error('Supabase not configured');
-    }
-    
-    // Fetch application by control number
-    const { data: application, error } = await supabase
-      .from('applications')
-      .select('*')
-      .eq('control_number', ctrlNumber)
-      .single();
-    
-    if (error) {
-      throw error;
-    }
-    
-    if (!application) {
-      throw new Error('Application not found with this control number');
-    }
-    
-    // Store in sessionStorage for refresh functionality
-    sessionStorage.setItem('isApplicationLogin', 'true');
-    sessionStorage.setItem('applicationUsername', application.username);
-    sessionStorage.setItem('applicationReference', application.reference_number);
-    sessionStorage.setItem('qrCodeAccess', 'true');
-    
-    // Display application data
-    currentApplication = application;
-    displayApplicationStatus(application);
-    
-    // Add verification message for QR code access
-    showVerificationMessage();
-    
-    // Hide logout button for QR code access
-    const logoutBtn = document.querySelector('.logout-btn');
-    if (logoutBtn) {
-      logoutBtn.style.display = 'none';
-    }
-    
-    // Start automatic status polling
-    startStatusPolling();
-    
-    loadingState.style.display = 'none';
-    mainContent.style.display = 'block';
-    
-  } catch (error) {
-    console.error('Error loading application:', error);
-    loadingState.style.display = 'none';
-    errorState.style.display = 'block';
-    document.getElementById('errorMessage').textContent = error.message || 'Unable to verify document. Please check the control number.';
-  }
-}
 
 // Show verification message for QR code access
 function showVerificationMessage() {

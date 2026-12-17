@@ -2633,6 +2633,7 @@ select option {
 <script defer src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" referrerpolicy="no-referrer"></script>
 <script defer src="js/supabase.min.js"></script>
 <script defer src="js/supabase-config.js"></script>
+<script defer src="js/portal-auth.js"></script>
 <script defer src="js/alerts.js"></script>
 
 <script>
@@ -3417,9 +3418,12 @@ async function handleAdmissionSubmit(e) {
   }
 
   const supabasePayload = createSupabasePayload(data, uploadedAssets);
+  // One id per submission: network retries reuse it, so a retry of an insert that already landed hits the primary key instead of duplicating the row
+  const applicationId = generateApplicationId();
 
   try {
     const savedData = await saveApplicationWithRetries(supabasePayload, {
+      applicationId,
       maxAttempts: 3,
       timeoutMs: 45000,
       onStatus: ({ attempt, maxAttempts, stage, delayMs }) => {
@@ -3436,6 +3440,12 @@ async function handleAdmissionSubmit(e) {
         }
       }
     });
+    // The public key cannot read or update applications: open the applicant session so follow-up updates go through the gateway
+    if (!savedData.sessionOpened) {
+      const session = await openApplicantSession(savedData.id, savedData.verification_hash || supabasePayload.verificationHash);
+      savedData.sessionOpened = !!session.ok;
+      if (!session.ok) console.warn('Applicant session could not be opened:', session.reason, session.message || '');
+    }
     const assignedUsername = savedData && savedData.username ? savedData.username : data.username;
     if (assignedUsername) {
       data.username = assignedUsername;
@@ -3501,7 +3511,7 @@ async function handleAdmissionSubmit(e) {
 /**
  * Display credentials modal to applicant after successful submission
  */
-function showCredentialsModal(username, password, referenceNumber) {
+function showCredentialsModal(username, password, referenceNumber, applicationId) {
   const modalHTML = `
     <div id="credentialsModal" style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(44, 62, 80, 0.95); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 20px;">
       <div id="credentialsContent" style="background: white; border-radius: 8px; padding: 3rem; max-width: 600px; width: 100%; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
@@ -3570,7 +3580,7 @@ function showCredentialsModal(username, password, referenceNumber) {
   document.body.insertAdjacentHTML('beforeend', modalHTML);
   
   // Capture screenshot after modal is rendered
-  setTimeout(() => captureCredentialsScreenshot(referenceNumber), 500);
+  setTimeout(() => captureCredentialsScreenshot(referenceNumber, applicationId), 500);
 }
 
 /**
@@ -3603,7 +3613,7 @@ Login at: [Your Domain]/application-status.html`;
 /**
  * Capture screenshot of credentials modal
  */
-async function captureCredentialsScreenshot(referenceNumber) {
+async function captureCredentialsScreenshot(referenceNumber, applicationId) {
   console.log('🔍 DEBUG: Starting screenshot capture for:', referenceNumber);
   
   try {
@@ -3647,12 +3657,13 @@ async function captureCredentialsScreenshot(referenceNumber) {
     
     // Save to database
     console.log('💾 DEBUG: Saving screenshot to Supabase...');
+    // Needs the applicant session opened after the insert (the gateway limits it to this application)
     const client = initSupabase();
-    const { data, error } = await client
+    let query = client
       .from('applications')
-      .update({ credentials_screenshot: screenshotDataUrl })
-      .eq('reference_number', referenceNumber)
-      .select('reference_number');   // the screenshot itself is not readable back without a session
+      .update({ credentials_screenshot: screenshotDataUrl });
+    query = applicationId ? query.eq('id', applicationId) : query.eq('reference_number', referenceNumber);
+    const { data, error } = await query.select('reference_number');
 
     if (error) {
       console.error('❌ ERROR: Failed to save screenshot to database:', error);
@@ -3753,25 +3764,98 @@ function promiseWithTimeout(promise, timeoutMs = 45000, timeoutMessage = 'Reques
   });
 }
 
-async function fetchExistingApplication(referenceNumber) {
-  if (!referenceNumber) return null;
-  const supabase = initSupabase();
-  if (!supabase) return null;
+function generateApplicationId() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+    return window.crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+// Opens a 2-hour applicant session for this application (stored in sessionStorage 'portalToken').
+// ok also proves that the row exists, which the public key can no longer check with a SELECT.
+async function openApplicantSession(applicationId, verificationHash, timeoutMs = 10000) {
+  if (!applicationId || !verificationHash) return { ok: false, reason: 'missing_key' };
+  if (typeof PortalAuth === 'undefined' || typeof PortalAuth.openApplication !== 'function') {
+    return { ok: false, reason: 'not_loaded', message: 'js/portal-auth.js is not loaded' };
+  }
   try {
-    const { data, error } = await supabase
-      .from('applications')
-      .select('id, reference_number, username, submission_date')
-      .eq('reference_number', referenceNumber)
-      .limit(1);
-    if (error) {
-      console.warn('Existing application lookup failed:', error);
-      return null;
+    const res = await promiseWithTimeout(
+      PortalAuth.openApplication({ applicationId, key: verificationHash }),
+      timeoutMs,
+      'Application session request timed out'
+    );
+    return res || { ok: false, reason: 'error' };
+  } catch (sessionError) {
+    return { ok: false, reason: 'unreachable', message: sessionError.message };
+  }
+}
+
+// Replaces the old reference_number SELECT: returns the saved application when the row with this id exists, otherwise null.
+// The stored values are read back through the applicant session, so a username changed by an earlier attempt is reported correctly.
+async function fetchSavedApplication(record, verificationHash) {
+  const res = await openApplicantSession(record.id, verificationHash);
+  if (!res.ok) {
+    if (res.reason !== 'not_found') {
+      console.warn('Could not confirm whether the application was saved:', res.reason, res.message || '');
     }
-    return data && data.length > 0 ? data[0] : null;
-  } catch (lookupError) {
-    console.warn('Existing application lookup error:', lookupError);
     return null;
   }
+  const saved = buildSavedApplication(record, { sessionOpened: true });
+  try {
+    const client = initSupabase();
+    const { data: row, error } = await promiseWithTimeout(
+      client
+        .from('applications')
+        .select('id, reference_number, control_number, document_id, verification_hash, username, status, submission_date')
+        .eq('id', record.id)
+        .maybeSingle(),
+      10000,
+      'Saved application lookup timed out'
+    );
+    if (error) {
+      console.warn('Saved application lookup failed (using the submitted values):', error);
+    } else if (row) {
+      Object.keys(row).forEach(key => {
+        if (row[key] !== null && row[key] !== undefined) saved[key] = row[key];
+      });
+    }
+  } catch (lookupError) {
+    console.warn('Saved application lookup error (using the submitted values):', lookupError);
+  }
+  return saved;
+}
+
+// The insert returns nothing (the public key cannot read applications), so the saved row is built from the inserted record
+function buildSavedApplication(record, extra = {}) {
+  return {
+    id: record.id,
+    reference_number: record.reference_number,
+    control_number: record.control_number || null,
+    document_id: record.document_id || null,
+    verification_hash: record.verification_hash || null,
+    username: record.username || null,
+    status: record.status || null,
+    applicant_name: record.applicant_name || null,
+    submission_date: record.submission_date,
+    ...extra
+  };
+}
+
+function isDuplicateApplicationIdError(error, applicationId) {
+  if (!error || error.code !== '23505') return false;
+  const message = (error.message || '').toLowerCase();
+  const details = (error.details || '').toLowerCase();
+  if (!message.includes('pkey') && !details.includes('key (id)=')) return false;
+  // When Postgres names the conflicting key, it must be this submission's id
+  if (details.includes('key (id)=') && applicationId) {
+    return details.includes(String(applicationId).toLowerCase());
+  }
+  return true;
 }
 
 async function saveApplicationWithRetries(data, options = {}) {
@@ -3781,26 +3865,37 @@ async function saveApplicationWithRetries(data, options = {}) {
     onStatus
   } = options;
 
+  // Shared by every attempt of this submission: the same id is inserted each time
+  const context = {
+    applicationId: options.applicationId || generateApplicationId(),
+    attempt: 0,
+    lastRecord: null
+  };
+
   let attempt = 0;
   let lastError = null;
 
   while (attempt < maxAttempts) {
     attempt++;
+    context.attempt = attempt;
     if (typeof onStatus === 'function') {
       onStatus({ attempt, maxAttempts, stage: attempt === 1 ? 'initial' : 'retry' });
     }
 
     try {
-      const result = await promiseWithTimeout(saveApplicationToSupabase(data), timeoutMs, 'Submission timed out');
+      const result = await promiseWithTimeout(saveApplicationToSupabase(data, context, attempt), timeoutMs, 'Submission timed out');
       return result;
     } catch (error) {
       lastError = error;
       console.warn(`Submission attempt ${attempt} failed`, error);
 
-      const alreadySaved = await fetchExistingApplication(data.referenceNumber);
-      if (alreadySaved) {
-        console.warn('Application appears to be saved already. Using existing record.');
-        return alreadySaved;
+      // A dropped connection or timeout may hide an insert that went through
+      if (context.lastRecord && isRetryableError(error)) {
+        const alreadySaved = await fetchSavedApplication(context.lastRecord, context.lastRecord.verification_hash || data.verificationHash);
+        if (alreadySaved) {
+          console.warn('Application appears to be saved already. Using the saved record.');
+          return alreadySaved;
+        }
       }
 
       const retryable = isRetryableError(error);
@@ -3872,11 +3967,13 @@ function buildApplicationRecord(baseRecord, data, includeDocumentFields, include
   return record;
 }
 
-async function saveApplicationToSupabase(data) {
+async function saveApplicationToSupabase(data, context = {}, attemptNumber = 1) {
   const client = initSupabase();
   if (!client) throw new Error('Supabase client not initialized');
+  if (!context.applicationId) context.applicationId = generateApplicationId();
 
   const baseRecord = {
+    id: context.applicationId,
     reference_number: data.referenceNumber,
     control_number: data.controlNumber,
     document_id: data.documentId,
@@ -3899,18 +3996,36 @@ async function saveApplicationToSupabase(data) {
 
   while (attempt < maxUsernameAttempts) {
     const record = buildApplicationRecord(baseRecord, data, includeDocumentFields, includeCredentialFields);
+    context.lastRecord = record;
 
-    const { data: inserted, error } = await client
+    // Plain insert (return=minimal): the public key may insert applications but not read them back
+    const { error } = await client
       .from('applications')
-      .insert([record])
-      .select()
-      .single();
+      .insert([record]);
+
+    // A newer attempt has taken over after a timeout: stop so this one does not change the shared data
+    if (context.attempt && context.attempt !== attemptNumber) {
+      throw error || new Error('Superseded submission attempt');
+    }
 
     if (!error) {
-      return inserted;
+      return buildSavedApplication(record);
+    }
+
+    if (isDuplicateApplicationIdError(error, record.id)) {
+      console.warn('This application was already saved by an earlier attempt. Using the saved record.');
+      return (await fetchSavedApplication(record, record.verification_hash || data.verificationHash)) || buildSavedApplication(record);
     }
 
     if (isDuplicateUsernameError(error) && includeCredentialFields) {
+      // On a retry the "collision" may be this application's own row from an attempt whose response was lost
+      if (attemptNumber > 1) {
+        const alreadySaved = await fetchSavedApplication(record, record.verification_hash || data.verificationHash);
+        if (alreadySaved) {
+          console.warn('Application appears to be saved already. Using the saved record.');
+          return alreadySaved;
+        }
+      }
       console.warn('Username collision detected, generating a new username', error);
       data.username = regenerateUsernameSlug(data.username);
       attempt++;
@@ -4600,7 +4715,7 @@ async function uploadApplicationAssets(referenceNumber) {
     const photoPath = `${folder}/photo-${Date.now()}-${sanitizeFileName(photoFile.name)}`;
     const { error: photoError } = await storage.upload(photoPath, photoFile, {
       cacheControl: '86400',
-      upsert: true,
+      upsert: false,
       contentType: photoFile.type || 'application/octet-stream'
     });
     if (photoError) {
@@ -4628,7 +4743,7 @@ async function uploadApplicationAssets(referenceNumber) {
       const docPath = `${folder}/documents/${doc.id}/${Date.now()}-${sanitizeFileName(file.name)}`;
       const { error: docError } = await storage.upload(docPath, file, {
         cacheControl: '86400',
-        upsert: true,
+        upsert: false,
         contentType: file.type || 'application/octet-stream'
       });
       if (docError) {

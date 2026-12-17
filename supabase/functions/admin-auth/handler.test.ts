@@ -1,6 +1,6 @@
 // deno test supabase/functions/admin-auth/handler.test.ts
 import { assert, assertEquals } from 'jsr:@std/assert@1'
-import { ACTION_PERMS, escalationReason, hasPerm } from './handler.ts'
+import { ACTION_PERMS, DEFAULT_PASSWORD_RE, escalationReason, hasPerm, randomStudentPassword } from './handler.ts'
 
 const PRIMARY = { id: 'p', is_primary: true, permissions: {} }
 const STAFF = { id: 's', is_primary: false, permissions: { manage_users: true, view_applications: true } }
@@ -31,4 +31,18 @@ Deno.test('ordinary management stays possible', () => {
   assertEquals(escalationReason(STAFF, { ...STAFF, role: 'Registrar', status: 'active' }, { name: 'N', role: 'Registrar', status: 'active', permissions: { view_applications: true, manage_users: true, delete_students: false } }, 'users-update'), null)
   assertEquals(escalationReason(STAFF, null, { permissions: { view_applications: true } }, 'users-create'), null)
   assertEquals(escalationReason(PRIMARY, PRIMARY, { permissions: { all: true } }, 'users-update'), null)
+})
+
+Deno.test('temporary student passwords are random and the old shared default is refused', () => {
+  const seen = new Set<string>()
+  for (let i = 0; i < 200; i++) {
+    const p = randomStudentPassword()
+    assertEquals(p.length, 12)
+    assert(/[A-Z].*[A-Z]/.test(p) && /[a-z].*[a-z]/.test(p) && /[2-9].*[2-9]/.test(p), p)
+    assert(!/[IlO01]/.test(p), p)
+    seen.add(p)
+  }
+  assertEquals(seen.size, 200)
+  assert(DEFAULT_PASSWORD_RE.test('Welcome2026!') && DEFAULT_PASSWORD_RE.test('welcome2027!'))
+  assert(!DEFAULT_PASSWORD_RE.test('Welcome2026!x'))
 })

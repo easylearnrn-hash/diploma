@@ -42,7 +42,7 @@ const sends = new Map<string, number[]>()
 
 export const portalSecret = (secret: string): string => `${secret}|portal-v1`
 
-export function signPortalToken(secret: string, claims: { id: string; role: 'student' | 'teacher' | 'viewer'; email?: string }, ttlSeconds?: number, nowMs?: number): Promise<string> {
+export function signPortalToken(secret: string, claims: { id: string; role: 'student' | 'teacher' | 'viewer' | 'applicant'; email?: string }, ttlSeconds?: number, nowMs?: number): Promise<string> {
   return signAdminToken(portalSecret(secret), { id: claims.id, email: claims.email || '', role: claims.role }, ttlSeconds, nowMs)
 }
 

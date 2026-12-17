@@ -552,24 +552,17 @@
       try {
         if (!db) throw new Error('Database not available. Use localhost:8000.');
 
-        // Student only — check applications table
-        const selectFields = 'id, reference_number, applicant_name, status, username, email, payload';
-        let appRow = null;
-
-        let res = await db.from('applications').select(selectFields).eq('email', identifier).limit(1);
-        if (res.data?.length) appRow = res.data[0];
-
+        // Student only — account lookup and password check both happen on the server;
+        // the record comes back only when the password is right
+        const check = await PortalAuth.studentLogin(identifier, passwordHash, 'videocall');
+        if (!check.ok) {
+          const msg = (check.reason === 'too_many_attempts' || check.reason === 'account_disabled') && check.message
+            ? check.message
+            : 'Sign-in is temporarily unavailable. Please try again in a moment.';
+          throw new Error(msg);
+        }
+        const appRow = check.match ? check.application : null;
         if (!appRow) {
-          res = await db.from('applications').select(selectFields).eq('username', identifier).limit(1);
-          if (res.data?.length) appRow = res.data[0];
-        }
-
-        // The password is checked on the server; the stored hash never reaches the browser
-        const check = appRow ? await PortalAuth.verifyStudent(appRow.id, passwordHash) : null;
-        if (check && !check.ok) {
-          throw new Error(check.reason === 'too_many_attempts' ? check.message : 'Sign-in is temporarily unavailable. Please try again in a moment.');
-        }
-        if (!appRow || !check.match) {
           throw new Error('Invalid credentials. Please try again.');
         }
         if (check.mustChange) {
@@ -577,7 +570,7 @@
           if (!changed.ok) throw new Error('Please create a new password to continue.');
         }
 
-        const name = appRow.applicant_name || appRow.payload?.fullName || identifier;
+        const name = appRow.applicant_name || appRow.payload?.fullName || check.student?.full_name || identifier;
         const id   = appRow.id || appRow.reference_number;
 
         sessionStorage.setItem('userId', id);

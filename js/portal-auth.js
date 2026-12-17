@@ -9,6 +9,12 @@
  *   PortalAuth.changeStudentPassword(applicationId, currentPasswordHash, newPassword, scope) -> { ok, reason? }  reason: bad_password | ...
  *   PortalAuth.studentStatus(applicationId, scope) -> { ok, disabled }  (true once an admin has switched that access off)
  *   PortalAuth.verifyTeacher(teacherId, password) -> { ok, match, reason? }
+ *   PortalAuth.studentLogin(identifier, passwordHash, mode) -> { ok, match, mustChange, application, student, reason? }
+ *       The account is looked up on the server (e-mail, username, reference/control number); the record comes back only when the
+ *       password is right. mode: 'portal' (default), 'application' (application status sign-in) or 'videocall'.
+ *   PortalAuth.openApplication({ control, dateOfBirth } | { applicationId, key }) -> { ok, application, reason?, message? }
+ *       Opens one application for the follow-up forms (final form, information form, document upload, e-mailed links): a 2-hour
+ *       applicant session limited to that application, kept in this tab only.
  */
 (function () {
   'use strict';
@@ -94,8 +100,16 @@
     });
   }
 
+  async function openApplication(opts) {
+    const res = await call(Object.assign({ action: 'applicant-open' }, opts || {}));
+    try { if (res && res.ok && res.token) sessionStorage.setItem('portalToken', res.token); } catch (_) { /* storage blocked */ }
+    return res;
+  }
+
   window.PortalAuth = {
     promptNewPassword,
+    studentLogin: (identifier, passwordHash, mode) => remember(call({ action: 'student-login', identifier, passwordHash, mode: mode || 'portal' })),
+    openApplication,
     verifyStudent: (applicationId, passwordHash, scope) => remember(call({ action: 'student-verify', applicationId, passwordHash, scope })),
     changeStudentPassword: (applicationId, currentPasswordHash, newPassword, scope) => remember(call({ action: 'student-change-password', applicationId, currentPasswordHash, newPassword, scope })),
     studentStatus: (applicationId, scope) => call({ action: 'student-status', applicationId, scope }),

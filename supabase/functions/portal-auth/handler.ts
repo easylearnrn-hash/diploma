@@ -11,6 +11,13 @@
 //     scope: 'portal' (default, the student portal) or 'application' (the application status page); a switched-off access answers
 //     { ok:false, code:'account_disabled' | 'application_disabled' } instead of a session
 //   teacher-verify          { teacherId, password }                              -> { ok, match }
+//   student-login           { identifier, passwordHash, scope?, mode? }          -> { ok, match, mustChange, token, application, student }
+//     The lookup by e-mail / username / reference number happens here (applicant-access.ts); the record is returned only after the
+//     password matched. Unknown account and wrong password give the same answer. mode: 'portal' | 'application' | 'videocall'.
+//   applicant-open          { control, dateOfBirth } or { applicationId, key }   -> { ok, token, application }
+//     Follow-up forms (final-form, info-form, document upload) and e-mailed links (key = the application's verification code).
+//     The token has the role 'applicant': for 2 hours it can read and edit that one application through the gateway, nothing else
+//     (no e-mail, no grades).
 //
 // Action (signed session):
 //   transcript-codes        { portalToken } (student) or { adminToken, studentId } (admin "view as student")
@@ -28,6 +35,7 @@
 import { checkPrehashed, hashSecret, sha256Hex, verifyStoredPassword } from '../_shared/password.ts'
 import { signPortalToken, verifyPortalToken } from '../_shared/send-policy.ts'
 import { verifyAdminToken } from '../_shared/admin-token.ts'
+import { applicantSummary, findApplication, type LoginMode, linkedStudent, normalizeControl, normalizeDob, OPEN_COLUMNS, recordDobs } from './applicant-access.ts'
 
 export type Env = (name: string) => string | undefined
 
@@ -290,25 +298,12 @@ export async function handlePortalAuth(req: Request, deps: Deps): Promise<Respon
   const keyIp = `ip:${ip}`
   const tooMany = () => reply({ ok: false, code: 'too_many_attempts', error: 'Too many sign-in attempts. Please wait a few minutes.' }, 429, cors, { 'Retry-After': '300' })
 
-  switch (body.action) {
-    case 'student-status': {
-      const applicationId = str(body.applicationId)
-      if (!UUID_RE.test(applicationId)) return reply({ ok: false, code: 'bad_request', error: 'applicationId is required' }, 400, cors)
-      const keyStatus = `status:${ip}`
-      if (throttled(keyStatus, 120, now)) return tooMany()
-      noteFailure(keyStatus, now)   // counts every call (kept apart from the sign-in counters), so one address cannot hammer this endpoint
-      const flags = await accessFlags(deps, applicationId)
-      if (flags === null) return reply({ ok: false, code: 'auth_unavailable', error: 'Authentication service unavailable. Please try again.' }, 503, cors)
-      return reply({ ok: true, disabled: flags[scopeOf(body)] }, 200, cors)
-    }
+  const secretOf = (): string | null => { const s = env('ADMIN_TOKEN_SECRET'); return s && s.length >= 32 ? s : null }
 
-    case 'student-verify':
-    case 'student-change-password': {
-      const applicationId = str(body.applicationId)
-      const given = str(body.action === 'student-verify' ? body.passwordHash : body.currentPasswordHash).trim().toLowerCase()
-      if (!UUID_RE.test(applicationId) || !HASH_RE.test(given)) return reply({ ok: false, code: 'bad_request', error: 'applicationId and password hash are required' }, 400, cors)
+  // The password check shared by student-verify, student-change-password and student-login. A Response is an answer to send as is.
+  const checkStudent = async (applicationId: string, given: string, scope: 'portal' | 'application', _action: unknown):
+    Promise<Response | { hash: string; match: boolean; mustChange: boolean; canSign: boolean }> => {
       const keyId = `app:${applicationId}|${ip}`
-      if (throttled(keyId, 8, now) || throttled(keyIp, 60, now)) return tooMany()
 
       const { hash, mustChange, fromSecrets, lookupFailed } = await storedStudentHash(deps, applicationId)
       if (lookupFailed) return reply({ ok: false, code: 'auth_unavailable', error: 'Authentication service unavailable. Please try again.' }, 503, cors)
@@ -328,7 +323,6 @@ export async function handlePortalAuth(req: Request, deps: Deps): Promise<Respon
       }
 
       // A correct password is not enough once an admin has switched this access off: no token, no sign-in
-      const scope = scopeOf(body)
       let portalOff = false
       if (match) {
         const flags = await accessFlags(deps, applicationId)
@@ -337,14 +331,112 @@ export async function handlePortalAuth(req: Request, deps: Deps): Promise<Respon
         portalOff = flags.portal
       }
 
-      const secret = env('ADMIN_TOKEN_SECRET')
+      const secret = secretOf()
       // The token also lets a student use the portal's e-mail features, so a student whose portal is off never gets one (not even through the application sign-in)
-      const canSign = !!secret && secret.length >= 32 && !portalOff
+      const canSign = !!secret && !portalOff
+
+      return { hash, match, mustChange: match && mustChange, canSign }
+  }
+
+  // A session for this student: the full student token, or, for the application status page of a student whose portal is
+  // switched off, an applicant token (that one application only, no e-mail)
+  const sessionToken = async (applicationId: string, canSign: boolean, scope: 'portal' | 'application'): Promise<string | undefined> => {
+    const secret = secretOf()
+    if (!secret) return undefined
+    if (canSign) return await signPortalToken(secret, { id: applicationId, role: 'student' })
+    return scope === 'application' ? await signPortalToken(secret, { id: applicationId, role: 'applicant' }, 8 * 60 * 60, now) : undefined
+  }
+
+  switch (body.action) {
+    case 'student-status': {
+      const applicationId = str(body.applicationId)
+      if (!UUID_RE.test(applicationId)) return reply({ ok: false, code: 'bad_request', error: 'applicationId is required' }, 400, cors)
+      const keyStatus = `status:${ip}`
+      if (throttled(keyStatus, 120, now)) return tooMany()
+      noteFailure(keyStatus, now)   // counts every call (kept apart from the sign-in counters), so one address cannot hammer this endpoint
+      const flags = await accessFlags(deps, applicationId)
+      if (flags === null) return reply({ ok: false, code: 'auth_unavailable', error: 'Authentication service unavailable. Please try again.' }, 503, cors)
+      return reply({ ok: true, disabled: flags[scopeOf(body)] }, 200, cors)
+    }
+
+    case 'student-login': {
+      const identifier = str(body.identifier).trim()
+      const given = str(body.passwordHash).trim().toLowerCase()
+      const mode: LoginMode = body.mode === 'application' || body.mode === 'videocall' ? body.mode : 'portal'
+      if (!identifier || identifier.length > 200 || !HASH_RE.test(given)) return reply({ ok: false, code: 'bad_request', error: 'identifier and password hash are required' }, 400, cors)
+      const keyWho = `login:${identifier.toLowerCase()}|${ip}`
+      if (throttled(keyWho, 8, now) || throttled(keyIp, 60, now)) return tooMany()
+      const found = await findApplication((path, init) => rest(deps, path, init), identifier, mode)
+      if (found === undefined) return reply({ ok: false, code: 'auth_unavailable', error: 'Authentication service unavailable. Please try again.' }, 503, cors)
+      const applicationId = found ? str(found.id) : ''
+      if (!found || !UUID_RE.test(applicationId)) {
+        // Same answer and about the same delay as a wrong password: the page cannot tell which accounts exist
+        noteFailure(keyWho, now); noteFailure(keyIp, now); await sleep(300)
+        return reply({ ok: true, match: false }, 200, cors)
+      }
+      const scope = mode === 'application' ? 'application' : 'portal'
+      const v = await checkStudent(applicationId, given, scope, 'student-verify')
+      if (v instanceof Response) return v
+      if (!v.match) { noteFailure(keyWho, now); return reply({ ok: true, match: false }, 200, cors) }
+      const student = await linkedStudent((path, init) => rest(deps, path, init), found)
+      const token = !v.mustChange ? await sessionToken(applicationId, v.canSign, scope) : undefined
+      return reply({ ok: true, match: true, hasCredentials: true, mustChange: v.mustChange, application: found, student, ...(token ? { token } : {}) }, 200, cors)
+    }
+
+    case 'applicant-open': {
+      const keyOpen = `open:${ip}`
+      if (throttled(keyOpen, 30, now)) return tooMany()
+      const secret = secretOf()
+      if (!secret) return reply({ ok: false, code: 'auth_unavailable', error: 'Authentication is not configured' }, 503, cors)
+      let row: Record<string, unknown> | null = null
+      const control = normalizeControl(body.control)
+      const applicationId = str(body.applicationId)
+      if (control) {
+        const dob = normalizeDob(body.dateOfBirth)
+        if (!dob) return reply({ ok: false, code: 'bad_request', error: 'Enter your date of birth' }, 400, cors)
+        const keyCtrl = `open:${control}|${ip}`
+        if (throttled(keyCtrl, 6, now)) return tooMany()
+        const r = await rest(deps, `applications?select=${OPEN_COLUMNS}&control_number=eq.${encodeURIComponent(control)}&limit=2`)
+        if (!r.ok) return reply({ ok: false, code: 'auth_unavailable', error: 'The application service is unavailable. Please try again.' }, 503, cors)
+        const rows = Array.isArray(r.data) ? r.data as Record<string, unknown>[] : []
+        row = rows.length === 1 && recordDobs(rows[0]).has(dob) ? rows[0] : null
+        if (!row) {
+          noteFailure(keyCtrl, now); noteFailure(keyOpen, now); await sleep(300)
+          return reply({ ok: false, code: 'not_found', error: 'No application matches this control number and date of birth.' }, 404, cors)
+        }
+        const flags = await accessFlags(deps, str(row.id))
+        if (flags?.application) return reply({ ok: false, code: 'application_disabled', error: DISABLED_MESSAGE.application }, 403, cors)
+      } else if (UUID_RE.test(applicationId) && /^[A-Za-z0-9-]{4,80}$/.test(str(body.key))) {
+        const r = await rest(deps, `applications?select=${OPEN_COLUMNS}&id=eq.${applicationId}&limit=1`)
+        if (!r.ok) return reply({ ok: false, code: 'auth_unavailable', error: 'The application service is unavailable. Please try again.' }, 503, cors)
+        const found = Array.isArray(r.data) && r.data.length ? r.data[0] as Record<string, unknown> : null
+        row = found && str(found.verification_hash) && str(found.verification_hash) === str(body.key) ? found : null
+        if (!row) {
+          noteFailure(keyOpen, now); await sleep(300)
+          return reply({ ok: false, code: 'not_found', error: 'This link is not valid any more.' }, 404, cors)
+        }
+      } else {
+        return reply({ ok: false, code: 'bad_request', error: 'control and dateOfBirth (or applicationId and key) are required' }, 400, cors)
+      }
+      const token = await signPortalToken(secret, { id: str(row.id), role: 'applicant' }, 2 * 60 * 60, now)
+      return reply({ ok: true, token, application: applicantSummary(row) }, 200, cors)
+    }
+
+    case 'student-verify':
+    case 'student-change-password': {
+      const applicationId = str(body.applicationId)
+      const given = str(body.action === 'student-verify' ? body.passwordHash : body.currentPasswordHash).trim().toLowerCase()
+      if (!UUID_RE.test(applicationId) || !HASH_RE.test(given)) return reply({ ok: false, code: 'bad_request', error: 'applicationId and password hash are required' }, 400, cors)
+      const keyId = `app:${applicationId}|${ip}`
+      if (throttled(keyId, 8, now) || throttled(keyIp, 60, now)) return tooMany()
+      const v = await checkStudent(applicationId, given, scopeOf(body), body.action)
+      if (v instanceof Response) return v
+      const { hash, match, mustChange, canSign } = v
 
       if (body.action === 'student-verify') {
         // A student who still has an admin-set/default password must create their own first: no session token until then
         // (a signed token proves who this student is to other functions, e.g. send-email)
-        const token = match && !mustChange && canSign ? await signPortalToken(secret!, { id: applicationId, role: 'student' }) : undefined
+        const token = match && !mustChange ? await sessionToken(applicationId, canSign, scopeOf(body)) : undefined
         return reply({ ok: true, match, hasCredentials: !!hash, mustChange: match && mustChange, ...(token ? { token } : {}) }, 200, cors)
       }
 
@@ -371,7 +463,7 @@ export async function handlePortalAuth(req: Request, deps: Deps): Promise<Respon
         const credentials = { ...obj(payload.credentials), default_password: false, must_change_password: false, password_last_changed: new Date(now).toISOString() }
         await rest(deps, `applications?id=eq.${applicationId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ payload: { ...payload, credentials } }) })
       }
-      const token = canSign ? await signPortalToken(secret!, { id: applicationId, role: 'student' }) : undefined
+      const token = await sessionToken(applicationId, canSign, scopeOf(body))
       return reply({ ok: true, ...(token ? { token } : {}) }, 200, cors)
     }
 

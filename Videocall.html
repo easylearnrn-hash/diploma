@@ -2343,57 +2343,40 @@
           }
         }
 
-        // ── 3. Student (via applications table, matching login.html) ──
+        // ── 3. Student (account lookup + password check on the server, matching login.html) ──
         if (!matched && selectedRole === 'Student') {
-          const selectFields = 'id, reference_number, applicant_name, status, username, email, payload';
+          // Looked up by email, username, then institutional email; the record comes back only when the password is right
+          const res = await PortalAuth.studentLogin(identifier, passwordHash, 'videocall');
 
-          // Try email match
-          let appRow = null;
-          let res = await db.from('applications').select(selectFields).eq('email', identifier).limit(1);
-          if (res.data && res.data.length > 0) appRow = res.data[0];
-
-          // Try username match
-          if (!appRow) {
-            res = await db.from('applications').select(selectFields).eq('username', identifier).limit(1);
-            if (res.data && res.data.length > 0) appRow = res.data[0];
+          if (!res.ok) {
+            const msg = (res.reason === 'too_many_attempts' || res.reason === 'account_disabled') && res.message
+              ? res.message
+              : 'Sign-in is temporarily unavailable. Please try again in a moment.';
+            throw new Error(msg);
           }
 
-          // Try institutional email in payload
-          if (!appRow) {
-            res = await db.from('applications').select(selectFields).eq('payload->>institutionalEmail', identifier).limit(1);
-            if (res.data && res.data.length > 0) appRow = res.data[0];
-          }
-
+          const appRow = res.match ? res.application : null;
           if (appRow) {
             // Check eligible enrollment status
             const appStatus = (appRow.status || '').toString().trim().toLowerCase();
             const eligible = ['enroll', 'student', 'active', 'confirmed', 'registered'].some(kw => appStatus.includes(kw));
 
             if (eligible) {
-              // The password is checked on the server; the stored hash never reaches the browser
-              const appPayload = appRow.payload || {};
-              const check = await PortalAuth.verifyStudent(appRow.id, passwordHash);
-
-              if (check.ok && check.match && check.mustChange) {
+              let passwordOk = true;
+              if (res.mustChange) {
                 const changed = await PortalAuth.promptNewPassword({ applicationId: appRow.id, currentPassword: password });
-                if (!changed.ok) check.match = false;
+                if (!changed.ok) passwordOk = false;
               }
-              if (check.ok && check.match) {
-                // Fetch linked student record for full profile data
+              if (passwordOk) {
+                const appPayload = appRow.payload || {};
+                const sRec = res.student || null;
                 let studentName = appRow.applicant_name || appPayload.fullName || appPayload.applicantName || '';
                 let studentEmail = appRow.email || identifier;
                 let studentId = appRow.id;
 
-                // Try to get the student record for proper student_id
-                const { data: sRec } = await db
-                  .from('students')
-                  .select('id, full_name, student_id, email')
-                  .eq('application_id', appRow.id)
-                  .limit(1)
-                  .maybeSingle();
-
+                // Prefer the linked student record for full profile data
                 if (sRec) {
-                  studentId = sRec.id;
+                  studentId = sRec.id || studentId;
                   studentName = sRec.full_name || studentName;
                   studentEmail = sRec.email || studentEmail;
                 }

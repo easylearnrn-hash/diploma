@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Active Student Confirmation — ACNHS</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/portal-auth.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -285,10 +287,9 @@
 <script>
   document.getElementById('footerYear').textContent = new Date().getFullYear();
 
-  const SUPABASE_URL = 'https://eyhksbiceueoiamwnqpr.supabase.co';
-  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV5aGtzYmljZXVlb2lhbXducXByIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njg4NTIwOTAsImV4cCI6MjA4NDQyODA5MH0.1G3RZLKLJvIR8U9Cvmner3kUIxDtUfFYkHpzUUbnbq8';
 
-  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  // Shared client: with the session opened below, requests go through the gateway, limited to this one application
+  const db = initSupabase();
 
   // Parse URL params
   const params   = new URLSearchParams(window.location.search);
@@ -342,7 +343,15 @@
       return;
     }
 
-    // Fetch application and verify token
+    // The link's id and key open a short session for this application on the server; the record is read through it
+    const opened = await PortalAuth.openApplication({ applicationId: appId, key: token });
+    if (!opened.ok) {
+      showError(opened.reason === 'not_found'
+        ? 'This link could not be verified. It may be invalid or expired. Please contact <strong>admissions@acnhs.am</strong> if you believe this is an error.'
+        : 'The service is temporarily unavailable. Please try again in a few minutes.');
+      return;
+    }
+
     const { data, error } = await db
       .from('applications')
       .select('id, applicant_name, status, active_student_semester, active_student_response, verification_hash')

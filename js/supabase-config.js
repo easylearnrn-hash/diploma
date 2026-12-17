@@ -55,8 +55,10 @@ const PROXIED_TABLES = new Set([
   'user_tasks'
 ]);
 
-// Tables whose reads go through the gateway (admin session) while inserts still go straight to the database (activity logs)
+// Activity log: reads (admins) and new lines (anyone signed in) go through the gateway, which records who really wrote the line.
+// Without a session the line is dropped quietly: the database no longer accepts log lines from the public key.
 const PROXIED_READ_ONLY = new Set(['user_activity_log']);
+const PROXIED_LOG_WRITES = new Set(['user_activity_log']);
 
 // Grade and attendance data: every request goes through the gateway, which applies the role rules (admin: all; teacher: own courses and enrolled
 // students; student: own grades). See GRADES-RBAC-SETUP.md. Keep in sync with GRADE_TABLES in supabase/functions/admin-data.
@@ -66,28 +68,92 @@ const PROXIED_GRADE_TABLES = new Set(['student_grades', 'student_grade_items', '
 // Without an admin session the change goes straight to the database, which refuses it (except a teacher's own last_login).
 const PROXIED_ADMIN_WRITES = new Set(['courses', 'course_enrollments', 'student_groups', 'teachers', 'academic_semesters', 'course_offerings', 'teacher_group_assignments', 'certificates']);
 
-// Applicant and student records (phase 2B, DATA-LOCKDOWN-SETUP.md). With a session (admin, or a student/teacher/viewer portal token) every
-// request goes through the gateway, which limits students to their own record and teachers to their rosters. Pages without a session
-// (the public application form and its follow-up links) still use the database directly, where only public-safe columns can be read
-// and only form fields can be changed; "select=*" is narrowed to those columns so those pages keep working.
+// Applicant and student records (phases 2B/2C, DATA-LOCKDOWN-SETUP.md). With a session (admin, or a student/teacher/viewer/applicant portal
+// token) every request goes through the gateway, which limits students and applicants to their own record and teachers to their rosters.
+// The public key can no longer read these tables at all: sign-in lookups happen in portal-auth (PortalAuth.studentLogin), follow-up forms
+// open an applicant session first (PortalAuth.openApplication). Only a new application (POST from the admission form) still goes straight
+// to the database, so that a stale token in the browser cannot block the public form.
 const PROXIED_IDENTITY_TABLES = new Set(['applications', 'students']);
-const PUBLIC_COLUMNS = {
-  applications: 'id,reference_number,control_number,document_id,verification_hash,barcode,username,applicant_name,email,phone,institutional_email,program,start_term,submission_date,payload,status,status_message,status_history,status_updated_at,rfe_documents_requested,uploaded_documents,card_number,date_of_birth,applicant_name_armenian,active_student_semester,active_student_response',
-  students: 'id,student_id,full_name,email,program,start_term,status,application_id,metadata,group,group_name,enrollment_status,date_of_birth,created_at,updated_at'
-};
-function acnhsNarrowSelect(url, table) {
-  const cols = PUBLIC_COLUMNS[table];
-  if (!cols) return url;
-  try {
-    const u = new URL(url);
-    const sel = u.searchParams.get('select');
-    if (sel !== null && sel.trim() === '*') {
-      u.searchParams.set('select', cols);
-      return u.toString();
-    }
-  } catch (_) { /* leave unchanged */ }
-  return url;
+// Enrolment questionnaires and student forms: own records through the gateway (owned-access.ts). A student form can still be filed without a session.
+const PROXIED_OWNED_TABLES = new Set(['enrollment_questionnaires', 'student_form_submissions']);
+
+// ── Private documents (phase 2C) ──
+// The buckets below are private: a stored public URL (…/storage/v1/object/public/<bucket>/<path>) no longer opens. Links, images and
+// frames that point to one are swapped for a signed link (valid 1 hour) obtained through the gateway, which checks that the person may
+// see that file (admins: all; students/applicants: files their own records point to). Storage "sign" and "remove" calls made with
+// supabase-js are sent through the gateway as well.
+const ACNHS_PRIVATE_BUCKETS = ['application-documents', 'student-documents', 'email-attachments'];
+const ACNHS_PUBLIC_OBJECT = SUPABASE_CONFIG.url + '/storage/v1/object/public/';
+const acnhsSignedCache = new Map();   // public URL -> { url, exp }
+
+function acnhsPrivateRef(url) {
+  if (typeof url !== 'string' || url.indexOf(ACNHS_PUBLIC_OBJECT) !== 0) return null;
+  const rest = url.slice(ACNHS_PUBLIC_OBJECT.length);
+  const cut = rest.search(/[?#]/);
+  const pathPart = cut === -1 ? rest : rest.slice(0, cut);
+  const slash = pathPart.indexOf('/');
+  if (slash < 1) return null;
+  const bucket = pathPart.slice(0, slash);
+  if (ACNHS_PRIVATE_BUCKETS.indexOf(bucket) === -1) return null;
+  let path = pathPart.slice(slash + 1);
+  try { path = path.split('/').map(decodeURIComponent).join('/'); } catch (_) { /* keep as is */ }
+  return { bucket, path, query: cut === -1 ? '' : rest.slice(cut) };
 }
+
+// Signed links for several public URLs at once: resolves Map(publicUrl -> signedUrl); URLs that cannot be signed are left out
+async function acnhsSignUrls(urls) {
+  const out = new Map();
+  const now = Date.now();
+  const byBucket = {};
+  urls.forEach(function (u) {
+    const hit = acnhsSignedCache.get(u);
+    if (hit && hit.exp > now) { out.set(u, hit.url); return; }
+    const ref = acnhsPrivateRef(u);
+    if (!ref) return;
+    (byBucket[ref.bucket] = byBucket[ref.bucket] || []).push({ u: u, ref: ref });
+  });
+  const token = acnhsAdminToken();
+  const portal = acnhsPortalToken();
+  if (!token && !portal) return out;
+  await Promise.all(Object.keys(byBucket).map(async function (bucket) {
+    const items = byBucket[bucket];
+    const headers = { 'Content-Type': 'application/json', apikey: SUPABASE_CONFIG.anonKey, Authorization: 'Bearer ' + SUPABASE_CONFIG.anonKey };
+    if (token) headers['x-admin-token'] = token;
+    if (portal) headers['x-portal-token'] = portal;
+    // One request per URL when a batch is refused (one foreign file must not hide the others)
+    const sign = async function (list) {
+      try {
+        const res = await acnhsNativeFetch(SUPABASE_CONFIG.url + '/functions/v1/admin-data/__storage/object/sign/' + encodeURIComponent(bucket), {
+          method: 'POST', headers: headers, body: JSON.stringify({ paths: list.map(function (i) { return i.ref.path; }), expiresIn: 3600 })
+        });
+        if (!res.ok) return res.status === 403 && list.length > 1 ? 'split' : null;
+        const data = await res.json();
+        (Array.isArray(data) ? data : []).forEach(function (row, idx) {
+          const item = list[idx];
+          if (!item || !row || !row.signedURL || row.error) return;
+          let signed = SUPABASE_CONFIG.url + '/storage/v1' + row.signedURL;
+          if (/[?&]download/.test(item.ref.query)) signed += '&download=';
+          acnhsSignedCache.set(item.u, { url: signed, exp: Date.now() + 50 * 60 * 1000 });
+          out.set(item.u, signed);
+        });
+      } catch (_) { /* network: leave the link as it is */ }
+      return null;
+    };
+    for (let i = 0; i < items.length; i += 100) {
+      const chunk = items.slice(i, i + 100);
+      if (await sign(chunk) === 'split') await Promise.all(chunk.map(function (it) { return sign([it]); }));
+    }
+  }));
+  return out;
+}
+
+async function acnhsSignedUrl(url) {
+  const m = await acnhsSignUrls([url]);
+  return m.get(url) || url;
+}
+if (typeof window !== 'undefined') window.acnhsSignedUrl = acnhsSignedUrl;
+
+const acnhsNativeFetch = (typeof window !== 'undefined' && typeof window.fetch === 'function') ? window.fetch.bind(window) : fetch;
 
 // ── Demonstration student (test@acnhs.am) ──
 // While the demo session is active every Supabase request is answered in the browser from fixture data (js/demo-student.js);
@@ -146,6 +212,21 @@ function acnhsAdminToken() {
   try { return sessionStorage.getItem('adminToken') || localStorage.getItem('adminToken') || ''; } catch (_) { return ''; }
 }
 
+// Storage calls made with supabase-js: signing a private file or removing files goes through the gateway; uploads go straight to Storage
+async function acnhsStorageFetch(rest, input, init) {
+  const method = String((init && init.method) || (typeof input !== 'string' && input && input.method) || 'GET').toUpperCase();
+  const m = rest.match(/^object\/(sign\/)?([^/?]+)/);
+  const bucket = m ? decodeURIComponent(m[2]) : '';
+  const viaGateway = ACNHS_PRIVATE_BUCKETS.indexOf(bucket) !== -1 && ((m[1] && method === 'POST') || (!m[1] && method === 'DELETE' && !/^object\/[^/?]+\/./.test(rest)));
+  const token = acnhsAdminToken();
+  const portalToken = acnhsPortalToken();
+  if (!viaGateway || (!token && !portalToken)) return fetch(input, init);
+  const headers = new Headers((init && init.headers) || (typeof input !== 'string' && input && input.headers) || undefined);
+  if (token) headers.set('x-admin-token', token);
+  if (portalToken) headers.set('x-portal-token', portalToken);
+  return fetch(SUPABASE_CONFIG.url + '/functions/v1/admin-data/__storage/' + rest, { method: method, headers: headers, body: init && 'body' in init ? init.body : undefined, signal: init && init.signal });
+}
+
 async function acnhsRestFetch(input, init) {
   let url = '';
   try { url = typeof input === 'string' ? input : (input && input.url) || String(input); } catch (_) { url = ''; }
@@ -153,6 +234,8 @@ async function acnhsRestFetch(input, init) {
     await acnhsLoadDemo();
     if (window.ACNHS_DEMO) return window.ACNHS_DEMO.handle(input, init);
   }
+  const storagePrefix = SUPABASE_CONFIG.url + '/storage/v1/';
+  if (url.startsWith(storagePrefix)) return acnhsStorageFetch(url.slice(storagePrefix.length), input, init);
   const prefix = SUPABASE_CONFIG.url + '/rest/v1/';
   if (!url.startsWith(prefix)) return fetch(input, init);
 
@@ -162,15 +245,15 @@ async function acnhsRestFetch(input, init) {
   const isRead = method === 'GET' || method === 'HEAD';
   const token = acnhsAdminToken();
   const portalToken = acnhsPortalToken();
-  const viaGateway = PROXIED_TABLES.has(table) || PROXIED_GRADE_TABLES.has(table) || (PROXIED_READ_ONLY.has(table) && isRead) ||
-    (PROXIED_ADMIN_WRITES.has(table) && !isRead && !!token) || (PROXIED_IDENTITY_TABLES.has(table) && (!!token || !!portalToken));
-  if (!viaGateway) {
-    if (PROXIED_IDENTITY_TABLES.has(table) && (typeof input === 'string' || input instanceof URL)) {
-      const narrowed = acnhsNarrowSelect(url, table);
-      if (narrowed !== url) return fetch(narrowed, init);
-    }
-    return fetch(input, init);
+  if (PROXIED_LOG_WRITES.has(table) && method === 'POST' && !token && !portalToken) {
+    return new Response(null, { status: 204 });
   }
+  const newApplication = table === 'applications' && method === 'POST' && !token;
+  const viaGateway = PROXIED_TABLES.has(table) || PROXIED_GRADE_TABLES.has(table) || (PROXIED_READ_ONLY.has(table) && isRead) ||
+    (PROXIED_LOG_WRITES.has(table) && method === 'POST') ||
+    (PROXIED_ADMIN_WRITES.has(table) && !isRead && !!token) ||
+    ((PROXIED_IDENTITY_TABLES.has(table) || PROXIED_OWNED_TABLES.has(table)) && (!!token || !!portalToken) && !newApplication);
+  if (!viaGateway) return fetch(input, init);
 
   if (!token && !portalToken) {
     // A session opened before the security update has no token: sign in again
@@ -212,6 +295,9 @@ SUPABASE_CONFIG.options.global = Object.assign({}, SUPABASE_CONFIG.options.globa
           return window.ACNHS_DEMO ? window.ACNHS_DEMO.handle(input, init) : nativeFetch(input, init);
         });
       }
+      if (acnhsPrivateRef(url)) {
+        return acnhsSignedUrl(url).then(function (signed) { return nativeFetch(signed, init); });
+      }
       if (url.indexOf('/functions/v1/send-email') !== -1) {
         const headers = new Headers((init && init.headers) || (typeof input !== 'string' && input && input.headers) || undefined);
         const adminToken = stored('adminToken');
@@ -222,6 +308,85 @@ SUPABASE_CONFIG.options.global = Object.assign({}, SUPABASE_CONFIG.options.globa
       }
     } catch (_) { /* never block a request because of this */ }
     return nativeFetch(input, init);
+  };
+})();
+
+// Private documents on the page: links, images, frames and window.open() calls that point to a stored public URL are given a signed
+// link (see "Private documents" above). Pages keep storing and rendering the public URL; nothing else needs to change.
+(function () {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || window.__acnhsDocsPatched) return;
+  window.__acnhsDocsPatched = true;
+  const ATTRS = [['a', 'href'], ['img', 'src'], ['iframe', 'src'], ['embed', 'src'], ['object', 'data'], ['source', 'src'], ['video', 'src'], ['audio', 'src'], ['link', 'href']];
+  const SELECTOR = ATTRS.map(function (p) { return p[0] + '[' + p[1] + '*="/storage/v1/object/public/"]'; }).join(',');
+  const attrOf = function (el) { const t = el.tagName.toLowerCase(); const hit = ATTRS.find(function (p) { return p[0] === t; }); return hit ? hit[1] : null; };
+  let pending = new Set();
+  let timer = null;
+
+  function flush() {
+    timer = null;
+    const els = Array.from(pending);
+    pending = new Set();
+    const urls = [];
+    els.forEach(function (el) { const a = attrOf(el); const v = a && el.getAttribute(a); if (v && acnhsPrivateRef(v) && urls.indexOf(v) === -1) urls.push(v); });
+    if (!urls.length) return;
+    acnhsSignUrls(urls).then(function (map) {
+      els.forEach(function (el) {
+        const a = attrOf(el);
+        const v = a && el.getAttribute(a);
+        const signed = v && map.get(v);
+        if (!signed) return;
+        el.setAttribute('data-acnhs-doc', v);
+        el.setAttribute(a, signed);
+      });
+    });
+  }
+
+  function queue(root) {
+    if (!root || root.nodeType !== 1) return;
+    if (root.matches && root.matches(SELECTOR)) pending.add(root);
+    if (root.querySelectorAll) root.querySelectorAll(SELECTOR).forEach(function (el) { pending.add(el); });
+    if (pending.size && !timer) timer = setTimeout(flush, 20);
+  }
+
+  function start() {
+    queue(document.documentElement);
+    new MutationObserver(function (records) {
+      records.forEach(function (r) {
+        if (r.type === 'attributes') queue(r.target);
+        else r.addedNodes.forEach(queue);
+      });
+    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['href', 'src', 'data'] });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+
+  // A click that comes before the link was signed (or after the signed link expired) opens a fresh signed link
+  document.addEventListener('click', function (e) {
+    const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    const original = a.getAttribute('data-acnhs-doc') || a.getAttribute('href');
+    if (!acnhsPrivateRef(original)) return;
+    const cached = acnhsSignedCache.get(original);
+    if (a.getAttribute('data-acnhs-doc') && cached && cached.exp > Date.now()) return;
+    e.preventDefault();
+    const newTab = a.target === '_blank' || e.metaKey || e.ctrlKey;
+    const win = newTab ? window.open('about:blank', '_blank') : null;
+    acnhsSignedUrl(original).then(function (signed) {
+      a.setAttribute('data-acnhs-doc', original);
+      a.setAttribute('href', signed);
+      if (win) win.location.href = signed;
+      else if (a.hasAttribute('download')) a.click();
+      else window.location.href = signed;
+    });
+  }, true);
+
+  const nativeOpen = window.open;
+  window.open = function (url, target, features) {
+    if (typeof url === 'string' && acnhsPrivateRef(url)) {
+      const win = nativeOpen.call(window, 'about:blank', target || '_blank', features);
+      acnhsSignedUrl(url).then(function (signed) { if (win) win.location.href = signed; });
+      return win;
+    }
+    return nativeOpen.apply(window, arguments);
   };
 })();
 

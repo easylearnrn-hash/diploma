@@ -85,5 +85,42 @@ Fixes for the user-management security audit. Apply with `supabase/data-lockdown
 - `admin-auth` now checks permissions on the server (`ACTION_PERMS`): only `manage_users` can list/create/edit admins or disable
   students; non-primary admins cannot edit the primary admin (`admin_users.is_primary`, see `supabase/admin-permissions.sql`),
   change their own role/permissions, delete themselves, or grant permissions they do not have.
-- Still open: personal data in `applications.payload` and public document buckets are readable with the anon key; moving the
-  public lookups (login, application status, final/info forms) to server endpoints is the next step.
+- Phase 2C (below) closes the remaining public reads of these tables.
+
+## Phase 2C (no personal data or documents with the public key)
+Apply with `supabase/data-lockdown-phase2c.sql` after the site and the `portal-auth` / `admin-data` functions are live; roll back with
+`...-rollback.sql`. After 2C the public key can only *submit* an application or a student form and upload files.
+
+| Page / flow | Before | Now |
+|---|---|---|
+| login.html student + application sign-in, Videocall pages | looked the account up with the public key, then checked the password | `portal-auth` `student-login`: lookup + password check on the server; the record comes back only on a match; unknown account and wrong password answer the same |
+| application-status.html `?ctrl=` | showed the whole application to anyone with a control number | redirects to the public verification page; the page itself needs the signed session from the sign-in |
+| final-form.html, info-form.html, login.html document upload | control number only | control number **and date of birth** → `portal-auth` `applicant-open` → 2-hour applicant session for that one application |
+| active-student-response.html | read the row with the public key | `applicant-open` with the link's application id + key |
+| admission-form.html | insert + read back | the page chooses the row id, inserts without reading back, then opens an applicant session (`applicant-open` with id + verification code) for the follow-up updates |
+| info.html, VID.html | public key | admin session (gateway) |
+
+Portal token roles: `student`, `teacher`, `viewer`, and **`applicant`** (one application through the gateway: own `applications` row, own
+`students` row, own `enrollment_questionnaires`; no e-mail, no grades, no mailbox).
+
+Other tables:
+- `enrollment_questionnaires` — gateway only (`owned-access.ts`): admins all; the student/applicant their own application's questionnaire
+  (insert/upsert must carry their own application id and control number).
+- `student_form_submissions` — filing a form stays public (status `submitted`, no office fields); reading and adding attachments through
+  the gateway for the student's own forms; office changes by admins.
+- `user_activity_log` — new lines only through the gateway, which stamps who wrote them (`cleanLogRows`); the admin activity view escapes
+  everything it shows.
+
+Documents (`storage-access.ts`): `application-documents`, `student-documents` and `email-attachments` are private. Stored public URLs are
+not rewritten; `js/supabase-config.js` swaps every link/image/frame/`window.open`/`fetch` of such a URL for a 1-hour signed link from
+`/functions/v1/admin-data/__storage/...`, and supabase-js `createSignedUrl` / `remove` calls go there too. Admins may sign any file and
+remove files; students and applicants only files their own records point to; the read-only viewer any file; teachers none.
+
+Still open with the public key (not personal applicant data, next phases): `invoices`, `registrations`, `profile_update_requests`,
+video-call tables, test/quiz tables, `published_notes`.
+
+## Passwords
+- `admin-auth` `student-credentials-set` refuses the old shared `Welcome<year>!` password and anything under 8 characters. Enrolment keeps the
+  password the applicant chose (`studentCredentials.ensure`); only an account without one gets a random 12-character temporary password
+  (shown once to the admin, must be changed at the first sign-in). Admin resets also use random passwords.
+

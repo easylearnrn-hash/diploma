@@ -5,6 +5,7 @@
 //            the portal and its forms edit. Never another person's record, never status / e-mail / username / credentials.
 //   viewer   (test account) read-only
 //   teacher  students on the rosters of their own course offerings, read-only; applications: nothing
+//   applicant (2-hour session from a control number + date of birth, or an e-mailed link): like student, for that one application
 //
 // The scope is appended by the gateway (PostgREST ANDs every filter, so the page's own filters can only narrow it).
 
@@ -35,7 +36,7 @@ function bodyKeys(body: ArrayBuffer | undefined): string[] | null {
 
 export async function identityAccess(
   table: string,
-  role: 'student' | 'viewer' | 'teacher',
+  role: 'student' | 'viewer' | 'teacher' | 'applicant',
   subject: string,
   method: string,
   params: URLSearchParams,

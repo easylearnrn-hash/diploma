@@ -2489,7 +2489,7 @@
             <div style="text-align: center; padding: 40px; color: #ef4444;">
               <div style="font-size: 48px; margin-bottom: 16px;">❌</div>
               <div style="font-size: 14px;">Failed to load activity logs</div>
-              <div style="font-size: 12px; color: #94a3b8; margin-top: 8px;">${result.error}</div>
+              <div style="font-size: 12px; color: #94a3b8; margin-top: 8px;">${escapeHtml(result.error)}</div>
             </div>
           `;
           return;
@@ -2567,19 +2567,19 @@
                 </div>
                 <div style="flex: 1; min-width: 0;">
                   <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-                    <span style="font-size: 13px; font-weight: 700; color: #f8fafc;">${log.action_description}</span>
-                    <span style="padding: 2px 6px; background: ${actionColor}15; color: ${actionColor}; border-radius: 4px; font-size: 10px; font-weight: 600; text-transform: uppercase;">${log.action_type}</span>
-                    <span style="padding: 2px 6px; background: rgba(148, 163, 184, 0.1); color: #94a3b8; border-radius: 4px; font-size: 10px; font-weight: 600; text-transform: uppercase;">${log.action_category}</span>
+                    <span style="font-size: 13px; font-weight: 700; color: #f8fafc;">${escapeHtml(log.action_description)}</span>
+                    <span style="padding: 2px 6px; background: ${actionColor}15; color: ${actionColor}; border-radius: 4px; font-size: 10px; font-weight: 600; text-transform: uppercase;">${escapeHtml(log.action_type)}</span>
+                    <span style="padding: 2px 6px; background: rgba(148, 163, 184, 0.1); color: #94a3b8; border-radius: 4px; font-size: 10px; font-weight: 600; text-transform: uppercase;">${escapeHtml(log.action_category)}</span>
                   </div>
-                  ${log.target_name ? `<div style="font-size: 12px; color: #cbd5e1; margin-bottom: 4px;">Target: <strong>${log.target_name}</strong></div>` : ''}
+                  ${log.target_name ? `<div style="font-size: 12px; color: #cbd5e1; margin-bottom: 4px;">Target: <strong>${escapeHtml(log.target_name)}</strong></div>` : ''}
                   <div style="font-size: 11px; color: #64748b;">
                     <span>🕐 ${time}</span>
-                    ${log.target_id ? `<span style="margin-left: 12px;">🆔 ${log.target_id.substring(0, 8)}...</span>` : ''}
+                    ${log.target_id ? `<span style="margin-left: 12px;">🆔 ${escapeHtml(String(log.target_id).substring(0, 8))}...</span>` : ''}
                   </div>
                   ${log.metadata ? `
                     <div style="margin-top: 8px; padding: 8px; background: rgba(201,168,76,0.05); border-left: 2px solid #c9a84c; border-radius: 4px;">
                       <div style="font-size: 10px; color: #94a3b8; font-weight: 600; text-transform: uppercase; margin-bottom: 4px;">Metadata</div>
-                      <pre style="font-size: 11px; color: #cbd5e1; margin: 0; white-space: pre-wrap; word-wrap: break-word; font-family: 'Courier New', monospace;">${JSON.stringify(log.metadata, null, 2)}</pre>
+                      <pre style="font-size: 11px; color: #cbd5e1; margin: 0; white-space: pre-wrap; word-wrap: break-word; font-family: 'Courier New', monospace;">${escapeHtml(JSON.stringify(log.metadata, null, 2))}</pre>
                     </div>
                   ` : ''}
                 </div>
@@ -2664,7 +2664,12 @@
         
         const csvContent = [
           headers.join(','),
-          ...rows.map(row => row.map(cell => `"${cell}"`).join(','))
+          ...rows.map(row => row.map(cell => {
+            // Quotes doubled; a cell starting with = + - @ is not run as a spreadsheet formula
+            let v = String(cell == null ? '' : cell).replace(/"/g, '""');
+            if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+            return `"${v}"`;
+          }).join(','))
         ].join('\n');
         
         // Download CSV

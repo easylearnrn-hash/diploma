@@ -17,6 +17,7 @@
   
   <script src="js/acnhs-logo-base64.js"></script>
   <script src="js/supabase-config.js"></script>
+  <script src="js/portal-auth.js"></script>
   
   <style>
     :root {
@@ -894,6 +895,13 @@
             <p class="helper-text" id="controlNumberHelper">Your unique student identification number assigned during admission</p>
           </div>
 
+          <div class="form-group" id="verifyDobGroup">
+            <label for="verifyDob">Date of birth<span class="required">*</span></label>
+            <input type="date" id="verifyDob" autocomplete="bday">
+            <p class="helper-text" id="verifyDobHelper">Used to confirm it is your application</p>
+            <button type="button" class="btn btn-secondary" id="findApplicationBtn" style="margin-top: 12px;">🔍 Find my application</button>
+          </div>
+
           <div class="form-group">
             <label for="fullName">Full Legal Name (First, Middle, Last)<span class="required">*</span></label>
             <input type="text" id="fullName" name="fullName" required>
@@ -1159,9 +1167,16 @@
         emergencyAddressInput.addEventListener('click', showAddressAlert);
       }
 
-      // Auto-populate control number from URL parameter (?control=ACN-2026-XXXXXX)
+      // Auto-populate control number from URL parameter (?control=ACN-2026-XXXXXX).
+      // The record is only loaded once the date of birth is confirmed, unless this tab already has a session for it.
       const urlParams = new URLSearchParams(window.location.search);
-      const controlParam = urlParams.get('control');
+      let controlParam = urlParams.get('control');
+      if (!controlParam) {
+        try {
+          const rememberedControl = sessionStorage.getItem('applicantControl');
+          if (rememberedControl && CONTROL_PATTERN.test(rememberedControl) && hasApplicantSession(rememberedControl)) controlParam = rememberedControl;
+        } catch (_) { /* storage blocked */ }
+      }
       
       if (controlParam) {
         const controlInput = document.getElementById('controlNumber');
@@ -1169,7 +1184,7 @@
           // Set the value
           controlInput.value = controlParam.trim();
           
-          // Trigger the input event to activate the auto-lookup logic
+          // Trigger the input event (validates the format; loads the record only with an open applicant session)
           const event = new Event('input', { bubbles: true });
           controlInput.dispatchEvent(event);
           
@@ -1461,7 +1476,6 @@
             </div>
 
           </div>
-        <script src="js/accreditation-carousel.js"></script>
 </body>
         </html>
       `;
@@ -1957,7 +1971,199 @@
       markFieldValidity(event.target);
     }, true);
 
-    // Auto-populate student information when control number is entered
+    // Applicant session: the application is opened on the server with control number + date of birth (PortalAuth.openApplication).
+    // Afterwards js/supabase-config.js sends applications/students/enrollment_questionnaires requests through the gateway,
+    // which limits them to that one application.
+    const CONTROL_PATTERN = /^ACN-\d{4}-\d{6}$/;
+    const CONTROL_HELPER_DEFAULT = 'Your unique student identification number assigned during admission';
+    const VERIFY_DOB_HELPER_DEFAULT = 'Used to confirm it is your application';
+    const APPLICANT_SESSION_MS = 110 * 60 * 1000; // server sessions last 2 hours; renew a little early
+
+    function normalizeControl(value) {
+      return String(value || '').trim().toUpperCase();
+    }
+
+    function hasApplicantSession(control) {
+      try {
+        const c = normalizeControl(control);
+        return !!c
+          && !!sessionStorage.getItem('portalToken')
+          && sessionStorage.getItem('applicantControl') === c
+          && Number(sessionStorage.getItem('applicantSessionExpires') || 0) > Date.now();
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function forgetApplicantSession() {
+      try {
+        sessionStorage.removeItem('applicantControl');
+        sessionStorage.removeItem('applicantSessionExpires');
+      } catch (_) { /* storage blocked */ }
+    }
+
+    async function openApplicantSession(control, dateOfBirth) {
+      if (typeof PortalAuth === 'undefined' || !PortalAuth.openApplication) {
+        return { ok: false, reason: 'not_configured', message: 'The verification service could not be loaded. Please refresh the page and try again.' };
+      }
+      const c = normalizeControl(control);
+      const res = await PortalAuth.openApplication({ control: c, dateOfBirth });
+      if (res && res.ok) {
+        try {
+          sessionStorage.setItem('applicantControl', c);
+          sessionStorage.setItem('applicantSessionExpires', String(Date.now() + APPLICANT_SESSION_MS));
+        } catch (_) { /* storage blocked */ }
+        return res;
+      }
+      return {
+        ...(res || {}),
+        ok: false,
+        message: (res && res.message) || 'We could not confirm your application. Please check your control number and date of birth and try again.'
+      };
+    }
+
+    // Opens the applicant session for this control number if the tab does not already have one (uses the date of birth field).
+    async function ensureApplicantSession(controlNumber) {
+      if (hasApplicantSession(controlNumber)) return { ok: true, reused: true };
+      const dob = document.getElementById('verifyDob').value;
+      if (!dob) {
+        return { ok: false, reason: 'missing_dob', message: 'Please enter your date of birth to confirm it is your application.' };
+      }
+      return openApplicantSession(controlNumber, dob);
+    }
+
+    function setVerifyDobHelper(text, state) {
+      const dobHelper = document.getElementById('verifyDobHelper');
+      const dobInput = document.getElementById('verifyDob');
+      const color = state === 'error' ? '#ef4444' : state === 'success' ? '#2dd4bf' : state === 'loading' ? '#eab308' : '';
+      dobHelper.textContent = text || VERIFY_DOB_HELPER_DEFAULT;
+      dobHelper.style.color = color;
+      dobInput.style.borderColor = state === 'error' ? '#ef4444' : '';
+    }
+
+    // Loads the applicant's data (only called once an applicant session for this control number is open)
+    async function loadApplicantRecord(controlNumber) {
+      const controlInput = document.getElementById('controlNumber');
+      const helper = document.getElementById('controlNumberHelper');
+
+      // Add loading state
+      controlInput.style.borderColor = '#eab308';
+      helper.textContent = '⏳ Looking up student data...';
+      helper.style.color = '#eab308';
+
+      try {
+        const { data: student, error } = await supabaseInstance
+          .from('applications')
+          .select('applicant_name, date_of_birth, email, payload')
+          .eq('control_number', controlNumber)
+          .single();
+        
+        if (error || !student) {
+          // The session is missing, expired or for another application: ask for the date of birth again
+          forgetApplicantSession();
+          controlInput.style.borderColor = '#ef4444';
+          helper.textContent = '⚠️ We could not load your application. Please confirm your date of birth and press "Find my application" again.';
+          helper.style.color = '#ef4444';
+          setVerifyDobHelper('', '');
+          console.log('Student not found with control number:', controlNumber);
+          
+          // Clear fields but leave them editable
+          document.getElementById('fullName').value = '';
+          document.getElementById('dateOfBirth').value = '';
+          
+          return false;
+        }
+        
+        // Success - auto-populate fields
+        controlInput.style.borderColor = '#2dd4bf';
+        helper.textContent = '✓ Student found! Data auto-populated (fields remain editable for corrections)';
+        helper.style.color = '#2dd4bf';
+        setVerifyDobHelper('✓ Your application is confirmed for this browser tab', 'success');
+        
+        // Populate full name
+        const fullName = student.applicant_name
+          || student.payload?.full_name
+          || student.payload?.fullName
+          || '';
+        const fullNameInput = document.getElementById('fullName');
+        fullNameInput.value = fullName;
+        
+        // Add subtle animation to show field was updated
+        fullNameInput.style.background = 'rgba(45, 212, 191, 0.15)';
+        setTimeout(() => {
+          fullNameInput.style.background = '';
+        }, 1500);
+        
+        // Populate date of birth if available (falls back to the date of birth just confirmed)
+        const rawDob = student.date_of_birth
+          || student.payload?.date_of_birth
+          || student.payload?.dob
+          || student.payload?.dateOfBirth
+          || document.getElementById('verifyDob').value;
+        const normalizedDob = normalizeDateToISO(rawDob);
+        if (normalizedDob) {
+          const dobInput = document.getElementById('dateOfBirth');
+          dobInput.value = normalizedDob;
+          
+          // Add animation
+          dobInput.style.background = 'rgba(45, 212, 191, 0.15)';
+          setTimeout(() => {
+            dobInput.style.background = '';
+          }, 1500);
+        }
+        
+        console.log('✓ Student data loaded:', student);
+        
+        // Reset helper text after 5 seconds
+        setTimeout(() => {
+          helper.textContent = CONTROL_HELPER_DEFAULT;
+          helper.style.color = '';
+          controlInput.style.borderColor = '';
+        }, 5000);
+        return true;
+        
+      } catch (err) {
+        console.error('Error fetching student data:', err);
+        controlInput.style.borderColor = '#ef4444';
+        helper.textContent = '❌ Error loading data. Please try again or enter manually.';
+        helper.style.color = '#ef4444';
+        return false;
+      }
+    }
+
+    // "Find my application": confirm control number + date of birth on the server, then load the record
+    async function findApplication() {
+      const controlInput = document.getElementById('controlNumber');
+      const helper = document.getElementById('controlNumberHelper');
+      const btn = document.getElementById('findApplicationBtn');
+      const controlNumber = controlInput.value.trim();
+
+      clearTimeout(controlNumberTimeout);
+      if (!CONTROL_PATTERN.test(controlNumber)) {
+        controlInput.style.borderColor = '#ef4444';
+        helper.textContent = '⚠️ Format should be ACN-YYYY-XXXXXX (e.g., ACN-2026-677250)';
+        helper.style.color = '#ef4444';
+        controlInput.focus();
+        return false;
+      }
+
+      btn.disabled = true;
+      setVerifyDobHelper('⏳ Confirming your application...', 'loading');
+      let session;
+      try {
+        session = await ensureApplicantSession(controlNumber);
+      } finally {
+        btn.disabled = false;
+      }
+      if (!session.ok) {
+        setVerifyDobHelper('⚠️ ' + session.message, 'error');
+        if (session.reason === 'missing_dob') document.getElementById('verifyDob').focus();
+        return false;
+      }
+      return loadApplicantRecord(controlNumber);
+    }
+
+    // Control number entered: check the format; the record is loaded after the date of birth is confirmed
     let controlNumberTimeout;
     document.getElementById('controlNumber').addEventListener('input', function(e) {
       const controlNumber = e.target.value.trim();
@@ -1966,89 +2172,16 @@
       // Clear previous timeout
       clearTimeout(controlNumberTimeout);
       
-      // Only fetch if it matches the pattern (ACN-YYYY-XXXXXX)
-      const pattern = /^ACN-\d{4}-\d{6}$/;
-      if (pattern.test(controlNumber)) {
-        // Add loading state
-        e.target.style.borderColor = '#eab308';
-        helper.textContent = '⏳ Looking up student data...';
-        helper.style.color = '#eab308';
-        
-        // Debounce the API call by 500ms
-        controlNumberTimeout = setTimeout(async () => {
-          try {
-            const { data: student, error } = await supabaseInstance
-              .from('applications')
-              .select('applicant_name, date_of_birth, email, payload')
-              .eq('control_number', controlNumber)
-              .single();
-            
-            if (error || !student) {
-              // Student not found - show warning but allow manual entry
-              e.target.style.borderColor = '#ef4444';
-              helper.textContent = '⚠️ Control number not found. Please verify or enter details manually.';
-              helper.style.color = '#ef4444';
-              console.log('Student not found with control number:', controlNumber);
-              
-              // Clear fields but leave them editable
-              document.getElementById('fullName').value = '';
-              document.getElementById('dateOfBirth').value = '';
-              
-              return;
-            }
-            
-            // Success - auto-populate fields
-            e.target.style.borderColor = '#2dd4bf';
-            helper.textContent = '✓ Student found! Data auto-populated (fields remain editable for corrections)';
-            helper.style.color = '#2dd4bf';
-            
-            // Populate full name
-            const fullName = student.applicant_name
-              || student.payload?.full_name
-              || student.payload?.fullName
-              || '';
-            const fullNameInput = document.getElementById('fullName');
-            fullNameInput.value = fullName;
-            
-            // Add subtle animation to show field was updated
-            fullNameInput.style.background = 'rgba(45, 212, 191, 0.15)';
-            setTimeout(() => {
-              fullNameInput.style.background = '';
-            }, 1500);
-            
-            // Populate date of birth if available
-            const rawDob = student.date_of_birth
-              || student.payload?.date_of_birth
-              || student.payload?.dob
-              || student.payload?.dateOfBirth;
-            const normalizedDob = normalizeDateToISO(rawDob);
-            if (normalizedDob) {
-              const dobInput = document.getElementById('dateOfBirth');
-              dobInput.value = normalizedDob;
-              
-              // Add animation
-              dobInput.style.background = 'rgba(45, 212, 191, 0.15)';
-              setTimeout(() => {
-                dobInput.style.background = '';
-              }, 1500);
-            }
-            
-            console.log('✓ Student data loaded:', student);
-            
-            // Reset helper text after 5 seconds
-            setTimeout(() => {
-              helper.textContent = 'Your unique student identification number assigned during admission';
-              helper.style.color = '';
-              e.target.style.borderColor = '';
-            }, 5000);
-            
-          } catch (err) {
-            console.error('Error fetching student data:', err);
-            e.target.style.borderColor = '#ef4444';
-            helper.textContent = '❌ Error loading data. Please try again or enter manually.';
-            helper.style.color = '#ef4444';
-          }
-        }, 500);
+      if (CONTROL_PATTERN.test(controlNumber)) {
+        if (hasApplicantSession(controlNumber)) {
+          // Already confirmed in this tab: no need to ask for the date of birth again
+          controlNumberTimeout = setTimeout(() => loadApplicantRecord(controlNumber), 500);
+        } else {
+          e.target.style.borderColor = '';
+          helper.textContent = 'Now enter your date of birth below and press "Find my application".';
+          helper.style.color = '';
+          setVerifyDobHelper('', '');
+        }
       } else if (controlNumber.length > 0) {
         // Invalid format - show red border
         e.target.style.borderColor = '#ef4444';
@@ -2057,10 +2190,21 @@
       } else {
         // Empty - reset to default
         e.target.style.borderColor = '';
-        helper.textContent = 'Your unique student identification number assigned during admission';
+        helper.textContent = CONTROL_HELPER_DEFAULT;
         helper.style.color = '';
       }
     });
+
+    document.getElementById('findApplicationBtn').addEventListener('click', () => { findApplication(); });
+    ['controlNumber', 'verifyDob'].forEach((id) => {
+      document.getElementById(id).addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          findApplication();
+        }
+      });
+    });
+    document.getElementById('verifyDob').addEventListener('input', () => setVerifyDobHelper('', ''));
 
     // Show/hide Armenian education section
     document.getElementById('armenianEduYes').addEventListener('change', function() {
@@ -2284,6 +2428,14 @@
         // Collect form data
         const formData = new FormData(this);
         const controlNumber = formData.get('controlNumber');
+
+        // The applicant session for this control number must be open before any read or write
+        const session = await ensureApplicantSession(controlNumber);
+        if (!session.ok) {
+          setVerifyDobHelper('⚠️ ' + session.message, 'error');
+          document.getElementById('verifyDobGroup').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          throw new Error(session.message);
+        }
         
         // Get visited after leaving status
         const visitedAfterLeaving = formData.get('visitedAfterLeaving') === 'yes';
@@ -2365,7 +2517,10 @@
           .single();
 
         if (studentError || !student) {
-          throw new Error('Student not found with control number: ' + controlNumber);
+          // Session expired or for another application: the date of birth will be asked again
+          forgetApplicantSession();
+          setVerifyDobHelper('', '');
+          throw new Error('Student not found with control number: ' + controlNumber + '. Please confirm your date of birth and submit again.');
         }
 
         // Save enrollment questionnaire data

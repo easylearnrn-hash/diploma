@@ -23,6 +23,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
   <script src="js/supabase.min.js"></script>
+  <script src="js/supabase-config.js"></script>
   <script>
     // Initialize Supabase with proper auth persistence
     const SUPABASE_URL = 'https://eyhksbiceueoiamwnqpr.supabase.co';
@@ -37,7 +38,9 @@
         storage: window.localStorage,
         storageKey: 'vid-auth-token',
         flowType: 'implicit'         // implicit works for email/password in static files; pkce requires server-side code exchange
-      }
+      },
+      // Applicant and student records are read through the admin gateway with the admin portal session (js/supabase-config.js)
+      global: { fetch: acnhsRestFetch }
     });
     
     // Helper function for backward compatibility
@@ -2339,6 +2342,10 @@
         if (userEmail !== AUTHORIZED_EMAIL.toLowerCase()) {
           await vidSupabaseClient.auth.signOut();
           showLoginScreen('Access Denied', 'VID is restricted to authorized personnel only.');
+          return false;
+        }
+        if (!acnhsAdminToken()) {
+          showLoginScreen('Admin session required', 'Sign in to the admin portal (login.html) in this browser first, then reopen VID.');
           return false;
         }
         return true;

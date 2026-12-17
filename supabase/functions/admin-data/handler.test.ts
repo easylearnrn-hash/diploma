@@ -4,6 +4,7 @@ import { signAdminToken } from '../_shared/admin-token.ts'
 import { signPortalToken } from '../_shared/send-policy.ts'
 import { handleAdminData } from './handler.ts'
 import { clearGradeCaches } from './grade-access.ts'
+import { clearStorageCache } from './storage-access.ts'
 
 const SECRET = 'test-secret-test-secret-test-secret-0123456789'
 const BASE = 'https://db.example'
@@ -288,4 +289,90 @@ Deno.test('teacher scope is not taken from a forged token', async () => {
   const r = await send('student_grades', { headers: { 'x-portal-token': forged } })
   assertEquals(r.res.status, 401)
   assert(r.upstream.length === 0)
+})
+
+Deno.test('activity log: only signed-in people add lines, written in their own name; reads stay admin-only', async () => {
+  clearGradeCaches(); lookupRows = () => undefined
+  const line = { action_type: 'update', action_category: 'user', action_description: '<img src=x onerror=alert(1)>', user_email: 'hrachfilm@gmail.com', user_name: 'Boss', target_name: 'x'.repeat(500), status: 'ignored' }
+  assertEquals((await send('user_activity_log', { method: 'POST', body: line })).res.status, 401)
+  const s = await send('user_activity_log', { student: APP1, method: 'POST', body: [line] })
+  assertEquals(s.res.status, 201)
+  const w = s.upstream.find((c) => c.method === 'POST')!
+  const row = JSON.parse(w.body)[0]
+  assertEquals(row.user_email, `student:${APP1}`)
+  assertEquals(row.target_name.length, 200)
+  assertEquals(row.status, undefined)
+  assertEquals(row.metadata.actor, { role: 'student', id: APP1 })
+  assertEquals(w.url.search, '')
+  const a = await send('user_activity_log', { admin: true, method: 'POST', body: { ...line, user_email: 'someone@else.am' } })
+  const arow = JSON.parse(a.upstream.find((c) => c.method === 'POST')!.body)[0]
+  assertEquals([arow.user_email, arow.user_id], ['admin@acnhs.am', ADMIN])
+  assertEquals((await send('user_activity_log', { admin: true, method: 'POST', body: { action_type: 'x' } })).res.status, 400)
+  assertEquals((await send('user_activity_log', { student: APP1, method: 'PATCH', query: 'id=eq.x', body: { action_type: 'x' } })).res.status, 403)
+  assertEquals((await send('user_activity_log', { student: APP1 })).res.status, 401)
+})
+
+Deno.test('applicant session: own application only, no mail, no grades; questionnaires and forms stay with their owner', async () => {
+  clearGradeCaches()
+  lookupRows = (path, q) => {
+    if (path === 'applications' && q.get('select') === 'control_number,document_id') return [{ control_number: 'ACN-2026-1', document_id: 'D1' }]
+    if (path === 'students' && q.get('select') === 'id,student_id') return [{ id: S1, student_id: 'ACNHS-1000001' }]
+    return undefined
+  }
+  const applicant = async (table: string, o: { method?: string; query?: string; body?: unknown } = {}) =>
+    send(table, { ...o, headers: { 'x-portal-token': await signPortalToken(SECRET, { id: APP1, role: 'applicant' }) } })
+  const own = await applicant('applications', { query: 'select=*&control_number=eq.ACN-2026-1' })
+  assertEquals(own.upstream[0].url.searchParams.getAll('id'), [`eq.${APP1}`])
+  assertEquals((await applicant('applications', { method: 'PATCH', query: 'id=eq.x', body: { status: 'ENROLLED' } })).res.status, 403)
+  assertEquals((await applicant('email_history')).res.status, 401)
+  assertEquals((await applicant('student_grades')).res.status, 401)
+  // questionnaire: own application id and control number only
+  const q = await applicant('enrollment_questionnaires', { query: 'select=questionnaire_data&control_number=eq.ACN-2026-9' })
+  assertEquals(q.upstream[0].url.searchParams.getAll('application_id'), [`eq.${APP1}`])
+  const ok = await applicant('enrollment_questionnaires', { method: 'POST', query: 'on_conflict=control_number', body: { application_id: APP1, control_number: 'ACN-2026-1', questionnaire_data: {} } })
+  assertEquals(ok.res.status, 200)
+  assertEquals((await applicant('enrollment_questionnaires', { method: 'POST', query: 'on_conflict=control_number', body: { application_id: APP1, control_number: 'ACN-2026-9', questionnaire_data: {} } })).res.status, 403)
+  assertEquals((await applicant('enrollment_questionnaires', { method: 'POST', body: { application_id: S2, questionnaire_data: {} } })).res.status, 403)
+  assertEquals((await applicant('enrollment_questionnaires', { method: 'DELETE', query: 'id=eq.x' })).res.status, 403)
+  assertEquals((await applicant('student_form_submissions')).json, [])
+  // student forms: own ids only, office fields refused
+  const f = await send('student_form_submissions', { student: APP1, query: 'select=id&or=(student_id.eq.X,institutional_email.eq.y)' })
+  assertEquals(f.upstream[0].url.searchParams.getAll('student_id'), [`in.(${APP1},${S1},ACNHS-1000001)`])
+  assertEquals((await send('student_form_submissions', { student: APP1, method: 'POST', body: [{ student_id: 'ACNHS-1000001', form_key: 'x', status: 'submitted' }] })).res.status, 200)
+  assertEquals((await send('student_form_submissions', { student: APP1, method: 'POST', body: [{ student_id: 'ACNHS-9', form_key: 'x' }] })).res.status, 403)
+  assertEquals((await send('student_form_submissions', { student: APP1, method: 'POST', body: [{ student_id: 'ACNHS-1000001', status: 'approved' }] })).res.status, 403)
+  assertEquals((await send('student_form_submissions', { student: APP1, method: 'PATCH', query: 'id=eq.1', body: { status: 'approved' } })).res.status, 403)
+  assertEquals((await send('student_form_submissions', { student: APP1, method: 'PATCH', query: 'id=eq.1', body: { attachments: [] } })).res.status, 200)
+  assertEquals((await send('enrollment_questionnaires')).res.status, 401)
+  lookupRows = () => undefined
+})
+
+Deno.test('private documents: signed links for admins and for a student\'s own files only; removal is admin-only', async () => {
+  clearGradeCaches(); clearStorageCache()
+  const mine = 'applications/REF-1/1700000000000_passport.pdf'
+  lookupRows = (path) => {
+    if (path === 'applications') return [{ uploaded_documents: [{ url: `${BASE}/storage/v1/object/public/application-documents/${mine}` }], payload: {} }]
+    if (path === 'students') return [{ id: S1, student_id: 'ACNHS-1000001', metadata: {} }]
+    if (path === 'student_form_submissions' || path === 'email_history') return []
+    return undefined
+  }
+  const signOne = (p: string, who: Record<string, unknown>) => send(`__storage/object/sign/application-documents/${p.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', body: { expiresIn: 99999 }, ...who })
+  const s = await signOne(mine, { student: APP1 })
+  assertEquals(s.res.status, 200)
+  const up = s.upstream.find((c) => c.url.pathname.startsWith('/storage/'))!
+  assertEquals(up.url.pathname, `/storage/v1/object/sign/application-documents/${mine}`)
+  assertEquals(JSON.parse(up.body).expiresIn, 3600)
+  assertEquals((await signOne('applications/REF-2/1700000000001_passport.pdf', { student: APP1 })).res.status, 403)
+  assertEquals((await signOne('applications/REF-2/x.pdf', { admin: true })).res.status, 200)
+  assertEquals((await signOne(mine, {})).res.status, 401)
+  assertEquals((await signOne(mine, { teacher: T1 })).res.status, 403)
+  assertEquals((await send('__storage/object/sign/export-files/a.pdf', { method: 'POST', admin: true, body: {} })).res.status, 403)
+  assertEquals((await send('__storage/object/sign/application-documents/../x', { method: 'POST', admin: true, body: {} })).res.status, 403)
+  const batch = await send('__storage/object/sign/application-documents', { method: 'POST', student: APP1, body: { paths: [mine, 'other/y.pdf'], expiresIn: 60 } })
+  assertEquals(batch.res.status, 403)
+  assertEquals((await send('__storage/object/application-documents', { method: 'DELETE', student: APP1, body: { prefixes: [mine] } })).res.status, 403)
+  const del = await send('__storage/object/application-documents', { method: 'DELETE', admin: true, body: { prefixes: [mine] } })
+  assertEquals(del.res.status, 200)
+  assertEquals(del.upstream.find((c) => c.url.pathname.startsWith('/storage/'))!.method, 'DELETE')
+  lookupRows = () => undefined
 })
