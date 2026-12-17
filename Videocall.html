@@ -1667,6 +1667,7 @@
     .ovl-logo:hover .ovl-del { display: block; }
     .ovl-positions { display: flex; gap: 6px; }
     .ovl-positions button { flex: 1; height: 38px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); color: var(--text-secondary); cursor: pointer; font-size: 15px; }
+    .ovl-align button { font-size: 13px; font-weight: 600; }
     .ovl-positions button.active { border-color: var(--gold-500); color: var(--gold-200); background: rgba(201,168,76,0.12); }
     #overlaySize { width: 100%; accent-color: var(--gold-500); }
     .ovl-foot { display: flex; align-items: center; gap: 10px; padding: 14px 24px; border-top: 1px solid rgba(255,255,255,0.07); }
@@ -1933,6 +1934,12 @@
             <div class="ovl-label">Name banner</div>
             <input type="text" id="overlayTitleInput" class="ovl-input" placeholder="Name, e.g. Dr. Hrachya Vardanyan" maxlength="60">
             <input type="text" id="overlaySubtitleInput" class="ovl-input" placeholder="Title (optional), e.g. Clinical Instructor" maxlength="70">
+            <div class="ovl-label" style="margin-top:12px;">Banner position</div>
+            <div class="ovl-positions ovl-align" id="overlayTitleAlign" role="radiogroup" aria-label="Banner position">
+              <button type="button" data-align="left" role="radio" title="Bottom left">⇤ Left</button>
+              <button type="button" data-align="center" role="radio" title="Bottom centre">↔ Centre</button>
+              <button type="button" data-align="right" role="radio" title="Bottom right">Right ⇥</button>
+            </div>
           </div>
           <div class="ovl-section">
             <div class="ovl-label">Logo <span class="ovl-muted">PNG with a transparent background works best</span></div>
@@ -2049,6 +2056,7 @@
       overlayImage: null,
       overlayTitle: '',
       overlaySubtitle: '',
+      overlayTitleAlign: 'left',
       overlayScale: 18,
       overlayX: 50,
       overlayY: 50,
@@ -2267,6 +2275,7 @@
     // timer, which keeps running when this tab is in the background: requestAnimationFrame stops there and the picture would freeze.
     const OVERLAY_STORE = 'acnhsOverlayImages';
     const OVERLAY_SETTINGS = 'acnhsOverlaySettings';
+    const BANNER_ALIGNS = ['left', 'center', 'right'];
     const OVERLAY_POSITIONS = { 'top-left': [3, 5], 'top-right': [97, 5], 'center': [50, 50], 'bottom-left': [3, 95], 'bottom-right': [97, 95] };
     let compositor = null;            // { video, canvas, ctx, worker, workerUrl, track }
     let overlayDraft = null;          // what the window shows before Apply
@@ -2292,6 +2301,7 @@
       state.uploadedOverlays = list;
       const saved = readJson(OVERLAY_SETTINGS, {});
       ['overlayScale', 'overlayX', 'overlayY'].forEach(k => { if (typeof saved[k] === 'number') state[k] = saved[k]; });
+      if (BANNER_ALIGNS.includes(saved.titleAlign)) state.overlayTitleAlign = saved.titleAlign;
       state._overlayRemembered = saved;
     }
 
@@ -2305,7 +2315,8 @@
       try {
         localStorage.setItem(OVERLAY_SETTINGS, JSON.stringify({
           title: state.overlayTitle || state._overlayRemembered?.title || '', subtitle: state.overlaySubtitle || state._overlayRemembered?.subtitle || '',
-          selectedId: state.selectedOverlayId, overlayScale: state.overlayScale, overlayX: state.overlayX, overlayY: state.overlayY
+          selectedId: state.selectedOverlayId, overlayScale: state.overlayScale, overlayX: state.overlayX, overlayY: state.overlayY,
+          titleAlign: state.overlayTitleAlign
         }));
       } catch (_) { /* storage blocked */ }
     }
@@ -2338,25 +2349,33 @@
         const boxW = Math.min(W - 64 * u, Math.max(nameW, subW) + pad * 2 + bar);
         const boxH = pad * 2 + nameSize + (o.subtitle ? gap + subSize : 0);
         // Sits above the bottom strip where every call tile prints the participant's name
-        const bx = 32 * u, by = H * 0.78 - boxH;
+        const align = BANNER_ALIGNS.includes(o.align) ? o.align : 'left';
+        const bx = align === 'center' ? (W - boxW) / 2 : align === 'right' ? W - boxW - 32 * u : 32 * u;
+        const by = H * 0.78 - boxH;
+        // On the right the gold accent bar sits on the outer (right) edge and the text lines up with it
+        const barX = align === 'right' ? bx + boxW - bar : bx;
+        const textX = align === 'right' ? bx + boxW - bar - pad : align === 'center' ? bx + bar + (boxW - bar) / 2 : bx + bar + pad;
+        const textAlign = align === 'right' ? 'right' : align === 'center' ? 'center' : 'left';
         ctx.fillStyle = 'rgba(4, 17, 31, 0.84)';
         ctx.beginPath();
         if (ctx.roundRect) ctx.roundRect(bx, by, boxW, boxH, 10 * u); else ctx.rect(bx, by, boxW, boxH);
         ctx.fill();
         ctx.fillStyle = '#c9a84c';
-        ctx.fillRect(bx, by + 8 * u, bar, boxH - 16 * u);
+        ctx.fillRect(barX, by + 8 * u, bar, boxH - 16 * u);
+        ctx.textAlign = textAlign;
         ctx.fillStyle = '#ffffff';
         ctx.font = `700 ${nameSize}px Inter, system-ui, -apple-system, sans-serif`;
-        ctx.fillText(o.title, bx + bar + pad, by + pad, boxW - bar - pad * 2);
+        ctx.fillText(o.title, textX, by + pad, boxW - bar - pad * 2);
         if (o.subtitle) {
           ctx.fillStyle = '#e3cc93';
           ctx.font = `500 ${subSize}px Inter, system-ui, -apple-system, sans-serif`;
-          ctx.fillText(o.subtitle, bx + bar + pad, by + pad + nameSize + gap, boxW - bar - pad * 2);
+          ctx.fillText(o.subtitle, textX, by + pad + nameSize + gap, boxW - bar - pad * 2);
         }
+        ctx.textAlign = 'start';
       }
     }
     function appliedOverlay() {
-      return { image: state.overlayImage, title: state.overlayTitle, subtitle: state.overlaySubtitle, scale: state.overlayScale, x: state.overlayX, y: state.overlayY };
+      return { image: state.overlayImage, title: state.overlayTitle, subtitle: state.overlaySubtitle, align: state.overlayTitleAlign, scale: state.overlayScale, x: state.overlayX, y: state.overlayY };
     }
 
     function startCompositor() {
@@ -2456,6 +2475,10 @@
         const [x, y] = OVERLAY_POSITIONS[b.dataset.pos];
         b.classList.toggle('active', Math.abs(overlayDraft.x - x) < 1 && Math.abs(overlayDraft.y - y) < 1);
       });
+      document.querySelectorAll('#overlayTitleAlign [data-align]').forEach(b => {
+        const on = b.dataset.align === overlayDraft.align;
+        b.classList.toggle('active', on); b.setAttribute('aria-checked', String(on));
+      });
       const size = document.getElementById('overlaySize');
       size.value = overlayDraft.scale;
       document.getElementById('overlaySizeValue').textContent = `${Math.round(overlayDraft.scale)}% of the width`;
@@ -2477,7 +2500,7 @@
         ctx.textAlign = 'start';
       }
       paintOverlay(ctx, W, H, { image: overlayDraft.selectedId ? overlayLogoById(overlayDraft.selectedId)?.imageObj : null,
-        title: overlayDraft.title.trim(), subtitle: overlayDraft.subtitle.trim(), scale: overlayDraft.scale, x: overlayDraft.x, y: overlayDraft.y });
+        title: overlayDraft.title.trim(), subtitle: overlayDraft.subtitle.trim(), align: overlayDraft.align, scale: overlayDraft.scale, x: overlayDraft.x, y: overlayDraft.y });
     }
 
     async function openOverlayWindow() {
@@ -2487,7 +2510,7 @@
         selectedId: overlayActive() ? state.selectedOverlayId : (overlayLogoById(remembered.selectedId) ? remembered.selectedId : (state.uploadedOverlays[0]?.id || null)),
         title: overlayActive() ? (state.overlayTitle || '') : (remembered.title || user.name || ''),
         subtitle: overlayActive() ? (state.overlaySubtitle || '') : (remembered.subtitle || ''),
-        scale: state.overlayScale, x: state.overlayX, y: state.overlayY
+        align: state.overlayTitleAlign, scale: state.overlayScale, x: state.overlayX, y: state.overlayY
       };
       if (!state.overlayImage && !state._overlayRemembered?.overlayX) { overlayDraft.x = OVERLAY_POSITIONS['top-right'][0]; overlayDraft.y = OVERLAY_POSITIONS['top-right'][1]; overlayDraft.scale = Math.min(overlayDraft.scale, 18); }
       dom.overlayTitleInput.value = overlayDraft.title;
@@ -2526,6 +2549,7 @@
         state.overlayTitle = overlayDraft.title.trim();
         state.overlaySubtitle = overlayDraft.subtitle.trim();
         state.overlayScale = overlayDraft.scale; state.overlayX = overlayDraft.x; state.overlayY = overlayDraft.y;
+        state.overlayTitleAlign = overlayDraft.align;
         state._overlayRemembered = { title: state.overlayTitle, subtitle: state.overlaySubtitle, selectedId: state.selectedOverlayId, overlayX: state.overlayX };
       }
       saveOverlaySettings();
@@ -2545,6 +2569,12 @@
     dom.overlayTitleInput?.addEventListener('input', () => { if (overlayDraft) overlayDraft.title = dom.overlayTitleInput.value; });
     document.getElementById('overlaySubtitleInput')?.addEventListener('input', (e) => { if (overlayDraft) overlayDraft.subtitle = e.target.value; });
     document.getElementById('overlaySize')?.addEventListener('input', (e) => { if (overlayDraft) { overlayDraft.scale = Number(e.target.value); renderOverlayList(); } });
+    document.getElementById('overlayTitleAlign')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-align]');
+      if (!b || !overlayDraft) return;
+      overlayDraft.align = b.dataset.align;
+      renderOverlayList();
+    });
     document.getElementById('overlayPositions')?.addEventListener('click', (e) => {
       const b = e.target.closest('[data-pos]');
       if (!b || !overlayDraft) return;
