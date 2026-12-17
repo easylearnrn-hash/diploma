@@ -34,7 +34,8 @@
     }
     let json = null;
     try { json = await res.json(); } catch (_) { /* not JSON */ }
-    if (res.status === 404) return { ok: false, reason: 'not_configured', message: 'The authentication service is not available.' };
+    // 404 without an answer from the function means the function itself is missing (applicant-open answers 404 + code 'not_found')
+    if (res.status === 404 && !(json && json.code)) return { ok: false, reason: 'not_configured', message: 'The authentication service is not available.' };
     if (!json) return { ok: false, reason: 'error', message: 'Authentication service error (' + res.status + ')' };
     if (json.ok) return json;
     return Object.assign({}, json, { ok: false, reason: json.code || 'error', message: json.error || 'Request failed' });
