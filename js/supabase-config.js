@@ -311,7 +311,8 @@ SUPABASE_CONFIG.options.global = Object.assign({}, SUPABASE_CONFIG.options.globa
       if (acnhsPrivateRef(url)) {
         return acnhsSignedUrl(url).then(function (signed) { return nativeFetch(signed, init); });
       }
-      if (url.indexOf('/functions/v1/send-email') !== -1) {
+      // send-email and the video-call token function decide by who is asking: attach the session tokens
+      if (url.indexOf('/functions/v1/send-email') !== -1 || url.indexOf('/functions/v1/generate-livekit-token') !== -1) {
         const headers = new Headers((init && init.headers) || (typeof input !== 'string' && input && input.headers) || undefined);
         const adminToken = stored('adminToken');
         const portalToken = stored('portalToken');

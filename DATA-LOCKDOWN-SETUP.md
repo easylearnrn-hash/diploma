@@ -157,3 +157,9 @@ an invoice's status or notes itself.
 Still readable in public by design: call presence (names/e-mails of people in a live call), live class links, practice-test questions
 including their answers (practice tests are checked in the browser), teacher list (no passwords).
 
+## Video-call tokens
+`generate-livekit-token` (`handler.ts`) used to give a 4-hour LiveKit token for any room and identity to anyone. It now needs a signed
+session (admin token, or a teacher/student portal token; `js/supabase-config.js` attaches them), a class that exists and has not ended
+(`video_call_sessions.room_code`), and for students a lobby entry the host has admitted. The token's identity is one of the caller's
+own ids (the one the page uses), never someone else's.
+
