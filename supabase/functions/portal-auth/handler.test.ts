@@ -76,3 +76,13 @@ Deno.test('typed identifiers cannot carry PostgREST operators; dates of birth in
   assertEquals(normalizeDob('02/13/2003'), '2003-02-13')
   assertEquals(normalizeDob('31.02.x'), '')
 })
+
+Deno.test('the old shared default password no longer opens an account or lets anyone set a new password', async () => {
+  pwHash = await sha256Hex('Welcome2026!')
+  const given = await sha256Hex('Welcome2026!')
+  const login = await call({ action: 'student-login', identifier: 'a.test@acnhs.am', passwordHash: given })
+  assertEquals([login.status, login.json.code, login.json.token], [403, 'default_password_blocked', undefined])
+  const change = await call({ action: 'student-change-password', applicationId: APP, currentPasswordHash: given, newPassword: 'Mine-is-new-123' })
+  assertEquals(change.json.code, 'default_password_blocked')
+  pwHash = await sha256Hex('right-password')
+})

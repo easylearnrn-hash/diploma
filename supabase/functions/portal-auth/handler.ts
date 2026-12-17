@@ -143,6 +143,19 @@ const DISABLED_MESSAGE = {
 
 const DEFAULT_PASSWORD_RE = /^welcome\d{4}!$/i
 
+// SHA-256 (what the pages send) of the old shared default password Welcome<year>! for every year it could have been issued. Everyone
+// knew it, so it no longer opens an account (nor lets anyone set a new password with it): an admin resets those accounts.
+let defaultHashes: Set<string> | null = null
+async function isSharedDefault(given: string): Promise<boolean> {
+  if (!defaultHashes) {
+    const list: string[] = []
+    for (let y = 2015; y <= 2040; y++) for (const w of ['Welcome', 'welcome', 'WELCOME']) list.push(await sha256Hex(`${w}${y}!`))
+    defaultHashes = new Set(list)
+  }
+  return defaultHashes.has(given)
+}
+const DEFAULT_BLOCKED = 'This account still uses the old shared default password, which is no longer accepted for security reasons. Please contact the admissions office (admissions@acnhs.am) to receive a new password.'
+
 const TRANSCRIPT_TYPES = [
   { key: 'standard', type: 'standard' },
   { key: 'ministry', type: 'ministry' },
@@ -320,6 +333,10 @@ export async function handlePortalAuth(req: Request, deps: Deps): Promise<Respon
             body: JSON.stringify([{ application_id: applicationId, password_hash: await hashSecret(given), ...(fromSecrets ? {} : { source: 'server' }) }]),
           })
         } catch (_e) { /* converted next time */ }
+      }
+
+      if (match && await isSharedDefault(given)) {
+        return reply({ ok: false, code: 'default_password_blocked', error: DEFAULT_BLOCKED }, 403, cors)
       }
 
       // A correct password is not enough once an admin has switched this access off: no token, no sign-in

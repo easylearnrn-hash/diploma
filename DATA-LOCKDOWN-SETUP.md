@@ -123,4 +123,7 @@ video-call tables, test/quiz tables, `published_notes`.
 - `admin-auth` `student-credentials-set` refuses the old shared `Welcome<year>!` password and anything under 8 characters. Enrolment keeps the
   password the applicant chose (`studentCredentials.ensure`); only an account without one gets a random 12-character temporary password
   (shown once to the admin, must be changed at the first sign-in). Admin resets also use random passwords.
+- `portal-auth` refuses the old shared default (`Welcome<year>!`, any year) at sign-in and as the "current password" of a password
+  change (`default_password_blocked`): accounts still on it need an admin reset (Applications → student → Reset Password, or the
+  student page's Reset Password).
 
