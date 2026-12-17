@@ -20,7 +20,8 @@ interface Access {
   values?: Record<string, string[]>
   requireFilter?: string
 }
-interface Rule { owner?: string; student?: Access; teacher?: Access; viewer?: 'read' }
+// uuid: the owner column is a uuid (only uuid-shaped identifiers can be compared with it)
+interface Rule { owner?: string; uuid?: boolean; student?: Access; teacher?: Access; viewer?: 'read' }
 
 const OFFICE_FIELDS = ['status', 'reviewed_at', 'reviewed_by', 'admin_notes']
 
@@ -33,11 +34,11 @@ export const RULES: Record<string, Rule> = {
     viewer: 'read',
   },
   // portal alerts shown to a student
-  portal_alert_impressions: { owner: 'student_id', student: { read: 'own', write: ['POST'] } },
-  portal_alert_responses: { owner: 'student_id', student: { read: 'own', write: ['POST'] } },
+  portal_alert_impressions: { owner: 'student_id', uuid: true, student: { read: 'own', write: ['POST'] } },
+  portal_alert_responses: { owner: 'student_id', uuid: true, student: { read: 'own', write: ['POST'] } },
   // notes: which notes a student may open (granted by admins) and their study progress
-  published_notes: { owner: 'student_id', student: { read: 'own' }, viewer: 'read' },
-  module_progress: { owner: 'student_id', student: { read: 'own', write: ['POST', 'PATCH'] }, viewer: 'read' },
+  published_notes: { owner: 'student_id', uuid: true, student: { read: 'own' }, viewer: 'read' },
+  module_progress: { owner: 'student_id', uuid: true, student: { read: 'own', write: ['POST', 'PATCH'] }, viewer: 'read' },
   // practice tests (owner = the signed-in e-mail used by test.html)
   test_attempts: { owner: 'student_id', student: { read: 'own', write: ['POST'] }, teacher: { read: 'own', write: ['POST'] }, viewer: 'read' },
   saved_test_sessions: { owner: 'student_id', student: { read: 'own', write: ['POST', 'PATCH', 'DELETE'] }, teacher: { read: 'own', write: ['POST', 'PATCH', 'DELETE'] }, viewer: 'read' },
@@ -105,6 +106,8 @@ export async function ownIds(deps: GradeDeps, role: AppRole, subject: string, no
   return out
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const forColumn = (rule: Rule, ids: string[]) => (rule.uuid ? ids.filter((v) => UUID_RE.test(v)) : ids)
 const inList = (ids: string[]) => `in.(${ids.map((v) => `"${v}"`).join(',')})`
 const ownsValue = (ids: string[], v: unknown) => v != null && (ids.includes(String(v)) || ids.includes(String(v).toLowerCase()))
 
@@ -142,14 +145,16 @@ export async function appAccess(
     if (!access.read) return { ok: true, filters: [], empty: true }
     if (access.requireFilter && !params.has(access.requireFilter)) return refuse(`Ask for one ${access.requireFilter}`)
     if (access.read === 'all' || !rule.owner) return { ok: true, filters: [] }
-    const ids = await ownIds(deps, role, subject, now, addresses)
-    if (ids === null) return null
+    const all = await ownIds(deps, role, subject, now, addresses)
+    if (all === null) return null
+    const ids = forColumn(rule, all)
     return ids.length ? { ok: true, filters: [[rule.owner, inList(ids)]] } : { ok: true, filters: [], empty: true }
   }
 
   if (!access.write || !access.write.includes(method as 'POST')) return refuse('Not allowed for this account')
-  const ids = own || method === 'POST' ? await ownIds(deps, role, subject, now, addresses) : []
-  if (ids === null) return null
+  const all = own || method === 'POST' ? await ownIds(deps, role, subject, now, addresses) : []
+  if (all === null) return null
+  const ids = forColumn(rule, all)
   const ownerFilter: [string, string][] = own ? [[rule.owner!, inList(ids)]] : []
   if (own && !ids.length) return refuse('Not allowed for this account')
   if (method === 'DELETE') return { ok: true, filters: ownerFilter }
