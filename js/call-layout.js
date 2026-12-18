@@ -6,7 +6,8 @@
 //    moved in the DOM, so videos keep playing — iOS Safari pauses a moved video). Speaker view: the speaker large with
 //    five tiles beside it and everyone else in a scrolling grid below; Gallery view: everyone, sized to fit, scrolling
 //    when there are many. Nobody is ever hidden; tiles scrolled out of sight stop receiving video (bandwidth / CPU)
-//  • global pin from the host overrides the active speaker on every screen
+//  • who is large (same rule on every screen): 1) the participant the host pinned for everyone, 2) whoever is speaking,
+//    3) the class's instructor (the session host) — the stage returns to them ~1.5 s after the last speaker stops
 //  • badges: crossed-out mic, pinned, raised hand; placeholder initials only while no video frames arrive
 //  • media upkeep: remote video stays muted (always allowed to autoplay on iOS / Android), sound plays through
 //    separate audio elements (with a "Tap to turn on sound" button when the browser blocks it), paused videos are
@@ -19,6 +20,7 @@
   const GRACE = 450;      // pauses between words shorter than this keep a turn going
   const QUIET = 800;      // the current speaker keeps the stage until silent this long
   const DWELL = 900;      // at least this long between two switches
+  const RETURN = 1500;    // silence (nobody talking) this long hands the stage back to the instructor
 
   let cfg = null;
   let pinned = null;
@@ -120,6 +122,12 @@
       const cur = speaker && talk.get(speaker);
       const quiet = !cur || !cur.last || now - cur.last > QUIET;
       if (!speaker || (quiet && now - lastSwitch > DWELL)) { speaker = best; lastSwitch = now; }
+    }
+    // the speaker has stopped and nobody else is talking: back to the instructor (the default)
+    if (speaker && !best) {
+      const cur = talk.get(speaker);
+      const someoneTalking = all.some((p) => (talk.get(String(p.identity)) || {}).since);
+      if (!someoneTalking && (!cur || !cur.last || now - cur.last > RETURN)) { speaker = null; lastSwitch = now; }
     }
   }
 
@@ -295,7 +303,7 @@
     if (!dom && viewMode === 'speaker') {
       const fallback = cfg.defaultDominant ? String(cfg.defaultDominant() || '') : '';
       dom = (has(people, speaker) ? speaker : null)
-        || (fallback && fallback !== me && has(people, fallback) ? fallback : null)
+        || (fallback && has(people, fallback) ? fallback : null)
         || (people.find((t) => t.dataset.uid !== me) || {}).dataset?.uid || null;
     }
     if (people.length < 2) dom = null;
