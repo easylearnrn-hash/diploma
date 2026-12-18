@@ -551,6 +551,25 @@
     setTimeout(() => fetchCameraOff(true), 300);
   }
 
+  // ── Keep notification sounds out of the class ──
+  // A sound played on this screen (lobby knock, raised hand, warning) would be picked up by this person's microphone and heard by
+  // everyone: echo cancellation removes other people's voices, not the page's own sounds. While one plays, the microphone sends
+  // silence (it stays unmuted; nobody sees a change) and comes back on by itself — unless the person muted it meanwhile.
+  let duckTimer = null, ducked = null;
+  function duckMic(ms) {
+    const r = room(), L = LK();
+    if (!r || !L || !r.localParticipant) return;
+    const pub = r.localParticipant.getTrackPublication(L.Track.Source.Microphone);
+    const t = pub && pub.track && pub.track.mediaStreamTrack;
+    if (!t || t.readyState === 'ended' || pub.isMuted || (!t.enabled && ducked !== t)) return;
+    t.enabled = false;
+    ducked = t;
+    clearTimeout(duckTimer);
+    duckTimer = setTimeout(() => {
+      if (ducked === t) { ducked = null; if (t.readyState !== 'ended' && (!cfg || !cfg.localMicOn || cfg.localMicOn())) t.enabled = true; }
+    }, Math.max(300, ms || 1500));
+  }
+
   // ── Raised hands and the chime ──
   let actx = null;
   function audioCtx() {
@@ -618,6 +637,7 @@
   function chime(kind) {
     kind = SOUNDS[kind] ? kind : 'hand';
     const snd = SOUNDS[kind];
+    duckMic(snd.len * 1000 + 450);
     const c = audioCtx();
     if (!c) { playViaElement(kind); return; }
     const play = () => {
@@ -793,7 +813,7 @@
         if (pub.track.mediaStreamTrack !== track && typeof pub.track.replaceTrack === 'function') await pub.track.replaceTrack(track, true);
         if (on && pub.isMuted) await pub.unmute();
         else if (!on && !pub.isMuted) await pub.mute();
-        if (track.enabled !== on) track.enabled = on;
+        if (track.enabled !== on && !(source === S.Microphone && ducked === track)) track.enabled = on;
       }
     } catch (e) { console.warn('[media] could not sync what is sent', e && e.message); }
     finally { syncing = false; }
@@ -813,7 +833,7 @@
   }
 
   window.ACNHSStage = {
-    TOPIC, init, send, listen, setPinned, setFramed, setCameraOff, refreshCameraOff, pushToTalk, syncPublished, setViewMode, micState, setHand, chime,
+    TOPIC, init, send, listen, setPinned, setFramed, setCameraOff, refreshCameraOff, pushToTalk, duckMic, syncPublished, setViewMode, micState, setHand, chime,
     syncAudio, dropAudio, setSpeaker,
     hands: () => new Set(hands.keys()),
     pinned: () => pinned, viewMode: () => viewMode, dominant: () => currentDominant, refresh: schedule,
