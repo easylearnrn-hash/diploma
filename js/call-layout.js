@@ -653,6 +653,34 @@
     };
   }
 
+  // ── What this page shows as on must really be sent: publish a camera / microphone that is not published yet (camera
+  // turned on after joining, a page restored after a refresh), send the current track when it was replaced (restarted
+  // device, overlay), and keep LiveKit's mute state equal to the buttons. Pages call it after a change and every 3 s.
+  let syncing = false;
+  async function syncPublished(lkRoom, m) {
+    const L = LK();
+    if (syncing || !L || !lkRoom || lkRoom.state !== 'connected' || !lkRoom.localParticipant) return;
+    syncing = true;
+    try {
+      const lp = lkRoom.localParticipant, S = L.Track.Source;
+      for (const [source, track, on] of [[S.Camera, m.camera, !!m.cameraOn], [S.Microphone, m.mic, !!m.micOn]]) {
+        if (!track || track.readyState === 'ended') continue;
+        let pub = lp.getTrackPublication(source);
+        if (!pub || !pub.track) {
+          if (!on) continue;   // nothing to send yet
+          track.enabled = true;
+          await lp.publishTrack(track, { source });
+          continue;
+        }
+        if (pub.track.mediaStreamTrack !== track && typeof pub.track.replaceTrack === 'function') await pub.track.replaceTrack(track, true);
+        if (on && pub.isMuted) await pub.unmute();
+        else if (!on && !pub.isMuted) await pub.mute();
+        if (track.enabled !== on) track.enabled = on;
+      }
+    } catch (e) { console.warn('[media] could not sync what is sent', e && e.message); }
+    finally { syncing = false; }
+  }
+
   function setPinned(uid) { pinned = uid ? String(uid) : null; schedule(); }
   function setViewMode(mode) {
     viewMode = mode === 'grid' ? 'grid' : 'speaker';
@@ -661,7 +689,7 @@
   }
 
   window.ACNHSStage = {
-    TOPIC, init, send, listen, setPinned, pushToTalk, setViewMode, micState, setHand, chime,
+    TOPIC, init, send, listen, setPinned, pushToTalk, syncPublished, setViewMode, micState, setHand, chime,
     syncAudio, dropAudio, setSpeaker,
     hands: () => new Set(hands.keys()),
     pinned: () => pinned, viewMode: () => viewMode, dominant: () => currentDominant, refresh: schedule,

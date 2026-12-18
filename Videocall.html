@@ -10,8 +10,8 @@
   <link rel="shortcut icon" href="favicon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700;800;900&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
-  <script src="js/participant-overlay.js?v=20261218d"></script>
-  <script src="js/call-layout.js?v=20261218d"></script>
+  <script src="js/participant-overlay.js?v=20261218e"></script>
+  <script src="js/call-layout.js?v=20261218e"></script>
   <style>
     /* Global utility — used to hide admin-only elements from students */
     .hidden { display: none !important; }
@@ -3440,6 +3440,8 @@
         await fetchAttendance();
         subscribeAttendance();
         startSessionHealthPoll(state.sessionId);
+        // the camera and microphone start again before joining, so they are sent (not only shown here)
+        await startLocalMedia();
         await setupWebRTC();
         if (state.isHost) { subscribeLobby(); fetchLobbyRequests(); }
         startTimer();
@@ -4292,6 +4294,7 @@
       // adaptiveStream needs LiveKit's own attach(); the page draws video itself, so the quality is set per tile instead
       const room = new LivekitClient.Room({ adaptiveStream: false, dynacast: true });
       state.livekitRoom = room;
+      state.mediaReady = false;   // set once the tracks below are published (the 3 s sync waits for it)
 
       room.on(LivekitClient.RoomEvent.TrackSubscribed, (_track, _pub, participant) => rebuildRemoteStream(participant));
       room.on(LivekitClient.RoomEvent.TrackUnsubscribed, (track, _pub, participant) => { ACNHSStage.dropAudio(track); rebuildRemoteStream(participant, track.mediaStreamTrack); });
@@ -4400,6 +4403,8 @@
         const camPub = room.localParticipant.getTrackPublication(S.Camera);
         if (camPub && !state.media.camera) await camPub.mute().catch(() => {});
       }
+      state.mediaReady = true;
+      syncPublishedMedia();
 
       // A microphone or camera that stops (unplugged headset, another app took it): tell the person instead of going silent
       if (state.localStream) {
@@ -5505,6 +5510,39 @@
       updateMediaButtons();
     }
 
+    // Keep what is sent equal to the buttons (camera / mic turned on after joining, after a refresh, a restarted device)
+    function syncPublishedMedia() {
+      if (!state.mediaReady || !state.localStream) return Promise.resolve();
+      return ACNHSStage.syncPublished(state.livekitRoom, {
+        camera: state.localStream.getVideoTracks()[0], cameraOn: !!state.media.camera,
+        mic: state.localStream.getAudioTracks()[0], micOn: !!state.media.mic,
+      });
+    }
+    setInterval(syncPublishedMedia, 3000);
+
+    // A camera / microphone that is missing or stopped (unplugged, taken by another app, interrupted): start a new one
+    async function freshTrack(kind) {
+      let t = null;
+      try { t = (await navigator.mediaDevices.getUserMedia(kind === 'video' ? { video: true } : { audio: true })).getTracks()[0] || null; } catch (_) { return null; }
+      if (!t) return null;
+      if (!state.localStream) state.localStream = new MediaStream();
+      if (kind === 'video' && state.isHost) {
+        // the host's camera may go through the overlay compositor
+        if (!state.rawVideoStream) state.rawVideoStream = new MediaStream();
+        state.rawVideoStream.getVideoTracks().forEach((o) => { state.rawVideoStream.removeTrack(o); o.stop(); });
+        state.rawVideoStream.addTrack(t);
+        stopCompositor();
+        const out = (overlayActive() && startCompositor()) || t;
+        state.localStream.getVideoTracks().forEach((o) => state.localStream.removeTrack(o));
+        state.localStream.addTrack(out);
+      } else {
+        const old = kind === 'video' ? state.localStream.getVideoTracks() : state.localStream.getAudioTracks();
+        old.forEach((o) => { state.localStream.removeTrack(o); o.stop(); });
+        state.localStream.addTrack(t);
+      }
+      return t;
+    }
+
     // Push-to-talk: hold Space to speak while muted (only in a call, never while typing)
     const ptt = ACNHSStage.pushToTalk({
       available: () => !!(state.livekitRoom && state.localStream && state.localStream.getAudioTracks().length),
@@ -5527,9 +5565,25 @@
         if (!state.localStream) {
           // First activation — request camera+mic
           await startLocalMedia();
+          syncPublishedMedia();
           return;
         }
-        const videoTrack = state.localStream.getVideoTracks()[0];
+        let videoTrack = state.localStream.getVideoTracks()[0];
+        if (!videoTrack || videoTrack.readyState === 'ended') {
+          // no camera yet (joined with the microphone only) or it stopped: start it and send it
+          if (await freshTrack('video')) {
+            state.media.camera = true;
+            logActivity('camera_on');
+            attachLocalVideo();
+            refreshLocalPreview();
+            const lv = document.querySelector('#localVideoTile video');
+            if (lv) lv.style.display = 'block';
+            updateVideoGrid();
+          } else {
+            showNotice('Could not start your camera. Check that it is connected, not used by another app, and allowed for this site.');
+          }
+          videoTrack = null;
+        }
         if (videoTrack) {
           state.media.camera = !state.media.camera;
           videoTrack.enabled = state.media.camera;
@@ -5551,16 +5605,24 @@
             if (vid) vid.style.display = state.media.camera ? 'block' : 'none';
             if (avatar) avatar.style.display = state.media.camera ? 'none' : 'flex';
           }
-        } else {
-          showNotice('No camera track available. Check that your camera is connected and permissions are granted.');
         }
       } else if (key === 'mic') {
         if (!state.localStream) {
           await startLocalMedia();
+          syncPublishedMedia();
           return;
         }
-        const audioTrack = state.localStream.getAudioTracks()[0];
-        if (audioTrack) {
+        let audioTrack = state.localStream.getAudioTracks()[0];
+        if (!audioTrack || audioTrack.readyState === 'ended') {
+          // no microphone yet or it stopped: start it and send it
+          if (await freshTrack('audio')) {
+            state.media.mic = true;
+            if (!opts.quiet) logActivity('mic_on');
+          } else {
+            showNotice('Could not start your microphone. Check that it is connected and allowed for this site.');
+          }
+          audioTrack = null;
+        } else if (audioTrack) {
           state.media.mic = !state.media.mic;
           audioTrack.enabled = state.media.mic;
           // Sync LiveKit mute state
@@ -5569,8 +5631,6 @@
             if (pub) state.media.mic ? pub.unmute() : pub.mute();
           }
           if (!opts.quiet) logActivity(state.media.mic ? 'mic_on' : 'mic_off');
-        } else {
-          showNotice('No microphone track available. Check permissions.');
         }
       } else if (key === 'screen') {
         if (!state.media.screen) {
@@ -5634,6 +5694,7 @@
         ACNHSStage.setSpeaker(state.media.speaker);
       }
 
+      if (key === 'camera' || key === 'mic') syncPublishedMedia();
       updateMediaButtons();
     }
 
