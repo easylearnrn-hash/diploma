@@ -2,7 +2,7 @@
 //
 // paint()      draws an overlay onto a canvas (the host's own camera is composited with it before sending).
 // apply(map)   overlays the host has put on other participants: { <participant id>: spec }. Every page draws them on
-//              top of that person's video tile, so everyone in the class sees the same banner. The host sends the map over
+//              that person's video tile (camera on or off), so everyone in the class sees the same banner. The host sends the map over
 //              LiveKit (topic TOPIC); pages accept it only from the session's host (see the call pages).
 // spec: { title, subtitle, align: 'left'|'center'|'right', logo: null|'acnhs-seal'|'data:image/…', scale: 5-60, x: 0-100, y: 0-100 }
 (function () {
@@ -124,17 +124,18 @@
   function renderTile(tile) {
     const spec = specs[tile.dataset.uid];
     let canvas = tile.querySelector(':scope > canvas.p-overlay');
+    if (!spec || tile.dataset.empty) { if (canvas) canvas.remove(); return; }
+    // Over the picture when the camera is on; over the whole tile (avatar) when it is off, so the banner always identifies the person
     const video = tile.querySelector(':scope > video');
-    const showing = spec && video && video.videoWidth && video.style.display !== 'none' && getComputedStyle(video).display !== 'none';
-    if (!showing) { if (canvas) canvas.remove(); return; }
-    const r = visibleRect(tile, video);
+    const live = video && video.videoWidth && video.style.display !== 'none' && getComputedStyle(video).display !== 'none';
+    const r = live ? visibleRect(tile, video) : { left: 0, top: 0, width: tile.clientWidth, height: tile.clientHeight };
     if (r.width < 20 || r.height < 20) { if (canvas) canvas.remove(); return; }
     if (!canvas) {
       canvas = document.createElement('canvas');
       canvas.className = 'p-overlay';
       canvas.setAttribute('aria-hidden', 'true');
       canvas.style.cssText = 'position:absolute;pointer-events:none;z-index:2;';
-      video.after(canvas);
+      tile.appendChild(canvas);
     }
     if (resizeObserver && !watched.has(tile)) { resizeObserver.observe(tile); watched.add(tile); }
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
