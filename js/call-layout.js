@@ -175,7 +175,13 @@
   // would be too small the gallery keeps a readable size and scrolls. No participant is ever left out.
   const FEATURED = 5;
   let featured = [];   // uids in the strip next to the speaker (kept stable; a newly active person replaces the quietest)
-  const fit = (aw, ah) => { let w = Math.max(0, aw), h = w * 9 / 16; if (h > ah) { h = Math.max(0, ah); w = h * 16 / 9; } return { w, h }; };
+  const fit = (aw, ah, ar = 16 / 9) => { let w = Math.max(0, aw), h = w / ar; if (h > ah) { h = Math.max(0, ah); w = h * ar; } return { w, h }; };
+  // the shape of the picture a tile is showing (16:9 until frames arrive / while the camera is off)
+  function pictureAspect(tile) {
+    const v = tile && tile.querySelector(':scope > video');
+    if (!v || !v.videoWidth || !v.videoHeight || v.style.display === 'none') return 16 / 9;
+    return Math.min(2.4, Math.max(0.5, v.videoWidth / v.videoHeight));
+  }
   const activity = (uid) => Math.max((talk.get(uid) || {}).last || 0, hands.get(uid) || 0);
   function pickFeatured(others, max) {
     const now = performance.now();
@@ -230,14 +236,22 @@
         feat.forEach((t, i) => out.set(t, { x: W - tw, y: y0 + i * (th + gap), w: tw, h: th }));
       }
       const mainW = W - (tw ? tw + gap : 0);
-      const m = fit(mainW, top);
+      // the large tile takes the picture's own shape, so nothing in it (faces, a drawn-in banner) is cut off
+      const m = fit(mainW, top, Math.max(0.75, pictureAspect(dom)));
       out.set(dom, { x: (mainW - m.w) / 2, y: (top - m.h) / 2, w: m.w, h: m.h });
       below = top + gap * 2;
     } else {
       // phones / portrait: the speaker across the width, everyone else in two or three columns below
       let mw, mh;
-      // a picture with a banner drawn into it keeps its 16:9 shape so the banner is never cut off
-      if (H > W) { mw = W; mh = framed.has(dom.dataset.uid) ? W * 9 / 16 : Math.min(W * 0.9, H * 0.6); } else { const m = fit(W, H * 0.72); mw = m.w; mh = m.h; }
+      // the speaker's tile takes the picture's own shape: a landscape camera (laptop, the instructor's banner) is shown whole at
+      // 16:9; a portrait phone camera gets a taller tile, within limits so the others stay in view
+      const ar = pictureAspect(dom);
+      if (H > W) {
+        mw = W;
+        mh = W / ar;
+        if (!framed.has(dom.dataset.uid)) mh = Math.max(W * 0.5, mh);
+        mh = Math.min(mh, W * 1.25, H * 0.62);
+      } else { const m = fit(W, H * 0.72, ar); mw = m.w; mh = m.h; }
       out.set(dom, { x: (W - mw) / 2, y: 0, w: mw, h: mh });
       below = mh + gap;
       rest = feat.concat(rest);
