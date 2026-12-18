@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
-  <script src="js/participant-overlay.js?v=20261218k"></script>
-  <script src="js/call-layout.js?v=20261218k"></script>
+  <script src="js/participant-overlay.js?v=20261218l"></script>
+  <script src="js/call-layout.js?v=20261218l"></script>
   <style>
     .hidden { display: none !important; }
 
@@ -1277,15 +1277,25 @@
     // ── Video grid ────────────────────────────────────────────────
     const _cachedVideos = new Map();
 
+    // Who is in the class right now. While connected to the video server that is exactly who LiveKit has in the room: a closed tab,
+    // a locked phone or a lost connection often never records its leave in attendance, so attendance alone would keep empty tiles.
+    // While (re)connecting, the attendance record decides.
+    function inClassNow(uid) {
+      if (!uid) return false;
+      if (uid === user.id) return true;
+      const r = state.livekitRoom;
+      if (r && r.state === 'connected') return r.remoteParticipants.has(uid) && !ACNHSStage.isGone(uid);
+      return !!state.remoteStreams[uid] || !!(state.attendanceRowsDeduped.find(x => x.participant_user_id === uid && x.is_present !== false));
+    }
+
     function updateVideoGrid() {
       // Merge attendance rows with any active remote streams not yet in attendance
       // (e.g. attendance INSERT failed or session_id mismatch) so video always shows.
       // only people in the class now (someone who left or was removed has no tile)
-      const attendanceRows = state.attendanceRowsDeduped.filter(r => r.is_present !== false || r.participant_user_id === user.id
-        || state.remoteStreams[r.participant_user_id] || (state.livekitRoom && state.livekitRoom.remoteParticipants.has(r.participant_user_id)));
+      const attendanceRows = state.attendanceRowsDeduped.filter(r => inClassNow(r.participant_user_id));
       const inAttendance = new Set(attendanceRows.map(r => r.participant_user_id));
       const streamOnlyRows = [...new Set([...Object.keys(state.remoteStreams), ...(state.livekitRoom ? [...state.livekitRoom.remoteParticipants.keys()] : [])])]
-        .filter(uid => uid && uid !== user.id && !inAttendance.has(uid))
+        .filter(uid => uid && uid !== user.id && !inAttendance.has(uid) && inClassNow(uid))
         .map(uid => ({
           participant_user_id: uid,
           // not in the attendance list yet: the name the person joined the video with
@@ -1482,7 +1492,8 @@
         showNotice(`Connection lost — rejoining in ${Math.round(wait / 1000)} s…`);
         setTimeout(() => { if (state.sessionId && !state.livekitRoom) setupWebRTC(); }, wait);
       });
-      room.on(LivekitClient.RoomEvent.Connected, () => { state._lkRetries = 0; });
+      room.on(LivekitClient.RoomEvent.Connected, () => { state._lkRetries = 0; updateVideoGrid(); });
+      room.on(LivekitClient.RoomEvent.Reconnected, () => updateVideoGrid());
       // Name banners / logos the host puts on participants (js/participant-overlay.js). LiveKit verifies who sent
       // them, so only the session's host is listened to.
       if (typeof room.registerTextStreamHandler === 'function') {
@@ -1701,6 +1712,8 @@
       localMicOn: () => !!state.media.mic,
       defaultDominant: () => state._hostId,
       reconcile: (p) => rebuildRemoteStream(p),
+      // someone whose connection has been lost for a while disappears (and comes back when they reconnect)
+      presenceChanged: () => updateVideoGrid(),
       // pictures shown while a camera is off (the token function decides who may see which)
       fetchCameraOff: async (ids) => {
         if (!state.sessionCode) return null;

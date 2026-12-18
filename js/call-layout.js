@@ -37,6 +37,9 @@
   const hands = new Map();  // uid -> raised at
   const framed = new Set(); // uids whose picture has an overlay drawn into it (the host's banner / logo): shown whole, never cropped
   const camOff = new Map(); // uid -> { kind: 'staff' | 'photo' | 'none', src, at }: what to show while their camera is off
+  const lostSince = new Map(); // uid -> when LiveKit started reporting their connection as lost (phone out of signal, laptop closed)
+  const LOST_GONE = 8000;      // lost this long = treated as gone until they are back (the server itself waits ~30 s)
+  let goneKey = '';
   const camOffTried = new Map();
   let camOffBusy = false;
 
@@ -484,6 +487,16 @@
       if (cfg.reconcile) { try { cfg.reconcile(p); } catch (_) { /* page busy */ } }
     }
     fetchCameraOff();
+    // connections reported lost for a while count as gone (the page hides them; they come back with the connection)
+    const gone = [];
+    for (const p of (r.remoteParticipants ? r.remoteParticipants.values() : [])) {
+      const uid = String(p.identity);
+      if (p.connectionQuality === 'lost') { if (!lostSince.has(uid)) lostSince.set(uid, now); } else lostSince.delete(uid);
+      if (lostSince.has(uid) && now - lostSince.get(uid) > LOST_GONE) gone.push(uid);
+    }
+    for (const uid of [...lostSince.keys()]) if (!(r.remoteParticipants && r.remoteParticipants.has(uid))) lostSince.delete(uid);
+    const key = gone.sort().join(',');
+    if (key !== goneKey) { goneKey = key; if (cfg.presenceChanged) { try { cfg.presenceChanged(); } catch (_) { /* page busy */ } } }
     // hands of people who have left
     for (const uid of [...hands.keys()]) if (uid !== localUid() && !(r.remoteParticipants && r.remoteParticipants.has(uid))) setHand(uid, false);
   }
@@ -833,7 +846,8 @@
   }
 
   window.ACNHSStage = {
-    TOPIC, init, send, listen, setPinned, setFramed, setCameraOff, refreshCameraOff, pushToTalk, duckMic, syncPublished, setViewMode, micState, setHand, chime,
+    TOPIC, init, send, listen, setPinned, setFramed, setCameraOff, refreshCameraOff, pushToTalk, duckMic,
+    isGone: (uid) => lostSince.has(String(uid)) && Date.now() - lostSince.get(String(uid)) > LOST_GONE, syncPublished, setViewMode, micState, setHand, chime,
     syncAudio, dropAudio, setSpeaker,
     hands: () => new Set(hands.keys()),
     pinned: () => pinned, viewMode: () => viewMode, dominant: () => currentDominant, refresh: schedule,

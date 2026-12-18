@@ -10,8 +10,8 @@
   <link rel="shortcut icon" href="favicon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700;800;900&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
-  <script src="js/participant-overlay.js?v=20261218k"></script>
-  <script src="js/call-layout.js?v=20261218k"></script>
+  <script src="js/participant-overlay.js?v=20261218l"></script>
+  <script src="js/call-layout.js?v=20261218l"></script>
   <style>
     /* Global utility — used to hide admin-only elements from students */
     .hidden { display: none !important; }
@@ -3579,6 +3579,8 @@
       // the class's instructor (session host) is large whenever nobody is pinned or speaking — on every screen
       defaultDominant: () => state._hostId,
       reconcile: (p) => rebuildRemoteStream(p),
+      // someone whose connection has been lost for a while disappears (and comes back when they reconnect)
+      presenceChanged: () => renderAttendance(),
       // pictures shown while a camera is off (the token function decides who may see which)
       fetchCameraOff: async (ids) => {
         if (!state.sessionCode) return null;
@@ -4254,11 +4256,8 @@
         return;
       }
 
-      // Counts based on unique users, not raw rows
-      const present = deduped.filter((row) => row.is_present).length;
+      // tracked = everyone who came (attendance); present / the header count = who is in the class now
       dom.attendanceCount.textContent = deduped.length;
-      dom.presentCount.textContent = present;
-      dom.participantBadge.textContent = `${deduped.length} participant${deduped.length === 1 ? '' : 's'}`;
 
       // Full history table — shows every join/leave event
       const tableRows = rows.map((row) => {
@@ -4290,14 +4289,16 @@
 
       // Participants list — one entry per unique user
       // who is in the class now (the Attendance tab keeps everyone who came and left)
-      const inClass = deduped.filter(r => r.is_present !== false || r.participant_user_id === user.id
-        || (state.livekitRoom && state.livekitRoom.remoteParticipants.has(r.participant_user_id)));
-      if (state.livekitRoom) {
+      const inClass = deduped.filter(r => inClassNow(r.participant_user_id));
+      if (state.livekitRoom && state.livekitRoom.state === 'connected') {
         const listed = new Set(inClass.map(r => r.participant_user_id));
         state.livekitRoom.remoteParticipants.forEach((p, uid) => {
-          if (!listed.has(uid)) inClass.push({ participant_user_id: uid, participant_name: p.name || 'Participant', participant_role: 'Participant', participant_email: '' });
+          if (!listed.has(uid) && inClassNow(uid)) inClass.push({ participant_user_id: uid, participant_name: p.name || 'Participant', participant_role: 'Participant', participant_email: '' });
         });
       }
+      if (!inClass.some(r => r.participant_user_id === user.id)) inClass.unshift({ participant_user_id: user.id, participant_name: user.name, participant_role: user.role, participant_email: user.email || '' });
+      dom.presentCount.textContent = inClass.length;
+      dom.participantBadge.textContent = `${inClass.length} participant${inClass.length === 1 ? '' : 's'}`;
       dom.participantsList.innerHTML = inClass.map((row) => {
         const roleClass = (row.participant_role || 'student').toLowerCase();
         return `
@@ -4334,6 +4335,17 @@
       }
     }
 
+    // Who is in the class right now. While connected to the video server that is exactly who LiveKit has in the room: a closed tab,
+    // a locked phone or a lost connection often never records its leave in attendance, so attendance alone would keep empty tiles.
+    // While (re)connecting, the attendance record decides.
+    function inClassNow(uid) {
+      if (!uid) return false;
+      if (uid === user.id) return true;
+      const r = state.livekitRoom;
+      if (r && r.state === 'connected') return r.remoteParticipants.has(uid) && !ACNHSStage.isGone(uid);
+      return !!state.remoteStreams[uid] || !!(state.attendanceRowsDeduped.find(x => x.participant_user_id === uid && x.is_present !== false));
+    }
+
     function updateVideoGrid() {
       if (!state.sessionId) return;
 
@@ -4350,15 +4362,14 @@
       {
         const deduped = state.attendanceRowsDeduped;
         const localFromDB = deduped.find(r => r.participant_user_id === user.id);
-        const connected = (uid) => !!(state.remoteStreams[uid] || (state.livekitRoom && state.livekitRoom.remoteParticipants.has(uid)));
-        const others = deduped.filter(r => r.participant_user_id !== user.id && (r.is_present !== false || connected(r.participant_user_id)));
+        const others = deduped.filter(r => r.participant_user_id !== user.id && inClassNow(r.participant_user_id));
         const base = [localFromDB || localRow, ...others];
 
         // Always show a tile for any active WebRTC remote stream even if the
         // attendance row is missing (e.g. session_id mismatch or DB error).
         const inBase = new Set(base.map(r => r.participant_user_id));
         const streamOnlyRows = [...new Set([...Object.keys(state.remoteStreams), ...(state.livekitRoom ? [...state.livekitRoom.remoteParticipants.keys()] : [])])]
-          .filter(uid => uid && uid !== user.id && !inBase.has(uid))
+          .filter(uid => uid && uid !== user.id && !inBase.has(uid) && inClassNow(uid))
           .map(uid => ({
             participant_user_id: uid,
             // not in the attendance list yet: the name the person joined the video with
@@ -4579,7 +4590,8 @@
         showNotice(`Connection lost — rejoining in ${Math.round(wait / 1000)} s…`);
         setTimeout(() => { if (state.sessionId && !state.livekitRoom) setupWebRTC(); }, wait);
       });
-      room.on(LivekitClient.RoomEvent.Connected, () => { state._lkRetries = 0; });
+      room.on(LivekitClient.RoomEvent.Connected, () => { state._lkRetries = 0; renderAttendance(); });
+      room.on(LivekitClient.RoomEvent.Reconnected, () => renderAttendance());
 
       room.on(LivekitClient.RoomEvent.ParticipantDisconnected, (participant) => {
         const uid = participant.identity;
@@ -4587,7 +4599,8 @@
         delete state.remoteStreams[uid];
         const row = state.attendanceRowsDeduped.find(r => r.participant_user_id === uid);
         if (row?.participant_name) showJoinToast(`${row.participant_name} left`);
-        updateVideoGrid();
+        ACNHSStage.setHand(uid, false);
+        renderAttendance();   // the tile, the list and the count follow at once
       });
 
       room.on(LivekitClient.RoomEvent.ParticipantConnected, (participant) => {
