@@ -10,8 +10,8 @@
   <link rel="shortcut icon" href="favicon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700;800;900&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
-  <script src="js/participant-overlay.js?v=20261218f"></script>
-  <script src="js/call-layout.js?v=20261218f"></script>
+  <script src="js/participant-overlay.js?v=20261218g"></script>
+  <script src="js/call-layout.js?v=20261218g"></script>
   <style>
     /* Global utility — used to hide admin-only elements from students */
     .hidden { display: none !important; }
@@ -2705,6 +2705,8 @@
         stopCompositor();
       }
       dom.overlayBtn?.classList.toggle('active', overlayActive());
+      // everyone shows this picture whole (uncropped) while a banner / logo is drawn into it
+      publishParticipantOverlays();
     }
 
     // ── The window ──
@@ -2891,12 +2893,13 @@
     const participantOverlayKey = () => `acnhsParticipantOverlays:${state.sessionCode || ''}`;
     function publishParticipantOverlays(destination) {
       window.ACNHSOverlay.apply(participantOverlays);
+      ACNHSStage.setFramed(user.id, !!compositor);
       try { sessionStorage.setItem(participantOverlayKey(), JSON.stringify(participantOverlays)); } catch (_) { /* storage blocked */ }
       const lp = state.livekitRoom && state.livekitRoom.localParticipant;
       if (!lp || typeof lp.sendText !== 'function') return;
       const options = { topic: window.ACNHSOverlay.TOPIC };
       if (destination) options.destinationIdentities = [destination];
-      lp.sendText(JSON.stringify({ overlays: window.ACNHSOverlay.cleanMap(participantOverlays) }), options)
+      lp.sendText(JSON.stringify({ overlays: window.ACNHSOverlay.cleanMap(participantOverlays), framed: !!compositor }), options)
         .catch((e) => console.warn('[overlay] send failed', e));
     }
     function restoreParticipantOverlays() {
@@ -4453,7 +4456,7 @@
         renderAttendance();
         const row = state.attendanceRowsDeduped.find(r => r.participant_user_id === participant.identity);
         if (row?.participant_name) showJoinToast(`${row.participant_name} joined`);
-        if (state.isHost && Object.keys(participantOverlays).length) setTimeout(() => publishParticipantOverlays(participant.identity), 1500);
+        if (state.isHost && (Object.keys(participantOverlays).length || compositor)) setTimeout(() => publishParticipantOverlays(participant.identity), 1500);
         if (state.isHost && ACNHSStage.pinned()) setTimeout(() => ACNHSStage.send(room, { type: 'state', pin: ACNHSStage.pinned() }, participant.identity), 1500);
       });
       // Pin / mute from the host (js/call-layout.js); only the session's host is obeyed
@@ -4474,7 +4477,9 @@
           try {
             const text = await reader.readAll();
             if (state.isHost || !info || String(info.identity) !== await sessionHostId()) return;
-            window.ACNHSOverlay.apply(JSON.parse(text).overlays);
+            const msg = JSON.parse(text);
+            window.ACNHSOverlay.apply(msg.overlays);
+            ACNHSStage.setFramed(String(info.identity), !!msg.framed);
           } catch (e) { console.warn('[overlay] receive failed', e); }
         });
       }
@@ -4485,7 +4490,7 @@
         console.log('[LiveKit] Connected to room:', state.sessionCode);
         if (state.isHost) {
           restoreParticipantOverlays();
-          if (Object.keys(participantOverlays).length) setTimeout(() => publishParticipantOverlays(), 1500);
+          if (Object.keys(participantOverlays).length || compositor) setTimeout(() => publishParticipantOverlays(), 1500);
           let pin = null;
           try { pin = sessionStorage.getItem(classPinKey()) || null; } catch (_) { /* storage blocked */ }
           ACNHSStage.setPinned(pin);

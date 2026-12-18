@@ -32,6 +32,7 @@
   try { viewMode = localStorage.getItem('acnhsViewMode') === 'grid' ? 'grid' : 'speaker'; } catch (_) { /* storage blocked */ }
   const talk = new Map();   // uid -> { since, last }
   const hands = new Map();  // uid -> raised at
+  const framed = new Set(); // uids whose picture has an overlay drawn into it (the host's banner / logo): shown whole, never cropped
 
   const MIC_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
   const PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76V6h6v4.76l2 3.24H7z"/><path d="M8 2h8"/></svg>';
@@ -44,6 +45,7 @@
     .video-grid.stage-abs > .video-tile.stage-new { transition: none !important; }
     .video-grid.stage-abs > .video-tile.stage-off { visibility: hidden !important; pointer-events: none; }
     .video-grid.stage-abs > .video-tile > video { transition: opacity .15s ease; }
+    .video-grid.stage-abs > .video-tile.stage-framed > video { object-fit: contain !important; background: #050b16; }
     .video-grid.stage-abs { overflow-y: auto !important; overflow-x: hidden !important; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(201,168,76,0.35) transparent; }
     .stage-spacer { position: absolute; left: 0; width: 1px; height: 1px; pointer-events: none; visibility: hidden; }
     .stage-hint { position: absolute; z-index: 30; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; min-height: 36px;
@@ -216,7 +218,8 @@
     } else {
       // phones / portrait: the speaker across the width, everyone else in two or three columns below
       let mw, mh;
-      if (H > W) { mw = W; mh = Math.min(W * 0.9, H * 0.6); } else { const m = fit(W, H * 0.72); mw = m.w; mh = m.h; }
+      // a picture with a banner drawn into it keeps its 16:9 shape so the banner is never cut off
+      if (H > W) { mw = W; mh = framed.has(dom.dataset.uid) ? W * 9 / 16 : Math.min(W * 0.9, H * 0.6); } else { const m = fit(W, H * 0.72); mw = m.w; mh = m.h; }
       out.set(dom, { x: (W - mw) / 2, y: 0, w: mw, h: mh });
       below = mh + gap;
       rest = feat.concat(rest);
@@ -346,6 +349,7 @@
       if (!uid || t.dataset.empty) continue;
       t.classList.toggle('is-dominant', t === domTile);
       t.classList.toggle('is-pinned', uid === pinned);
+      t.classList.toggle('stage-framed', framed.has(uid));
       const mic = micState(uid);
       badge(t, 'tile-mic', MIC_OFF, mic === false, 'Microphone muted');
       badge(t, 'tile-pin', `${PIN}<span>Pinned for everyone</span>`, uid === pinned, '');
@@ -696,6 +700,12 @@
   }
 
   function setPinned(uid) { pinned = uid ? String(uid) : null; schedule(); }
+  function setFramed(uid, on) {
+    uid = String(uid || '');
+    if (!uid || framed.has(uid) === !!on) return;
+    if (on) framed.add(uid); else framed.delete(uid);
+    schedule();
+  }
   function setViewMode(mode) {
     viewMode = mode === 'grid' ? 'grid' : 'speaker';
     try { localStorage.setItem('acnhsViewMode', viewMode); } catch (_) { /* storage blocked */ }
@@ -703,7 +713,7 @@
   }
 
   window.ACNHSStage = {
-    TOPIC, init, send, listen, setPinned, pushToTalk, syncPublished, setViewMode, micState, setHand, chime,
+    TOPIC, init, send, listen, setPinned, setFramed, pushToTalk, syncPublished, setViewMode, micState, setHand, chime,
     syncAudio, dropAudio, setSpeaker,
     hands: () => new Set(hands.keys()),
     pinned: () => pinned, viewMode: () => viewMode, dominant: () => currentDominant, refresh: schedule,
