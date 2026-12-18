@@ -295,6 +295,15 @@
     .ended-card h2 { font-size:20px; font-weight:800; color:#fca5a5; margin-bottom:8px; }
     .ended-card p { font-size:13px; color:var(--text-muted); line-height:1.6; }
 
+    .warn-overlay { position:fixed; inset:0; z-index:600; display:flex; align-items:center; justify-content:center; padding:20px; background:rgba(2,6,15,0.78); }
+    .warn-card { width:min(420px, 100%); text-align:center; padding:32px 26px 26px; border-radius:22px; background:#1a1205; border:2px solid #f59e0b;
+      box-shadow:0 30px 80px rgba(0,0,0,0.6), 0 0 0 6px rgba(245,158,11,0.15); animation:warnIn .22s ease-out; }
+    .warn-icon { font-size:44px; line-height:1; margin-bottom:10px; }
+    .warn-card h2 { font-size:22px; font-weight:800; color:#fbbf24; margin-bottom:8px; }
+    .warn-card p { font-size:16px; line-height:1.5; color:#fde68a; margin-bottom:22px; }
+    .warn-btn { width:100%; min-height:48px; border:none; border-radius:14px; background:#f59e0b; color:#1f1300; font-size:15px; font-weight:800; cursor:pointer; }
+    @keyframes warnIn { from { transform:scale(.94); opacity:0; } to { transform:none; opacity:1; } }
+
     /* ── Chat: column on large screens, drawer on phones / tablets and in fullscreen ── */
     .chat-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
     .chat-close { display:none; width:32px; height:32px; border-radius:50%; border:none; background:rgba(255,255,255,0.06); color:var(--text-secondary); cursor:pointer; font-size:13px; }
@@ -478,7 +487,17 @@
       <div class="icon">🔴</div>
       <h2>Session Ended</h2>
       <p id="endedMessage">The instructor has ended this session.<br>You may close this tab or return to the hub.</p>
-      <button onclick="window.close()" style="margin-top:24px;padding:10px 24px;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.15);border-radius:10px;color:var(--text-secondary);font-size:13px;cursor:pointer;">Close Tab</button>
+      <button onclick="window.location.replace('hub.html')" style="margin-top:24px;padding:12px 24px;min-height:44px;background:rgba(201,168,76,0.16);border:1px solid rgba(201,168,76,0.45);border-radius:12px;color:var(--gold-200);font-size:14px;font-weight:700;cursor:pointer;">Back to Student Hub</button>
+    </div>
+  </div>
+
+  <!-- ── Warning from the instructor ── -->
+  <div class="warn-overlay hidden" id="warnOverlay" role="alertdialog" aria-modal="true" aria-labelledby="warnTitle" aria-describedby="warnText">
+    <div class="warn-card">
+      <div class="warn-icon" aria-hidden="true">⚠️</div>
+      <h2 id="warnTitle">Warning</h2>
+      <p id="warnText">You have received a warning from your instructor.</p>
+      <button type="button" class="warn-btn" id="warnOkBtn" onclick="document.getElementById('warnOverlay').classList.add('hidden')">I understand</button>
     </div>
   </div>
 
@@ -932,7 +951,7 @@
           left_at: now.toISOString(),
           is_present: false,
           total_duration_seconds: dur
-        }).eq('id', state.currentAttendanceId).catch(() => {});
+        }).eq('id', state.currentAttendanceId).then(() => {}, () => {});
         state.joinTimestamp = null;
         state.currentAttendanceId = null;
       }
@@ -1027,26 +1046,51 @@
       showEndedScreen(`${msg?.endedByName || 'The instructor'} has ended this session.`);
     }
 
-    function showEndedScreen(msg) {
-      $('endedMessage').innerHTML = escapeHtml(msg) + '<br>You may close this tab or return to the hub.';
+    function showEndedScreen(msg, title) {
+      endedScreen.querySelector('h2').textContent = title || 'Session Ended';
+      $('endedMessage').innerHTML = escapeHtml(msg) + '<br>You can return to the Student Hub.';
       endedScreen.classList.remove('hidden');
       prejoinOverlay.classList.add('hidden');
     }
 
     // ── Leave session ─────────────────────────────────────────────
+    // Disconnect at once (camera / mic off, out of the video room), record the leave, then back to the Student Hub.
+    // Only this student leaves; the class goes on for everyone else.
     async function leaveSession() {
-      stopLobbyPolling();
-      stopSessionHealthPoll();
-      await updateAttendance('leave');
-      teardownWebRTC();
-      stopLocalMedia();
-      stopSpeakingDetection();
+      if (state._leaving) return;
+      state._leaving = true;
+      try { stopLobbyPolling(); stopSessionHealthPoll(); } catch (_) {}
+      if (state.media.hand) { try { ACNHSStage.send(state.livekitRoom, { type: 'hand', raised: false }); } catch (_) {} }
+      const recorded = updateAttendance('leave').catch(() => {});
+      try { teardownWebRTC(); } catch (_) {}
+      try { stopLocalMedia(); } catch (_) {}
+      try { stopSpeakingDetection(); } catch (_) {}
       setStatus('Left');
-      videoGrid.innerHTML = `<div class="video-tile" data-empty="true">
-        <div class="tile-status"><span></span>Left</div>
-        <div class="video-avatar">AC</div>
-        <div class="tile-name-bar"><div class="tile-name">You left</div><div class="tile-role">Close this tab to return</div></div>
-      </div>`;
+      showNotice('You left the class.');
+      await Promise.race([recorded, new Promise(r => setTimeout(r, 2500))]);
+      window.location.replace('hub.html');
+    }
+
+    // Removed by the host (message from the host, or LiveKit disconnected us with PARTICIPANT_REMOVED)
+    function removedFromClass(block) {
+      if (state._removed) return;
+      state._removed = true;
+      try { stopLobbyPolling(); stopSessionHealthPoll(); } catch (_) {}
+      updateAttendance('leave').catch(() => {});
+      try { teardownWebRTC(); } catch (_) {}
+      try { stopLocalMedia(); } catch (_) {}
+      try { stopSpeakingDetection(); } catch (_) {}
+      setStatus('Removed');
+      showEndedScreen('You have been removed from this class by the meeting administrator or instructor.'
+        + (block ? ' To join again, your instructor will need to approve your request.' : ''), 'Removed from class');
+    }
+
+    // A warning from the instructor: a prominent notice that stays until acknowledged
+    function showWarning() {
+      const box = $('warnOverlay');
+      box.classList.remove('hidden');
+      try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (_) {}
+      setTimeout(() => $('warnOkBtn').focus(), 50);
     }
 
     // ── Local media ───────────────────────────────────────────────
@@ -1119,16 +1163,12 @@
         }
       } else if (key === 'speaker') {
         state.media.speaker = !state.media.speaker;
-        document.querySelectorAll('.video-tile video').forEach(v => { if (!v.muted || !state.media.speaker) v.muted = !state.media.speaker; });
+        ACNHSStage.setSpeaker(state.media.speaker);
       } else if (key === 'hand') {
         state.media.hand = !state.media.hand;
         logActivity(state.media.hand ? 'hand_raised' : 'hand_lowered');
-        const localTile = document.getElementById('localVideoTile');
-        if (localTile) {
-          const nameEl = localTile.querySelector('.tile-name');
-          const base = user.name || 'You';
-          if (nameEl) nameEl.textContent = state.media.hand ? `✋ ${base}` : base;
-        }
+        ACNHSStage.setHand(user.id, state.media.hand);
+        ACNHSStage.send(state.livekitRoom, { type: 'hand', raised: state.media.hand });
         if (state.broadcastChannel) {
           safeChannelSend({
             type: 'broadcast', event: 'hand-status',
@@ -1177,7 +1217,9 @@
     function updateVideoGrid() {
       // Merge attendance rows with any active remote streams not yet in attendance
       // (e.g. attendance INSERT failed or session_id mismatch) so video always shows.
-      const attendanceRows = state.attendanceRowsDeduped;
+      // only people in the class now (someone who left or was removed has no tile)
+      const attendanceRows = state.attendanceRowsDeduped.filter(r => r.is_present !== false || r.participant_user_id === user.id
+        || state.remoteStreams[r.participant_user_id] || (state.livekitRoom && state.livekitRoom.remoteParticipants.has(r.participant_user_id)));
       const inAttendance = new Set(attendanceRows.map(r => r.participant_user_id));
       const streamOnlyRows = Object.keys(state.remoteStreams)
         .filter(uid => uid && uid !== user.id && !inAttendance.has(uid))
@@ -1199,64 +1241,68 @@
       }] : [];
       const rows = [...selfRow, ...attendanceRows, ...streamOnlyRows];
       if (!rows.length) {
-        videoGrid.innerHTML = `<div class="video-tile" data-empty="true">
-          <div class="tile-status"><span class="green"></span>Live</div>
-          <div class="video-avatar">AC</div>
-          <div class="tile-name-bar"><div class="tile-name">Connecting…</div><div class="tile-role">Participants joining</div></div>
-        </div>`;
+        if (!videoGrid.querySelector(':scope > .video-tile')) {
+          videoGrid.innerHTML = `<div class="video-tile" data-empty="true">
+            <div class="tile-status"><span class="green"></span>Live</div>
+            <div class="video-avatar">AC</div>
+            <div class="tile-name-bar"><div class="tile-name">Connecting…</div><div class="tile-role">Participants joining</div></div>
+          </div>`;
+        }
         attachLocalVideoTile();
         return;
       }
+      videoGrid.querySelectorAll(':scope > .video-tile[data-empty]').forEach(t => t.remove());
 
-      // Build/maintain tiles
-      videoGrid.innerHTML = '';
+      const wanted = new Set();
       rows.forEach(row => {
-        const uid = row.participant_user_id;
+        const uid = String(row.participant_user_id || '');
+        if (!uid || wanted.has(uid)) return;
+        wanted.add(uid);
         const isMe = uid === user.id;
-        const tileId = `tile-${uid}`;
-        let tile = document.getElementById(tileId);
-
+        let tile = [...videoGrid.children].find(t => t.classList && t.classList.contains('video-tile') && t.dataset.uid === uid);
         if (!tile) {
           tile = document.createElement('div');
           tile.className = 'video-tile';
-          tile.id = tileId;
-          if (isMe) tile.id = 'localVideoTile';
           tile.dataset.uid = uid;
+          if (isMe) tile.id = 'localVideoTile';
+          videoGrid.appendChild(tile);
+        }
+        const sig = JSON.stringify([row.participant_name || '', row.participant_role || '', !!row.is_present, isMe]);
+        if (tile.dataset.sig !== sig) {
+          [...tile.children].forEach(c => { if (!c.matches('video, canvas.p-overlay, .tile-mic, .tile-pin, .tile-hand')) c.remove(); });
           const initials = (row.participant_name || 'P').split(' ').map(p => p[0]).join('').toUpperCase().slice(0,2);
-          const hasCam = isMe ? (state.media.camera) : !!state.remoteStreams[uid];
-          tile.innerHTML = `
+          tile.insertAdjacentHTML('beforeend', `
             <div class="tile-status"><span class="${row.is_present ? 'green' : ''}"></span>${row.is_present ? 'Live' : 'Away'}</div>
-            <div class="video-avatar" style="${hasCam ? 'display:none' : ''}">${escapeHtml(initials)}</div>
+            <div class="video-avatar">${escapeHtml(initials)}</div>
             <div class="tile-badges"></div>
             <div class="tile-name-bar">
               <div class="tile-name">${escapeHtml(row.participant_name || 'Participant')}${isMe ? ' (You)' : ''}</div>
               <div class="tile-role">${escapeHtml(row.participant_role || 'Student')}</div>
-            </div>`;
+            </div>`);
+          tile.dataset.sig = sig;
         }
-
-        videoGrid.appendChild(tile);
-
-        // Attach video streams
-        const cacheKey = isMe ? 'local' : uid;
-        if (isMe && state.localStream && state.media.camera) {
-          let vid = _cachedVideos.get('local');
-          if (!vid) { vid = document.createElement('video'); vid.autoplay = true; vid.muted = true; vid.playsInline = true; vid.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:var(--radius-md);transform:scaleX(-1);position:absolute;top:0;left:0;'; _cachedVideos.set('local', vid); }
-          tile.style.position = 'relative';
-          if (!tile.contains(vid)) tile.insertBefore(vid, tile.firstChild);
-          if (vid.srcObject !== state.localStream) vid.srcObject = state.localStream;
-          vid.play().catch(() => {});
-          tile.querySelector('.video-avatar')?.style && (tile.querySelector('.video-avatar').style.display = 'none');
-        } else if (!isMe && state.remoteStreams[uid]) {
-          let vid = _cachedVideos.get(uid);
-          if (!vid) { vid = document.createElement('video'); vid.autoplay = true; vid.playsInline = true; vid.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:var(--radius-md);position:absolute;top:0;left:0;'; _cachedVideos.set(uid, vid); }
-          vid.muted = !state.media.speaker;
-          tile.style.position = 'relative';
-          if (!tile.contains(vid)) tile.insertBefore(vid, tile.firstChild);
-          if (vid.srcObject !== state.remoteStreams[uid]) vid.srcObject = state.remoteStreams[uid];
-          vid.play().catch(() => {});
-          tile.querySelector('.video-avatar')?.style && (tile.querySelector('.video-avatar').style.display = 'none');
+        // Video: own camera while it is on, others' shared screen or camera. Always muted (sound is separate),
+        // so every browser lets it play without a tap.
+        const stream = isMe ? (state.localStream && state.media.camera ? state.localStream : null) : (state.remoteStreams[uid] || null);
+        let vid = tile.querySelector(':scope > video');
+        if (stream) {
+          if (!vid) {
+            const key = isMe ? 'local' : uid;
+            vid = _cachedVideos.get(key) || document.createElement('video');
+            vid.autoplay = true; vid.muted = true; vid.playsInline = true;
+            vid.setAttribute('playsinline', ''); vid.setAttribute('muted', '');
+            vid.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:var(--radius-md);position:absolute;top:0;left:0;opacity:0;' + (isMe ? 'transform:scaleX(-1);' : '');
+            _cachedVideos.set(key, vid);
+            tile.insertBefore(vid, tile.firstChild);
+          }
+          if (vid.srcObject !== stream) vid.srcObject = stream;
+          if (vid.paused) vid.play().catch(() => {});
+        } else if (vid) {
+          vid.srcObject = null;
+          vid.remove();
         }
       });
+      videoGrid.querySelectorAll(':scope > .video-tile').forEach(t => { if (!t.dataset.empty && !wanted.has(t.dataset.uid)) t.remove(); });
     }
 
     function attachLocalVideoTile() {
@@ -1290,22 +1336,21 @@
 
     // What a participant's tile plays: their shared screen while they present (otherwise their camera), plus their microphone.
     // (A <video> shows only one video track, so camera and screen must not be in the same stream.)
+    // The tile shows the shared screen, else the camera when it is on (a turned-off camera shows the initials).
+    // Sound plays through separate audio elements (js/call-layout.js), so the video element can stay muted and always plays.
     function rebuildRemoteStream(participant, leaving) {
       const uid = participant.identity;
       const S = LivekitClient.Track.Source;
-      const live = [...participant.trackPublications.values()]
-        .map(p => ({ source: p.source, kind: p.kind, mst: p.track && p.track.mediaStreamTrack }))
-        .filter(p => p.mst && p.mst !== leaving && p.mst.readyState !== 'ended');
-      const screen = live.find(p => p.kind === 'video' && p.source === S.ScreenShare);
-      const camera = live.find(p => p.kind === 'video' && p.source !== S.ScreenShare);
-      const mic = live.find(p => p.kind === 'audio' && p.source !== S.ScreenShareAudio);
-      const tracks = [(screen || camera || {}).mst, (mic || {}).mst].filter(Boolean);
+      const pubs = [...participant.trackPublications.values()]
+        .filter(p => p.kind === 'video' && !p.isMuted && p.track && p.track.mediaStreamTrack && p.track.mediaStreamTrack !== leaving && p.track.mediaStreamTrack.readyState !== 'ended');
+      const pick = pubs.find(p => p.source === S.ScreenShare) || pubs.find(p => p.source !== S.ScreenShare);
+      ACNHSStage.syncAudio(participant);
+      const tracks = pick ? [pick.track.mediaStreamTrack] : [];
       const current = state.remoteStreams[uid];
-      const same = current && current.getTracks().length === tracks.length && tracks.every(t => current.getTracks().includes(t));
-      if (!same) {
-        if (!tracks.length) { detachSpeakingDetection(uid); delete state.remoteStreams[uid]; }
-        else { state.remoteStreams[uid] = new MediaStream(tracks); attachSpeakingDetection(uid, state.remoteStreams[uid]); }
-      }
+      const same = current ? (current.getTracks().length === tracks.length && tracks.every(t => current.getTracks().includes(t))) : !tracks.length;
+      if (same) return;
+      if (!tracks.length) delete state.remoteStreams[uid];
+      else state.remoteStreams[uid] = new MediaStream(tracks);
       updateVideoGrid();
     }
 
@@ -1340,11 +1385,13 @@
       }
 
       // ── Create Room ────────────────────────────────────────────────
-      const room = new LivekitClient.Room({ adaptiveStream: true, dynacast: true });
+      // adaptiveStream needs LiveKit's own attach(); the page draws video itself, so the quality is set per tile instead
+      const room = new LivekitClient.Room({ adaptiveStream: false, dynacast: true });
       state.livekitRoom = room;
 
       room.on(LivekitClient.RoomEvent.TrackSubscribed, (_track, _pub, participant) => rebuildRemoteStream(participant));
-      room.on(LivekitClient.RoomEvent.TrackUnsubscribed, (track, _pub, participant) => rebuildRemoteStream(participant, track.mediaStreamTrack));
+      room.on(LivekitClient.RoomEvent.TrackUnsubscribed, (track, _pub, participant) => { ACNHSStage.dropAudio(track); rebuildRemoteStream(participant, track.mediaStreamTrack); });
+      room.on(LivekitClient.RoomEvent.Reconnected, () => room.remoteParticipants.forEach(p => rebuildRemoteStream(p)));
       // A presenter starting or stopping their camera/screen while already subscribed
       room.on(LivekitClient.RoomEvent.TrackMuted, (_pub, participant) => { if (participant !== room.localParticipant) rebuildRemoteStream(participant); });
       room.on(LivekitClient.RoomEvent.TrackUnmuted, (_pub, participant) => { if (participant !== room.localParticipant) rebuildRemoteStream(participant); });
@@ -1360,6 +1407,7 @@
         updateVideoGrid();
         const R = LivekitClient.DisconnectReason || {};
         const final = [R.CLIENT_INITIATED, R.DUPLICATE_IDENTITY, R.PARTICIPANT_REMOVED, R.ROOM_DELETED].includes(reason);
+        if (reason === R.PARTICIPANT_REMOVED) { removedFromClass(false); return; }
         if (final || !state.sessionId) {
           if (reason === R.DUPLICATE_IDENTITY) showNotice('You joined this class from another window or device, so this one was disconnected.');
           return;
@@ -1385,6 +1433,8 @@
 
       // Pin / mute from the host (js/call-layout.js); LiveKit verifies the sender, and only the host is obeyed
       ACNHSStage.listen(room, {
+        onWarn: () => showWarning(),
+        onRemove: (msg) => removedFromClass(!!msg.block),
         isHost: async (identity) => identity === await sessionHostId(),
         onMuteMe: () => {
           if (state.media.mic) toggleMedia('mic');
@@ -1454,13 +1504,8 @@
 
         state.broadcastChannel.on('broadcast', { event: 'hand-status' }, payload => {
           const msg = payload.payload;
-          if (!msg) return;
-          const tile = document.querySelector(`.video-tile[data-uid="${msg.userId}"]`);
-          if (tile) {
-            const nameEl = tile.querySelector('.tile-name');
-            const base = msg.userName || 'Participant';
-            if (nameEl) nameEl.textContent = msg.raised ? `✋ ${base}` : base;
-          }
+          if (!msg || !msg.userId || msg.userId === user.id) return;
+          ACNHSStage.setHand(msg.userId, !!msg.raised);
         });
 
         state.broadcastChannel.subscribe(() => {
@@ -1583,6 +1628,7 @@
       localUid: () => user.id,
       localMicOn: () => !!state.media.mic,
       defaultDominant: () => state._hostId,
+      reconcile: (p) => rebuildRemoteStream(p),
     });
     syncLayoutBtn();
 

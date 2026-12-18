@@ -5,16 +5,24 @@
 //   - the room must be an existing class that has not ended (video_call_sessions.room_code)
 //   - a student must have been admitted from the lobby (video_call_lobby: session_code, user_id = one of their ids, status admitted)
 //   - the identity in the token is one of the signed-in person's own ids (the one the page uses when it is theirs), never someone else's
+// action 'remove' (an admin, or the teacher hosting the class): disconnects a participant on the LiveKit server, marks them
+//   as gone in video_call_participants and, with block, sets their lobby request to denied so they need approval to rejoin.
 
 import { AccessToken } from 'npm:livekit-server-sdk@2'
 import { verifyAdminToken } from '../_shared/admin-token.ts'
 import { verifyPortalToken } from '../_shared/send-policy.ts'
 
 type Row = Record<string, unknown>
-export interface Deps { env: (n: string) => string | undefined; fetchFn: typeof fetch; now?: () => number; sign?: (identity: string, name: string, room: string) => Promise<string> }
+export interface Deps {
+  env: (n: string) => string | undefined; fetchFn: typeof fetch; now?: () => number
+  sign?: (identity: string, name: string, room: string) => Promise<string>
+  adminSign?: (room: string) => Promise<string>
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ROOM_RE = /^[A-Za-z0-9_-]{3,64}$/
+const IDENTITY_RE = /^[A-Za-z0-9@._:+-]{1,128}$/
+const LIVEKIT_HOST = 'https://acnhs-6k7vywwh.livekit.cloud'
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-admin-token, x-portal-token',
@@ -33,6 +41,44 @@ async function rows(deps: Deps, path: string): Promise<Row[] | null> {
     return Array.isArray(data) ? data as Row[] : null
   } catch (_e) {
     return null
+  }
+}
+
+async function patchRows(deps: Deps, path: string, body: Row): Promise<boolean> {
+  const url = deps.env('SUPABASE_URL')
+  const key = deps.env('SUPABASE_SERVICE_ROLE_KEY')
+  if (!url || !key) return false
+  try {
+    const res = await deps.fetchFn(`${url}/rest/v1/${path}`, {
+      method: 'PATCH',
+      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify(body),
+    })
+    return res.ok
+  } catch (_e) {
+    return false
+  }
+}
+
+// LiveKit RoomService.RemoveParticipant (Twirp over HTTPS, authorised by a short room-admin token)
+async function removeFromRoom(deps: Deps, room: string, identity: string): Promise<boolean> {
+  let jwt: string
+  if (deps.adminSign) jwt = await deps.adminSign(room)
+  else {
+    const at = new AccessToken(deps.env('LIVEKIT_API_KEY')!, deps.env('LIVEKIT_API_SECRET')!, { ttl: '2m' })
+    at.addGrant({ roomAdmin: true, room })
+    jwt = await at.toJwt()
+  }
+  const host = (deps.env('LIVEKIT_URL') || LIVEKIT_HOST).replace(/^wss:/, 'https:').replace(/\/$/, '')
+  try {
+    const res = await deps.fetchFn(`${host}/twirp/livekit.RoomService/RemoveParticipant`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room, identity }),
+    })
+    return res.ok
+  } catch (_e) {
+    return false
   }
 }
 
@@ -85,6 +131,26 @@ export async function handleLiveKitToken(req: Request, deps: Deps): Promise<Resp
   const sess = await rows(deps, `video_call_sessions?select=session_id,status,host_user_id&room_code=eq.${encodeURIComponent(room)}&order=created_at.desc&limit=1`)
   if (sess === null) return reply({ error: 'Could not check the class' }, 503)
   if (!sess.length || String(sess[0].status || '') === 'ended') return reply({ code: 'no_session', error: 'This class is not running' }, 404)
+
+  // Remove a participant: admins, or the teacher who hosts this class
+  if (body.action === 'remove') {
+    const hostId = String(sess[0].host_user_id || '')
+    if (!(who.role === 'admin' || (who.role === 'teacher' && !!hostId && who.ids.includes(hostId)))) {
+      return reply({ code: 'forbidden', error: 'Only an admin or the instructor hosting this class can remove participants' }, 403)
+    }
+    const target = String(body.identity || '').trim()
+    if (!IDENTITY_RE.test(target)) return reply({ error: 'identity is required' }, 400)
+    if (who.ids.includes(target) || who.ids.includes(target.toLowerCase())) return reply({ error: 'You cannot remove yourself' }, 400)
+    const disconnected = await removeFromRoom(deps, room, target)
+    const at = new Date(now).toISOString()
+    const sid = encodeURIComponent(String(sess[0].session_id || ''))
+    await patchRows(deps, `video_call_participants?session_id=eq.${sid}&participant_user_id=eq.${encodeURIComponent(target)}&is_present=eq.true`, { is_present: false, left_at: at })
+    let blocked = false
+    if (body.block === true) {
+      blocked = await patchRows(deps, `video_call_lobby?session_code=eq.${encodeURIComponent(room)}&user_id=eq.${encodeURIComponent(target)}`, { status: 'denied', decided_at: at })
+    }
+    return reply({ ok: true, disconnected, blocked })
+  }
 
   // Students only after the host admitted them
   if (who.role === 'student') {

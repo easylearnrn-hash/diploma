@@ -10,19 +10,21 @@ const TEACHER = '11111111-1111-4111-8111-111111111111'
 const ADMIN = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1'
 let sessionStatus = 'live'
 let lobbyStatus = 'waiting'
-const fetchFn: typeof fetch = async (input) => {
+const writes: string[] = []
+const fetchFn: typeof fetch = async (input, init) => {
   const u = new URL(String(input))
+  if (init?.method === 'PATCH' || init?.method === 'POST') { writes.push(`${init.method} ${u.pathname}${u.search} ${init.body}`); return new Response('{}') }
   const t = u.pathname.replace('/rest/v1/', '')
   const j = (v: unknown) => new Response(JSON.stringify(v))
   if (t === 'admin_users') return j(u.searchParams.get('id') === `eq.${ADMIN}` ? [{ id: ADMIN }] : [])
   if (t === 'teachers') return j(u.searchParams.get('id') === `eq.${TEACHER}` ? [{ id: TEACHER }] : [])
   if (t === 'application_secrets') return j([{ login_disabled: false }])
   if (t === 'students') return j([{ id: 'srec-1', student_id: 'ACNHS-1', email: 'a.b@acnhs.am' }])
-  if (t === 'video_call_sessions') return j(u.searchParams.get('room_code') === 'eq.ROOM-1' ? [{ session_id: 's', status: sessionStatus }] : [])
+  if (t === 'video_call_sessions') return j(u.searchParams.get('room_code') === 'eq.ROOM-1' ? [{ session_id: 's', status: sessionStatus, host_user_id: TEACHER }] : [])
   if (t === 'video_call_lobby') return j([{ status: lobbyStatus }])
   return j([])
 }
-const deps = { env: (k: string) => ({ ADMIN_TOKEN_SECRET: SECRET, LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', SUPABASE_URL: 'https://db', SUPABASE_SERVICE_ROLE_KEY: 'svc' } as Record<string, string>)[k], fetchFn, sign: async (id: string) => `tok-for-${id}` }
+const deps = { env: (k: string) => ({ ADMIN_TOKEN_SECRET: SECRET, LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', SUPABASE_URL: 'https://db', SUPABASE_SERVICE_ROLE_KEY: 'svc' } as Record<string, string>)[k], fetchFn, sign: async (id: string) => `tok-for-${id}`, adminSign: async () => 'admin-jwt' }
 const ask = (headers: Record<string, string>, body: Record<string, unknown> = { roomName: 'ROOM-1', participantIdentity: 'anyone', participantName: 'X' }) =>
   handleLiveKitToken(new Request('https://fn/generate-livekit-token', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }), deps)
 
@@ -46,4 +48,31 @@ Deno.test('video tokens: signed-in people only, running classes only, students a
   assertEquals((await ask(teacher)).status, 404)
   const viewer = { 'x-portal-token': await signPortalToken(SECRET, { id: STUDENT, role: 'viewer' }) }
   assertEquals((await ask(viewer)).status, 401)
+})
+
+Deno.test('remove a participant: admins and the hosting teacher only; disconnects, marks them gone, optional rejoin block', async () => {
+  sessionStatus = 'live'
+  const admin = { 'x-admin-token': await signAdminToken(SECRET, { id: ADMIN, email: 'a@acnhs.am', role: 'admin' }) }
+  const teacher = { 'x-portal-token': await signPortalToken(SECRET, { id: TEACHER, role: 'teacher' }) }
+  const student = { 'x-portal-token': await signPortalToken(SECRET, { id: STUDENT, role: 'student' }) }
+  const removeBody = (block: boolean) => ({ roomName: 'ROOM-1', action: 'remove', identity: 'stu-9', block })
+
+  writes.length = 0
+  let res = await ask(admin, removeBody(true))
+  assertEquals(res.status, 200)
+  assertEquals((await res.json()).ok, true)
+  assertEquals(writes.length, 3)
+  assertEquals(writes[0].startsWith('POST /twirp/livekit.RoomService/RemoveParticipant'), true)
+  assertEquals(writes[0].includes('"identity":"stu-9"'), true)
+  assertEquals(writes[1].includes('video_call_participants') && writes[1].includes('participant_user_id=eq.stu-9') && writes[1].includes('"is_present":false'), true)
+  assertEquals(writes[2].includes('video_call_lobby') && writes[2].includes('"status":"denied"'), true)
+
+  writes.length = 0
+  assertEquals((await ask(teacher, removeBody(false))).status, 200)
+  assertEquals(writes.length, 2)
+
+  assertEquals((await ask(student, removeBody(false))).status, 403)
+  assertEquals((await ask({}, removeBody(false))).status, 401)
+  assertEquals((await ask(admin, { roomName: 'ROOM-1', action: 'remove', identity: ADMIN })).status, 400)
+  assertEquals((await ask(admin, { roomName: 'ROOM-1', action: 'remove', identity: 'bad id"' })).status, 400)
 })
