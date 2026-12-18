@@ -444,23 +444,76 @@
     } catch (_) { /* no Web Audio */ }
     return actx;
   }
-  ['pointerdown', 'keydown', 'touchend'].forEach((ev) => document.addEventListener(ev, audioCtx, { passive: true }));
-  // a soft two-note chime (~0.5 s, quiet), generated so it needs no sound file
+  // the chime as a small WAV too: a plain <audio> element still plays when Web Audio is held back
+  let chimeUrl = null, chimeEl = null;
+  const NOTES = [[784, 0, 0.32], [1175, 0.14, 0.28], [1568, 0.28, 0.18]]; // Hz, start (s), loudness
+  function chimeSample(t) {
+    let v = 0;
+    for (const [f, d, a] of NOTES) {
+      const x = t - d;
+      if (x < 0) continue;
+      const env = Math.min(1, x / 0.012) * Math.exp(-x * 4.2);
+      v += a * env * (Math.sin(2 * Math.PI * f * x) + 0.18 * Math.sin(4 * Math.PI * f * x));
+    }
+    return v;
+  }
+  function chimeElement() {
+    if (chimeEl) return chimeEl;
+    try {
+      const rate = 22050, n = Math.round(rate * 1.1), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+      const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+      w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, chimeSample(i / rate))) * 32767, true);
+      chimeUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+      chimeEl = new Audio(chimeUrl);
+      chimeEl.preload = 'auto';
+    } catch (_) { chimeEl = null; }
+    return chimeEl;
+  }
+  // the first tap / key press unlocks sound for later (browsers block sound until the user has interacted)
+  let unlocked = false;
+  function unlockAudio() {
+    audioCtx();
+    if (unlocked) return;
+    unlocked = true;
+    const el = chimeElement();
+    if (el) { el.muted = true; const p = el.play(); if (p && p.then) p.then(() => { el.pause(); el.currentTime = 0; el.muted = false; }, () => { el.muted = false; unlocked = false; }); else el.muted = false; }
+  }
+  ['pointerdown', 'keydown', 'touchend'].forEach((ev) => document.addEventListener(ev, unlockAudio, { passive: true }));
+  function chimeViaElement() {
+    const el = chimeElement();
+    if (!el) return;
+    try { el.muted = false; el.volume = 1; el.currentTime = 0; const p = el.play(); if (p && p.catch) p.catch(() => {}); } catch (_) { /* no sound possible */ }
+  }
+  // a clear, pleasant three-note chime (~1 s), generated so it needs no sound file
   function chime() {
     const c = audioCtx();
-    if (!c) return;
-    const t0 = c.currentTime + 0.02;
-    [[880, 0], [1318.5, 0.13]].forEach(([f, d]) => {
-      const o = c.createOscillator(), g = c.createGain();
-      o.type = 'sine';
-      o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t0 + d);
-      g.gain.exponentialRampToValueAtTime(0.07, t0 + d + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.42);
-      o.connect(g).connect(c.destination);
-      o.start(t0 + d);
-      o.stop(t0 + d + 0.45);
-    });
+    if (!c) { chimeViaElement(); return; }
+    const play = () => {
+      const t0 = c.currentTime + 0.02;
+      const out = c.createGain();
+      out.gain.value = 0.9;
+      out.connect(c.destination);
+      NOTES.forEach(([f, d, a]) => {
+        [[f, a], [f * 2, a * 0.18]].forEach(([freq, amp]) => {
+          const o = c.createOscillator(), g = c.createGain();
+          o.type = 'sine';
+          o.frequency.value = freq;
+          g.gain.setValueAtTime(0.0001, t0 + d);
+          g.gain.exponentialRampToValueAtTime(amp, t0 + d + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 1.0);
+          o.connect(g).connect(out);
+          o.start(t0 + d);
+          o.stop(t0 + d + 1.05);
+        });
+      });
+    };
+    if (c.state === 'running') { play(); return; }
+    // held back: try to resume, otherwise use the <audio> fallback
+    let done = false;
+    const fallback = setTimeout(() => { if (!done) { done = true; chimeViaElement(); } }, 250);
+    c.resume().then(() => { if (!done && c.state === 'running') { done = true; clearTimeout(fallback); play(); } }, () => {});
   }
   function setHand(uid, raised) {
     uid = String(uid || '');
