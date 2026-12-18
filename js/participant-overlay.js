@@ -73,8 +73,8 @@
     const logo = s.logo === 'acnhs-seal' || (typeof s.logo === 'string' && /^data:image\/(png|webp|jpeg);base64,/.test(s.logo) && s.logo.length <= 1500000) ? s.logo : null;
     const spec = {
       title: String(s.title || '').slice(0, 60), subtitle: String(s.subtitle || '').slice(0, 70),
-      align: ALIGNS.includes(s.align) ? s.align : 'left', logo,
-      scale: num(s.scale, 5, 60, 18), x: num(s.x, 0, 100, 97), y: num(s.y, 0, 100, 5),
+      align: ALIGNS.includes(s.align) ? s.align : 'right', logo,
+      scale: num(s.scale, 5, 60, 9), x: num(s.x, 0, 100, 3), y: num(s.y, 0, 100, 5),
     };
     return spec.title || spec.logo ? spec : null;
   }
