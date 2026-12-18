@@ -8,7 +8,10 @@
 //    when there are many. Nobody is ever hidden; tiles scrolled out of sight stop receiving video (bandwidth / CPU)
 //  • who is large (same rule on every screen): 1) the participant the host pinned for everyone, 2) whoever is speaking,
 //    3) the class's instructor (the session host) — the stage returns to them ~1.5 s after the last speaker stops
-//  • badges: crossed-out mic, pinned, raised hand; placeholder initials only while no video frames arrive
+//  • badges: crossed-out mic, pinned, raised hand
+//  • camera off: the person's camera-off picture (admins / instructors: their saved picture or the ACNHS logo; students: their ID
+//    photo), shown whole inside the tile; initials only when there is no picture. Pictures come from cfg.fetchCameraOff (the token
+//    function checks who may see them); a 'camoff' message from someone makes everyone fetch that person's picture again
 //  • media upkeep: remote video stays muted (always allowed to autoplay on iOS / Android), sound plays through
 //    separate audio elements (with a "Tap to turn on sound" button when the browser blocks it), paused videos are
 //    restarted, failed subscriptions retried, the received quality follows the tile size
@@ -33,6 +36,9 @@
   const talk = new Map();   // uid -> { since, last }
   const hands = new Map();  // uid -> raised at
   const framed = new Set(); // uids whose picture has an overlay drawn into it (the host's banner / logo): shown whole, never cropped
+  const camOff = new Map(); // uid -> { kind: 'staff' | 'photo' | 'none', src, at }: what to show while their camera is off
+  const camOffTried = new Map();
+  let camOffBusy = false;
 
   const MIC_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
   const PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76V6h6v4.76l2 3.24H7z"/><path d="M8 2h8"/></svg>';
@@ -62,6 +68,18 @@
       background: rgba(220, 38, 38, 0.92); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.45); pointer-events: none; }
     .tile-mic svg { width: 14px; height: 14px; }
     .tile-mic[hidden], .tile-pin[hidden], .tile-hand[hidden] { display: none !important; }
+    .tile-camoff { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+      padding: 6% 6% 13%; pointer-events: none; border-radius: inherit; overflow: hidden;
+      background: radial-gradient(120% 95% at 50% 32%, #14335f 0%, #0a1d38 48%, #050f1f 100%); }
+    .tile-camoff[hidden] { display: none !important; }
+    .tile-camoff img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; user-select: none; }
+    .tile-camoff.is-photo img { border-radius: 8px; border: 2px solid rgba(201,168,76,0.62); background: #0b1a30;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.55), 0 0 0 5px rgba(201,168,76,0.08); }
+    .tile-camoff.is-custom img { border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,0.5); }
+    .tile-camoff.is-logo { padding: 11% 12% 17%; }
+    .tile-camoff.is-logo img { filter: drop-shadow(0 0 22px rgba(201,168,76,0.28)); }
+    .video-tile.stage-small .tile-camoff { padding: 5% 5% 15%; }
+    .video-tile.stage-small .tile-camoff.is-photo img { border-width: 1.5px; border-radius: 6px; box-shadow: 0 6px 16px rgba(0,0,0,0.5); }
     .ptt-pill { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 1200; display: inline-flex; align-items: center; gap: 8px;
       padding: 8px 16px; border-radius: 999px; background: rgba(22,163,74,0.95); color: #fff; font: 600 13px Inter, system-ui, sans-serif;
       box-shadow: 0 8px 24px rgba(0,0,0,0.45); pointer-events: none; }
@@ -361,8 +379,9 @@
       const v = t.querySelector(':scope > video');
       const vt = v && v.srcObject && v.srcObject.getVideoTracks ? v.srcObject.getVideoTracks()[0] : null;
       const live = !!(v && vt && vt.readyState === 'live' && v.readyState >= 2 && v.videoWidth > 0 && v.style.display !== 'none');
+      const pictured = camOffLayer(t, uid, live);
       const av = t.querySelector(':scope > .video-avatar');
-      if (av) { const d = live ? 'none' : ''; if (av.style.display !== d) av.style.display = d; }
+      if (av) { const d = live || pictured ? 'none' : ''; if (av.style.display !== d) av.style.display = d; }
       if (v) { const o = live ? '1' : '0'; if (v.style.opacity !== o) v.style.opacity = o; }
       const p = r && uid !== me && r.remoteParticipants && r.remoteParticipants.get(uid);
       if (p) {
@@ -449,8 +468,72 @@
       syncAudio(p);
       if (cfg.reconcile) { try { cfg.reconcile(p); } catch (_) { /* page busy */ } }
     }
+    fetchCameraOff();
     // hands of people who have left
     for (const uid of [...hands.keys()]) if (uid !== localUid() && !(r.remoteParticipants && r.remoteParticipants.has(uid))) setHand(uid, false);
+  }
+
+  // ── Camera-off pictures ──
+  function camOffLayer(t, uid, live) {
+    const co = camOff.get(uid);
+    const src = co ? (co.src || (co.kind === 'staff' ? (window.ACNHS_LOGO_DATA_URL || '') : '')) : '';
+    let layer = t.querySelector(':scope > .tile-camoff');
+    if (live || !src) { if (layer && !layer.hidden) layer.hidden = true; return false; }
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.setAttribute('aria-hidden', 'true');
+      const img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.draggable = false;
+      // a picture that does not load (expired or removed file): initials instead
+      img.addEventListener('error', () => { layer.dataset.failed = img.getAttribute('src') || ''; layer.hidden = true; schedule(); });
+      layer.appendChild(img);
+      const v = t.querySelector(':scope > video');
+      t.insertBefore(layer, v ? v.nextSibling : t.firstChild);
+    }
+    const img = layer.firstChild;
+    if (img.getAttribute('src') !== src) { delete layer.dataset.failed; img.src = src; }
+    const cls = `tile-camoff ${co.src ? (co.kind === 'photo' ? 'is-photo' : 'is-custom') : 'is-logo'}`;
+    if (layer.className !== cls) layer.className = cls;
+    if (layer.dataset.failed === src) { layer.hidden = true; return false; }
+    if (layer.hidden) layer.hidden = false;
+    return true;
+  }
+  // ask the page for the pictures of everyone on screen not known yet (a person without one is asked again after a minute)
+  function fetchCameraOff(force) {
+    if (!cfg || !cfg.fetchCameraOff || camOffBusy) return;
+    const now = Date.now();
+    const want = [...new Set([...cfg.grid.querySelectorAll(':scope > .video-tile[data-uid]')].filter((t) => !t.dataset.empty).map((t) => t.dataset.uid))]
+      .filter((u) => {
+        const co = camOff.get(u);
+        if (co && !(co.kind === 'none' && now - co.at > 60000)) return false;
+        return force || !(now - (camOffTried.get(u) || 0) < 15000);
+      }).slice(0, 100);
+    if (!want.length) return;
+    camOffBusy = true;
+    want.forEach((u) => camOffTried.set(u, now));
+    Promise.resolve().then(() => cfg.fetchCameraOff(want)).then((images) => {
+      if (!images) return;
+      const at = Date.now();
+      for (const u of want) {
+        const e = images[u];
+        camOff.set(u, e && (e.kind === 'staff' || e.kind === 'photo') ? { kind: e.kind, src: typeof e.src === 'string' && e.src ? e.src : null, at } : { kind: 'none', src: null, at });
+      }
+      schedule();
+    }, () => {}).finally(() => { camOffBusy = false; });
+  }
+  function setCameraOff(uid, entry) {
+    uid = String(uid || '');
+    if (!uid) return;
+    if (entry) camOff.set(uid, { kind: entry.kind, src: entry.src || null, at: Date.now() }); else camOff.delete(uid);
+    schedule();
+  }
+  function refreshCameraOff(uid) {
+    uid = String(uid || '');
+    camOff.delete(uid);
+    camOffTried.delete(uid);
+    setTimeout(() => fetchCameraOff(true), 300);
   }
 
   // ── Raised hands and the chime ──
@@ -600,6 +683,8 @@
         const from = info ? String(info.identity) : '';
         if (!from) return;
         if (msg.type === 'hand') { setHand(from, !!msg.raised); return; }
+        // someone changed their camera-off picture: fetch it again (from the server, so nobody can set another person's)
+        if (msg.type === 'camoff') { refreshCameraOff(from); return; }
         // lowering a hand is accepted from any instructor / admin in the class (not only the session's creator)
         if (msg.type === 'lower') {
           const targets = Array.isArray(msg.targets) ? msg.targets.map(String) : [];
@@ -713,7 +798,7 @@
   }
 
   window.ACNHSStage = {
-    TOPIC, init, send, listen, setPinned, setFramed, pushToTalk, syncPublished, setViewMode, micState, setHand, chime,
+    TOPIC, init, send, listen, setPinned, setFramed, setCameraOff, refreshCameraOff, pushToTalk, syncPublished, setViewMode, micState, setHand, chime,
     syncAudio, dropAudio, setSpeaker,
     hands: () => new Set(hands.keys()),
     pinned: () => pinned, viewMode: () => viewMode, dominant: () => currentDominant, refresh: schedule,

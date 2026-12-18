@@ -144,6 +144,7 @@ Rules live in `supabase/functions/admin-data/app-access.ts` (`RULES`); the brows
 | video_call_chat | – | read per session; send as themselves | same | all |
 | video_call_activity_log | – | add own lines | read; add own | all |
 | video_overlay_presets (saved overlays, `supabase/video-overlay-presets.sql`) | – | – | read, save, change, delete (shared library) | all |
+| video_camera_off_images (camera-off pictures, `supabase/video-camera-off-images.sql`; class participants get them from generate-livekit-token) | – | – | own picture: read, save, replace, remove | all |
 | video_call_sessions, _participants, _lobby, teacher_sessions | read (live updates) | own presence / lobby request | host, admit/deny | all |
 | test_questions, video_library | read | flag a question / count a view | same | all |
 | test_subjects, test_topics, test_configs, group_course_schedule, portal_alerts (active), class_join_links | read | – | – | all |

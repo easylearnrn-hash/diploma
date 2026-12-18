@@ -10,8 +10,8 @@
   <link rel="shortcut icon" href="favicon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700;800;900&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
-  <script src="js/participant-overlay.js?v=20261218g"></script>
-  <script src="js/call-layout.js?v=20261218g"></script>
+  <script src="js/participant-overlay.js?v=20261218h"></script>
+  <script src="js/call-layout.js?v=20261218h"></script>
   <style>
     /* Global utility — used to hide admin-only elements from students */
     .hidden { display: none !important; }
@@ -1637,6 +1637,14 @@
     .invite-pop.sheet { left: 8px !important; right: 8px; top: auto !important; bottom: max(8px, env(safe-area-inset-bottom)); width: auto; }
     .btn.copied { background: #16a34a !important; color: #fff !important; border-color: #16a34a !important; }
     #muteAllControlBtn { color: #fca5a5; }
+    /* ── Camera-off picture (Session tab) ── */
+    .camoff-preview { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; margin: 12px 0; border: 1px solid rgba(201,168,76,0.28); background: #050f1f; }
+    .camoff-preview .tile-camoff { padding-bottom: 6%; }
+    .camoff-preview-label { position: absolute; left: 10px; bottom: 8px; z-index: 2; font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.75); text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+    .camoff-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .camoff-actions .btn { min-height: 40px; justify-content: center; flex: 1 1 140px; }
+    .camoff-status { min-height: 18px; margin-top: 8px; font-size: 12px; color: var(--text-muted); }
+    .camoff-status.err { color: #fca5a5; }
     /* ── Raised hands (host): stay until lowered ── */
     .hand-queue { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 1250; display: flex; flex-direction: column; gap: 6px;
       width: min(420px, calc(100vw - 16px)); max-height: 50vh; overflow-y: auto; pointer-events: none; }
@@ -1802,6 +1810,7 @@
     #chatPanel .chat-log { flex: 1; max-height: none; }
     .panel-content .participants-list, .panel-content .attendance-table { max-height: none; }
     #infoPanel { overflow-y: auto; }
+    #infoPanel .panel-card { flex-shrink: 0; overflow: visible; }
     .info-text { font-size: 13px; color: var(--text-secondary); margin: 6px 0 12px; line-height: 1.5; }
     .info-label { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-300); margin-bottom: 6px; }
     .invite-row { display: flex; gap: 8px; }
@@ -2186,6 +2195,20 @@
             </div>
             <div id="inviteLinkBoxHidden"><button class="btn" id="copyInviteBtnAlt" style="display:none">Copy Invite Link</button></div>
           </div>
+          <div class="panel-card hidden" id="camOffCard" tabindex="-1">
+            <h4>Camera-off picture</h4>
+            <p class="info-text">Shown in your video tile to everyone in the class whenever your camera is off. Without one, the ACNHS logo is shown.</p>
+            <div class="camoff-preview" aria-label="Preview of your tile with the camera off">
+              <div class="tile-camoff is-logo"><img id="camOffPreviewImg" alt=""></div>
+              <span class="camoff-preview-label">Camera off — this is what the class sees</span>
+            </div>
+            <div class="camoff-actions">
+              <button type="button" class="btn btn-primary" id="camOffUploadBtn">Upload picture</button>
+              <button type="button" class="btn" id="camOffRemoveBtn" hidden>Remove</button>
+            </div>
+            <input type="file" id="camOffFile" accept="image/png,image/jpeg,image/webp" hidden>
+            <div class="camoff-status" id="camOffStatus" role="status" aria-live="polite"></div>
+          </div>
           <div class="panel-card">
             <h4>Attendance</h4>
             <div class="info-stats">
@@ -2345,7 +2368,7 @@
   </div>
 
   <script src="js/supabase.min.js"></script>
-  <script src="js/supabase-config.js"></script>
+  <script src="js/supabase-config.js?v=20261218h"></script>
   <script src="js/portal-auth.js"></script>
 <script src="js/admin-auth.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
@@ -3050,6 +3073,7 @@
           if (act === 'pin') pinForEveryone(id);
           else if (act === 'warn') sendWarning(id);
           else if (act === 'banner') openParticipantOverlay(id, item.dataset.name);
+          else if (act === 'camoff') openCameraOffCard();
           else if (act === 'remove') confirmRemove(id, item.dataset.name);
         });
         pMenu.addEventListener('keydown', (e) => {
@@ -3066,6 +3090,7 @@
         <div class="p-menu-head">${en}${self ? ' (You)' : ''}</div>
         <button type="button" role="menuitem" data-act="pin" data-uid="${eu}">${I('<path d="M12 17v5"/><path d="M9 10.76V6h6v4.76l2 3.24H7z"/><path d="M8 2h8"/>')}<span>${pinnedNow ? 'Unpin for everyone' : 'Pin for everyone'}</span></button>
         ${self ? '' : `<button type="button" role="menuitem" data-act="warn" data-uid="${eu}">${I('<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>')}<span>Send warning</span></button>
+        ${self ? `<button type="button" role="menuitem" data-act="camoff" data-uid="${eu}">${I('<path d="M2 2l20 20"/><path d="M10.4 5H15l2 3h3a2 2 0 0 1 2 2v8.5M16.2 16.2A4 4 0 0 1 10.1 10.1"/><path d="M5 8H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h14"/>')}<span>Camera-off picture</span></button>` : ''}
         <button type="button" role="menuitem" data-act="banner" data-uid="${eu}" data-name="${en}">${I('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>')}<span>${participantOverlays[uid] ? 'Edit name banner / logo' : 'Name banner / logo'}</span></button>
         <div class="p-menu-sep"></div>
         <button type="button" role="menuitem" class="danger" data-act="remove" data-uid="${eu}" data-name="${en}">${I('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" y1="8" x2="23" y2="14"/><line x1="23" y1="8" x2="17" y2="14"/>')}<span>Remove participant</span></button>`}`;
@@ -3095,6 +3120,112 @@
       e.preventDefault(); e.stopPropagation();
       openParticipantMenu(b);
     });
+
+    // ── Camera-off picture (admins / instructors): shown in their tile to the whole class while their camera is off ──
+    // Saved in video_camera_off_images through the admin-data gateway (each person only their own); the class receives it from
+    // generate-livekit-token. Without one the ACNHS logo is shown.
+    var myCameraOff = null;   // data URL, or null = the ACNHS logo
+    var camOffLoaded = false;
+    function renderCameraOffCard() {
+      const img = document.getElementById('camOffPreviewImg');
+      if (!img) return;
+      img.src = myCameraOff || window.ACNHS_LOGO_DATA_URL || '';
+      img.parentElement.className = `tile-camoff ${myCameraOff ? 'is-custom' : 'is-logo'}`;
+      document.getElementById('camOffUploadBtn').textContent = myCameraOff ? 'Replace picture' : 'Upload picture';
+      document.getElementById('camOffRemoveBtn').hidden = !myCameraOff;
+    }
+    function camOffStatus(text, err) {
+      const el = document.getElementById('camOffStatus');
+      if (!el) return;
+      el.textContent = text || '';
+      el.classList.toggle('err', !!err);
+    }
+    async function loadMyCameraOff() {
+      renderCameraOffCard();
+      if (camOffLoaded || !db || !user.id) return;
+      const { data, error } = await db.from('video_camera_off_images').select('image').eq('owner_id', user.id).maybeSingle();
+      if (error) { console.warn('[camera-off] could not load', error.message); return; }
+      camOffLoaded = true;
+      myCameraOff = data && typeof data.image === 'string' && data.image.startsWith('data:image/') ? data.image : null;
+      renderCameraOffCard();
+      ACNHSStage.setCameraOff(user.id, { kind: 'staff', src: myCameraOff });
+    }
+    function openCameraOffCard() {
+      switchPanel('info');
+      const card = document.getElementById('camOffCard');
+      if (card) { card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); card.focus({ preventScroll: true }); }
+    }
+    // Shrink an upload (longest side 1280 px) into a data URL small enough to store: PNG keeps transparency (logos), else JPEG
+    function shrinkImage(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          const encode = (max) => {
+            const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.naturalWidth * s)); c.height = Math.max(1, Math.round(img.naturalHeight * s));
+            const ctx = c.getContext('2d');
+            if (file.type === 'image/png' || file.type === 'image/webp') {
+              ctx.drawImage(img, 0, 0, c.width, c.height);
+              const png = c.toDataURL('image/png');
+              if (png.length <= 1200000) return png;
+            }
+            ctx.fillStyle = '#0a1d38';
+            ctx.fillRect(0, 0, c.width, c.height);
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            return c.toDataURL('image/jpeg', 0.88);
+          };
+          let out = encode(1280);
+          if (out.length > 1400000) out = encode(960);
+          if (out.length > 1400000) out = encode(720);
+          resolve(out);
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('unreadable')); };
+        img.src = url;
+      });
+    }
+    // everyone in the class fetches the new picture (from the server)
+    function announceCameraOff() {
+      ACNHSStage.setCameraOff(user.id, { kind: 'staff', src: myCameraOff });
+      if (state.livekitRoom) ACNHSStage.send(state.livekitRoom, { type: 'camoff' });
+    }
+    async function saveCameraOff(file) {
+      if (!file) return;
+      if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { camOffStatus('Please choose a PNG, JPEG or WebP picture.', true); return; }
+      if (file.size > 20 * 1024 * 1024) { camOffStatus('That picture is larger than 20 MB. Please choose a smaller one.', true); return; }
+      camOffStatus('Saving…');
+      let image;
+      try { image = await shrinkImage(file); } catch (_) { camOffStatus('That file could not be read as a picture.', true); return; }
+      const { error } = await db.from('video_camera_off_images').upsert({ owner_id: user.id, image, updated_at: new Date().toISOString() }, { onConflict: 'owner_id' });
+      if (error) { camOffStatus('The picture could not be saved. Please try again.', true); console.warn('[camera-off] save failed', error.message); return; }
+      myCameraOff = image;
+      camOffLoaded = true;
+      renderCameraOffCard();
+      announceCameraOff();
+      camOffStatus('Saved. The class sees this picture whenever your camera is off.');
+    }
+    async function removeCameraOff() {
+      const { ok } = await acnConfirm({
+        tone: 'danger', icon: 'trash', eyebrow: 'Camera-off picture',
+        title: 'Remove your picture?',
+        subject: { name: user.name || 'Your picture', sub: 'Camera-off picture', image: myCameraOff },
+        text: 'While your camera is off, the class will see the ACNHS logo instead. You can upload a new picture at any time.',
+        confirm: 'Remove picture', cancel: 'Keep it',
+      });
+      if (!ok) return;
+      camOffStatus('Removing…');
+      const { error } = await db.from('video_camera_off_images').delete().eq('owner_id', user.id);
+      if (error) { camOffStatus('The picture could not be removed. Please try again.', true); return; }
+      myCameraOff = null;
+      renderCameraOffCard();
+      announceCameraOff();
+      camOffStatus('Removed. The class now sees the ACNHS logo while your camera is off.');
+    }
+    document.getElementById('camOffUploadBtn')?.addEventListener('click', () => document.getElementById('camOffFile').click());
+    document.getElementById('camOffFile')?.addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; saveCameraOff(f); });
+    document.getElementById('camOffRemoveBtn')?.addEventListener('click', removeCameraOff);
 
     // ── ACNHS confirmation dialog (instead of the browser's plain confirm box) ──
     // acnConfirm({ tone: 'danger', icon: 'trash'|'user-x', eyebrow, title, subject: { name, sub, image }, text, check: { label, checked },
@@ -3449,6 +3580,13 @@
       // the class's instructor (session host) is large whenever nobody is pinned or speaking — on every screen
       defaultDominant: () => state._hostId,
       reconcile: (p) => rebuildRemoteStream(p),
+      // pictures shown while a camera is off (the token function decides who may see which)
+      fetchCameraOff: async (ids) => {
+        if (!state.sessionCode) return null;
+        const { data, error } = await initSupabase().functions.invoke('generate-livekit-token', { body: { action: 'cameraOff', roomName: state.sessionCode, identities: ids } });
+        return error || !data ? null : (data.images || null);
+      },
+
       // the host and instructors hear a soft chime when a hand goes up
       chimeOnHand: () => !!state.isHost,
       onHand: (uid, raised) => {
@@ -3760,6 +3898,8 @@
 
       // ── Host/Admin/Teacher: full UI ──────────────────────────────
       if (state.isHost) {
+        document.getElementById('camOffCard')?.classList.remove('hidden');
+        setTimeout(loadMyCameraOff, 0);
         document.getElementById('sessionGrid')?.classList.remove('hidden');
         document.getElementById('shareScreenBtn')?.classList.remove('hidden');
         document.getElementById('overlayBtn')?.classList.remove('hidden');

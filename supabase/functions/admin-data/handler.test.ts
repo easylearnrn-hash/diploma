@@ -438,6 +438,23 @@ Deno.test('saved video overlays: shared by admins and teachers, closed to studen
   assertEquals((await send('video_overlay_presets', { admin: true, method: 'DELETE', query: 'id=eq.p1' })).res.status, 200)
 })
 
+Deno.test('camera-off pictures: each instructor manages only their own; closed to students, viewers and the public', async () => {
+  clearGradeCaches(); clearAppCache()
+  const img = 'data:image/jpeg;base64,AAAA'
+  const mine = await send('video_camera_off_images', { teacher: T1 })
+  assertEquals([mine.res.status, mine.upstream[0].url.search.includes(`owner_id=in.`) && mine.upstream[0].url.search.includes(T1)], [200, true])
+  assertEquals((await send('video_camera_off_images', { teacher: T1, method: 'POST', body: { owner_id: T1, image: img } })).res.status, 200)
+  assertEquals((await send('video_camera_off_images', { teacher: T1, method: 'POST', body: { owner_id: T2, image: img } })).res.status, 403)
+  assertEquals((await send('video_camera_off_images', { teacher: T1, method: 'POST', body: { owner_id: T1, image: img, extra: 1 } })).res.status, 403)
+  const del = await send('video_camera_off_images', { teacher: T1, method: 'DELETE', query: `owner_id=eq.${T1}` })
+  assertEquals([del.res.status, del.upstream[0].url.search.includes(T1)], [200, true])
+  assertEquals((await send('video_camera_off_images', { student: APP1 })).json, [])
+  assertEquals((await send('video_camera_off_images', { student: APP1, method: 'POST', body: { owner_id: APP1, image: img } })).res.status, 403)
+  assertEquals((await send('video_camera_off_images', { viewer: APP1 })).json, [])
+  assertEquals((await send('video_camera_off_images')).res.status, 401)
+  assertEquals((await send('video_camera_off_images', { admin: true, method: 'POST', body: { owner_id: 'admin-1', image: img } })).res.status, 200)
+})
+
 Deno.test('inserts as supabase-js sends them (?columns=) work; a listed column missing from the body is refused', async () => {
   clearGradeCaches(); clearAppCache()
   const cols = 'columns=%22session_id%22%2C%22host_user_id%22%2C%22status%22'

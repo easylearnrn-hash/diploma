@@ -7,6 +7,9 @@
 //   - the identity in the token is one of the signed-in person's own ids (the one the page uses when it is theirs), never someone else's
 // action 'remove' (an admin, or the teacher hosting the class): disconnects a participant on the LiveKit server, marks them
 //   as gone in video_call_participants and, with block, sets their lobby request to denied so they need approval to rejoin.
+// action 'cameraOff' (anyone allowed in the class): the pictures shown in place of a camera that is off, for the identities asked
+//   (at most 100): admins / instructors → their saved picture (video_camera_off_images; src null = show the ACNHS logo); students
+//   admitted to this class → their ID photo from the application (a signed link, valid 6 h). Nobody else gets anything.
 
 import { AccessToken } from 'npm:livekit-server-sdk@2'
 import { verifyAdminToken } from '../_shared/admin-token.ts'
@@ -80,6 +83,76 @@ async function removeFromRoom(deps: Deps, room: string, identity: string): Promi
   } catch (_e) {
     return false
   }
+}
+
+// Signed links (6 h) for public-style URLs of this project's storage (the buckets are private); other URLs are returned unchanged
+async function signedLinks(deps: Deps, urls: string[]): Promise<Map<string, string>> {
+  const base = (deps.env('SUPABASE_URL') || '').replace(/\/$/, '')
+  const key = deps.env('SUPABASE_SERVICE_ROLE_KEY')
+  const out = new Map<string, string>()
+  const prefix = `${base}/storage/v1/object/public/`
+  const byBucket: Record<string, { u: string; path: string }[]> = {}
+  for (const u of urls) {
+    if (!base || !u.startsWith(prefix)) { out.set(u, u); continue }
+    const rest = u.slice(prefix.length).split(/[?#]/)[0]
+    const i = rest.indexOf('/')
+    if (i < 1) continue
+    let path = rest.slice(i + 1)
+    try { path = path.split('/').map(decodeURIComponent).join('/') } catch (_e) { /* keep as is */ }
+    ;(byBucket[rest.slice(0, i)] ||= []).push({ u, path })
+  }
+  for (const [bucket, list] of Object.entries(byBucket)) {
+    try {
+      const res = await deps.fetchFn(`${base}/storage/v1/object/sign/${encodeURIComponent(bucket)}`, {
+        method: 'POST',
+        headers: { apikey: key!, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expiresIn: 21600, paths: list.map((x) => x.path) }),
+      })
+      if (!res.ok) continue
+      const data = await res.json()
+      if (Array.isArray(data)) data.forEach((d: Row, i: number) => {
+        const s = d && !d.error ? String(d.signedURL || d.signedUrl || '') : ''
+        if (s && list[i]) out.set(list[i].u, s.startsWith('http') ? s : `${base}/storage/v1${s.startsWith('/') ? '' : '/'}${s}`)
+      })
+    } catch (_e) { /* that bucket stays without pictures */ }
+  }
+  return out
+}
+
+async function cameraOffPictures(deps: Deps, room: string, hostId: string, asked: unknown): Promise<Response> {
+  const ids = [...new Set((Array.isArray(asked) ? asked : []).map(String).filter((v) => IDENTITY_RE.test(v) && !/[",()\\]/.test(v)))].slice(0, 100)
+  const images: Record<string, { kind: 'staff' | 'photo'; src: string | null }> = {}
+  if (!ids.length) return reply({ images })
+  const inList = (l: string[]) => encodeURIComponent(l.map((v) => `"${v}"`).join(','))
+  const uuids = ids.filter((v) => UUID_RE.test(v))
+  const [saved, teachers, admins, admitted] = await Promise.all([
+    rows(deps, `video_camera_off_images?select=owner_id,image&owner_id=in.(${inList(ids)})`),
+    uuids.length ? rows(deps, `teachers?select=id&id=in.(${inList(uuids)})`) : Promise.resolve([] as Row[]),
+    uuids.length ? rows(deps, `admin_users?select=id&id=in.(${inList(uuids)})`) : Promise.resolve([] as Row[]),
+    rows(deps, `video_call_lobby?select=user_id&session_code=eq.${encodeURIComponent(room)}&status=eq.admitted&user_id=in.(${inList(ids)})`),
+  ])
+  if (!saved || !teachers || !admins || !admitted) return reply({ error: 'Could not load the pictures' }, 503)
+  const pictures = new Map(saved.map((r) => [String(r.owner_id), String(r.image || '')]))
+  const staff = new Set([...teachers, ...admins].map((r) => String(r.id)))
+  if (hostId && ids.includes(hostId)) staff.add(hostId)
+  for (const id of ids) if (staff.has(id) || pictures.has(id)) images[id] = { kind: 'staff', src: /^data:image\//.test(pictures.get(id) || '') ? pictures.get(id)! : null }
+  // students admitted to this class: the portrait from their application (a link; an embedded image only when there is no link)
+  const students = [...new Set(admitted.map((r) => String(r.user_id)))].filter((id) => !images[id] && UUID_RE.test(id) && ids.includes(id))
+  if (students.length) {
+    const apps = await rows(deps, `applications?select=id,url:payload->>applicantPhotoUrl,meta:payload->applicantPhotoMeta->>url,photo:payload->>applicantPhoto&id=in.(${inList(students)})`)
+    if (!apps) return reply({ error: 'Could not load the pictures' }, 503)
+    const found = new Map<string, string>()
+    for (const a of apps) {
+      const src = [a.url, a.meta, a.photo].map((v) => (typeof v === 'string' ? v.trim() : '')).find((v) => /^https?:\/\//.test(v) || (/^data:image\//.test(v) && v.length <= 2000000))
+      if (src) found.set(String(a.id), src)
+    }
+    const links = await signedLinks(deps, [...found.values()].filter((v) => /^https?:/.test(v)))
+    for (const id of students) {
+      const src = found.get(id) || ''
+      images[id] = { kind: 'photo', src: src.startsWith('data:') ? src : (links.get(src) || null) }
+    }
+  }
+  return reply({ images })
 }
 
 async function liveKitToken(deps: Deps, identity: string, name: string, room: string): Promise<string> {
@@ -159,6 +232,8 @@ export async function handleLiveKitToken(req: Request, deps: Deps): Promise<Resp
     if (lobby === null) return reply({ error: 'Could not check the class' }, 503)
     if (!lobby.length || lobby[0].status !== 'admitted') return reply({ code: 'not_admitted', error: 'Wait until the host admits you' }, 403)
   }
+
+  if (body.action === 'cameraOff') return cameraOffPictures(deps, room, String(sess[0].host_user_id || ''), body.identities)
 
   const asked = String(body.participantIdentity || '')
   const identity = who.ids.includes(asked) || who.ids.includes(asked.toLowerCase()) ? asked : who.id

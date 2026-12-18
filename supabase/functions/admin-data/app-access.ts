@@ -60,6 +60,9 @@ export const RULES: Record<string, Rule> = {
     teacher: { read: 'all', write: ['POST', 'PATCH', 'DELETE'], own: false,
       columns: ['name', 'title', 'subtitle', 'title_align', 'logo', 'logo_scale', 'logo_x', 'logo_y', 'updated_at'] },
   },
+  // camera-off pictures: each admin / instructor manages their own (owner_id = the id they join classes with); class participants
+  // receive them from generate-livekit-token (action cameraOff), so nobody reads this table directly
+  video_camera_off_images: { owner: 'owner_id', teacher: { read: 'own', write: ['POST', 'PATCH', 'DELETE'], columns: ['image', 'updated_at'] } },
   // reference data written by admins; signed-in users may only flag a question or count a video view
   test_questions: { student: { write: ['PATCH'], own: false, columns: ['is_flagged'] }, teacher: { write: ['PATCH'], own: false, columns: ['is_flagged'] } },
   video_library: { student: { write: ['PATCH'], own: false, columns: ['view_count'] }, teacher: { write: ['PATCH'], own: false, columns: ['view_count'] } },

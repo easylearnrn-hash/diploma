@@ -8,20 +8,34 @@ const SECRET = 'test-secret-test-secret-test-secret-0123456789'
 const STUDENT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1'
 const TEACHER = '11111111-1111-4111-8111-111111111111'
 const ADMIN = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1'
+const STUDENT2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2'
+const OUTSIDER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9'
 let sessionStatus = 'live'
 let lobbyStatus = 'waiting'
 const writes: string[] = []
 const fetchFn: typeof fetch = async (input, init) => {
   const u = new URL(String(input))
+  if (u.pathname.startsWith('/storage/v1/object/sign/')) {
+    const paths = JSON.parse(String(init?.body)).paths as string[]
+    return new Response(JSON.stringify(paths.map((p) => ({ path: p, signedURL: `/object/sign/application-documents/${p}?token=t` }))))
+  }
   if (init?.method === 'PATCH' || init?.method === 'POST') { writes.push(`${init.method} ${u.pathname}${u.search} ${init.body}`); return new Response('{}') }
   const t = u.pathname.replace('/rest/v1/', '')
   const j = (v: unknown) => new Response(JSON.stringify(v))
-  if (t === 'admin_users') return j(u.searchParams.get('id') === `eq.${ADMIN}` ? [{ id: ADMIN }] : [])
-  if (t === 'teachers') return j(u.searchParams.get('id') === `eq.${TEACHER}` ? [{ id: TEACHER }] : [])
+  if (t === 'admin_users') return j(String(u.searchParams.get('id')).includes(ADMIN) ? [{ id: ADMIN }] : [])
+  if (t === 'teachers') return j(String(u.searchParams.get('id')).includes(TEACHER) ? [{ id: TEACHER }] : [])
+  if (t === 'video_camera_off_images') return j(String(u.searchParams.get('owner_id')).includes(TEACHER) ? [{ owner_id: TEACHER, image: 'data:image/png;base64,TEACH' }] : [])
+  if (t === 'applications') return j([
+    { id: STUDENT, url: 'https://db/storage/v1/object/public/application-documents/applicant-photos/s1.jpg', meta: null, photo: null },
+    { id: STUDENT2, url: null, meta: null, photo: null },
+  ].filter((a) => String(u.searchParams.get('id')).includes(a.id)))
   if (t === 'application_secrets') return j([{ login_disabled: false }])
   if (t === 'students') return j([{ id: 'srec-1', student_id: 'ACNHS-1', email: 'a.b@acnhs.am' }])
   if (t === 'video_call_sessions') return j(u.searchParams.get('room_code') === 'eq.ROOM-1' ? [{ session_id: 's', status: sessionStatus, host_user_id: TEACHER }] : [])
-  if (t === 'video_call_lobby') return j([{ status: lobbyStatus }])
+  if (t === 'video_call_lobby') {
+    if (u.searchParams.get('select') === 'user_id') return j([{ user_id: STUDENT }, { user_id: STUDENT2 }].filter((r) => String(u.searchParams.get('user_id')).includes(r.user_id)))
+    return j([{ status: lobbyStatus }])
+  }
   return j([])
 }
 const deps = { env: (k: string) => ({ ADMIN_TOKEN_SECRET: SECRET, LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', SUPABASE_URL: 'https://db', SUPABASE_SERVICE_ROLE_KEY: 'svc' } as Record<string, string>)[k], fetchFn, sign: async (id: string) => `tok-for-${id}`, adminSign: async () => 'admin-jwt' }
@@ -75,4 +89,27 @@ Deno.test('remove a participant: admins and the hosting teacher only; disconnect
   assertEquals((await ask({}, removeBody(false))).status, 401)
   assertEquals((await ask(admin, { roomName: 'ROOM-1', action: 'remove', identity: ADMIN })).status, 400)
   assertEquals((await ask(admin, { roomName: 'ROOM-1', action: 'remove', identity: 'bad id"' })).status, 400)
+})
+
+Deno.test('camera-off pictures: staff pictures (or the logo), ID photos of students admitted to the class only, for class members', async () => {
+  sessionStatus = 'live'; lobbyStatus = 'admitted'
+  const student = { 'x-portal-token': await signPortalToken(SECRET, { id: STUDENT, role: 'student' }) }
+  const admin = { 'x-admin-token': await signAdminToken(SECRET, { id: ADMIN, email: 'a@acnhs.am', role: 'admin' }) }
+  const body = { roomName: 'ROOM-1', action: 'cameraOff', identities: [TEACHER, ADMIN, STUDENT, STUDENT2, OUTSIDER, 'bad"id'] }
+  const res = await ask(student, body)
+  assertEquals(res.status, 200)
+  const { images } = await res.json()
+  assertEquals(images[TEACHER], { kind: 'staff', src: 'data:image/png;base64,TEACH' })
+  assertEquals(images[ADMIN], { kind: 'staff', src: null })
+  assertEquals(images[STUDENT], { kind: 'photo', src: 'https://db/storage/v1/object/sign/application-documents/applicant-photos/s1.jpg?token=t' })
+  assertEquals(images[STUDENT2], { kind: 'photo', src: null })
+  assertEquals(OUTSIDER in images, false)
+  assertEquals(Object.keys(images).length, 4)
+  assertEquals((await ask(admin, body)).status, 200)
+  // only people allowed in the class may ask
+  assertEquals((await ask({}, body)).status, 401)
+  lobbyStatus = 'waiting'
+  assertEquals((await ask(student, body)).status, 403)
+  sessionStatus = 'ended'
+  assertEquals((await ask(admin, body)).status, 404)
 })

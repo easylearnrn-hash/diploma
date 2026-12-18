@@ -82,7 +82,7 @@ const PROXIED_OWNED_TABLES = new Set(['enrollment_questionnaires', 'student_form
 // A waiting-list sign-up (POST registrations) still goes straight to the database.
 const PROXIED_APP_PRIVATE = new Set(['invoices', 'registrations', 'profile_update_requests', 'portal_alert_impressions', 'portal_alert_responses',
   'module_progress', 'published_notes', 'test_attempts', 'saved_test_sessions', 'test_grade_history', 'cold_call_sessions', 'cold_call_responses',
-  'video_call_chat', 'video_call_activity_log', 'video_overlay_presets']);
+  'video_call_chat', 'video_call_activity_log', 'video_overlay_presets', 'video_camera_off_images']);
 // Readable in public (reference data, live class links, call presence; live updates need that) but written only through the gateway.
 // Admins also read them through the gateway, so they see inactive / unpublished rows.
 const PROXIED_APP_PUBLIC_READ = new Set(['video_call_sessions', 'video_call_participants', 'video_call_lobby', 'teacher_sessions', 'test_questions',

@@ -1065,3 +1065,14 @@ create table if not exists public.video_overlay_presets (
 alter table public.video_overlay_presets enable row level security;
 revoke all on public.video_overlay_presets from anon, authenticated;
 grant all on public.video_overlay_presets to service_role;
+
+-- ── Camera-off pictures of admins / instructors (Videocall.html → Session tab; private, see supabase/video-camera-off-images.sql) ──
+create table if not exists public.video_camera_off_images (
+  owner_id text primary key check (char_length(owner_id) between 1 and 128),
+  image text not null check (image like 'data:image/%' and char_length(image) <= 1500000),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.video_camera_off_images enable row level security;
+revoke all on public.video_camera_off_images from anon, authenticated;
+grant all on public.video_camera_off_images to service_role;
