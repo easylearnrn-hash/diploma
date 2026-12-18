@@ -432,7 +432,7 @@
       if (cfg.reconcile) { try { cfg.reconcile(p); } catch (_) { /* page busy */ } }
     }
     // hands of people who have left
-    for (const uid of [...hands.keys()]) if (uid !== localUid() && !(r.remoteParticipants && r.remoteParticipants.has(uid))) hands.delete(uid);
+    for (const uid of [...hands.keys()]) if (uid !== localUid() && !(r.remoteParticipants && r.remoteParticipants.has(uid))) setHand(uid, false);
   }
 
   // ── Raised hands and the chime ──
@@ -527,6 +527,10 @@
           if (forMe && handlers.onWarn) handlers.onWarn(msg);
         } else if (msg.type === 'remove') {
           if (forMe && handlers.onRemove) handlers.onRemove(msg);
+        } else if (msg.type === 'lower') {
+          // the host lowered someone's hand: clear it on every screen; that person's page resets its button
+          if (Array.isArray(msg.targets)) msg.targets.forEach((t) => setHand(t, false));
+          if (forMe && handlers.onLowerMe) handlers.onLowerMe(msg);
         }
       } catch (e) { console.warn('[classroom] receive failed', e); }
     });

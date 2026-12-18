@@ -1637,6 +1637,16 @@
     .invite-pop.sheet { left: 8px !important; right: 8px; top: auto !important; bottom: max(8px, env(safe-area-inset-bottom)); width: auto; }
     .btn.copied { background: #16a34a !important; color: #fff !important; border-color: #16a34a !important; }
     #muteAllControlBtn { color: #fca5a5; }
+    /* ── Raised hands (host): stay until lowered ── */
+    .hand-queue { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 1250; display: flex; flex-direction: column; gap: 6px;
+      width: min(420px, calc(100vw - 16px)); max-height: 50vh; overflow-y: auto; pointer-events: none; }
+    body.fs-mode .hand-queue { top: 12px; }
+    .hand-item { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 14px; border-radius: 12px; background: #0a1a31;
+      border: 1px solid rgba(201,168,76,0.5); box-shadow: 0 10px 30px rgba(0,0,0,0.5); color: var(--text-bright); font: 500 13.5px 'Inter', system-ui, sans-serif; animation: pMenuIn .12s ease-out; }
+    .hand-item .hand-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hand-item .hand-name b { font-weight: 700; }
+    .hand-item button { flex: none; min-height: 34px; padding: 0 14px; border-radius: 9px; border: none; cursor: pointer; background: var(--gold-300, #d8b95a); color: #0a1a31; font: 700 12.5px 'Inter', system-ui, sans-serif; }
+    .hand-item button:hover { filter: brightness(1.08); }
     #muteAllControlBtn:hover:not(:disabled) { background: rgba(239,68,68,0.14); color: #fecaca; }
     #muteAllControlBtn.done { background: rgba(239,68,68,0.22); color: #fff; }
 
@@ -2906,6 +2916,45 @@
       ACNHSStage.send(state.livekitRoom, { type: 'warn', targets: [uid] });
       showNotice(`Warning sent to ${participantName(uid)}.`);
     }
+    // Raised hands stay on the host's screen until the student or the host lowers them
+    let handQueue = null;
+    function showHandItem(uid) {
+      if (!handQueue) {
+        handQueue = document.createElement('div');
+        handQueue.className = 'hand-queue';
+        handQueue.setAttribute('aria-live', 'polite');
+        document.body.appendChild(handQueue);
+      }
+      if (handQueue.querySelector(`[data-hand-uid="${CSS.escape(uid)}"]`)) return;
+      const item = document.createElement('div');
+      item.className = 'hand-item';
+      item.dataset.handUid = uid;
+      const label = document.createElement('span');
+      label.className = 'hand-name';
+      const name = document.createElement('b');
+      name.textContent = participantName(uid);
+      label.append('✋ ', name, ' raised their hand');
+      label.title = label.textContent;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Lower';
+      btn.title = `Lower ${participantName(uid)}'s hand`;
+      btn.addEventListener('click', () => lowerHand(uid));
+      item.append(label, btn);
+      handQueue.appendChild(item);
+    }
+    function removeHandItem(uid) {
+      handQueue?.querySelector(`[data-hand-uid="${CSS.escape(String(uid))}"]`)?.remove();
+    }
+    function lowerHand(uid) {
+      if (!state.isHost || !uid) return;
+      ACNHSStage.send(state.livekitRoom, { type: 'lower', targets: [uid] });
+      ACNHSStage.setHand(uid, false);
+      if (state.broadcastChannel) {
+        safeChannelSend({ type: 'broadcast', event: 'hand-status', payload: { userId: uid, raised: false } });
+      }
+    }
+
     async function removeParticipant(uid, block) {
       if (!state.isHost || !uid || uid === user.id) return;
       const name = participantName(uid);
@@ -3286,7 +3335,10 @@
       reconcile: (p) => rebuildRemoteStream(p),
       // the host and instructors hear a soft chime when a hand goes up
       chimeOnHand: () => !!state.isHost,
-      onHand: (uid, raised) => { if (raised && state.isHost && uid !== user.id) showNotice(`✋ ${participantName(uid)} raised their hand.`); },
+      onHand: (uid, raised) => {
+        if (!raised) { removeHandItem(uid); return; }
+        if (state.isHost && uid !== user.id) showHandItem(uid);
+      },
     });
     updateLayoutBtn();
 
@@ -4297,6 +4349,13 @@
         },
         onWarn: () => showNotice('⚠️ You have received a warning from your instructor.'),
         onRemove: () => { leaveSession(); showNotice('You have been removed from this class by the meeting administrator or instructor.'); },
+        onLowerMe: () => {
+          if (!state.media.handRaised) return;
+          state.media.handRaised = false;
+          logActivity('hand_lowered');
+          updateMediaButtons();
+          showNotice('The host lowered your hand.');
+        },
       });
       // Overlays the host put on participants (accepted only from the session's host)
       if (typeof room.registerTextStreamHandler === 'function') {
@@ -4420,6 +4479,7 @@
 
     function teardownWebRTC() {
       document.getElementById('lkAudio')?.replaceChildren();
+      handQueue?.replaceChildren();
       if (state.broadcastChannel) {
         db?.removeChannel(state.broadcastChannel);
         state.broadcastChannel = null;
