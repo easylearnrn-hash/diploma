@@ -60,6 +60,12 @@
       background: rgba(220, 38, 38, 0.92); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.45); pointer-events: none; }
     .tile-mic svg { width: 14px; height: 14px; }
     .tile-mic[hidden], .tile-pin[hidden], .tile-hand[hidden] { display: none !important; }
+    .ptt-pill { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 1200; display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 16px; border-radius: 999px; background: rgba(22,163,74,0.95); color: #fff; font: 600 13px Inter, system-ui, sans-serif;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45); pointer-events: none; }
+    .ptt-pill[hidden] { display: none; }
+    .ptt-pill svg { width: 15px; height: 15px; }
+    .ptt-pill kbd { font: 600 11px ui-monospace, Menlo, monospace; padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,0.22); }
     .video-tile.stage-small .tile-mic { width: 22px; height: 22px; right: 6px; bottom: 6px; }
     .video-tile.stage-small .tile-mic svg { width: 12px; height: 12px; }
     .tile-pin { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 6; display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 8px;
@@ -600,6 +606,53 @@
     });
   }
 
+  // ── Push-to-talk: while the mic is muted, holding Space unmutes it; letting go mutes it again. Ignored while typing
+  // (inputs, text areas, editable text) and inside dialogs / menus. cancel(): someone teaching muted this person during a
+  // press — the mic stays off until Space is pressed again.
+  function pushToTalk(o) {
+    let pressing = false;   // this Space press is a push-to-talk press
+    let open = false;       // push-to-talk unmuted the mic
+    let pill = null;
+    const isSpace = (e) => e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar';
+    const typingIn = (el) => !!el && el.nodeType === 1 && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)
+      || !!el.closest('[role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"], dialog, [contenteditable=""], [contenteditable="true"]'));
+    function show(on) {
+      if (on && !pill) {
+        pill = document.createElement('div');
+        pill.className = 'ptt-pill';
+        pill.setAttribute('role', 'status');
+        pill.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>Talking — release <kbd>Space</kbd> to mute';
+        document.body.appendChild(pill);
+      }
+      if (pill) pill.hidden = !on;
+    }
+    function release() {
+      if (!pressing) return;
+      pressing = false;
+      show(false);
+      if (open) { open = false; if (o.micOn()) o.setMic(false); }
+    }
+    document.addEventListener('keydown', (e) => {
+      if (!isSpace(e)) return;
+      if (pressing) { e.preventDefault(); return; }
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (typingIn(e.target) || typingIn(document.activeElement)) return;
+      if (!o.available() || o.micOn()) return;   // only while in the class with the mic muted
+      e.preventDefault();                          // no page scroll, no "click" on a focused button
+      pressing = true;
+      open = true;
+      o.setMic(true);
+      show(true);
+    }, true);
+    document.addEventListener('keyup', (e) => { if (isSpace(e) && pressing) { e.preventDefault(); release(); } }, true);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+    return {
+      cancel() { open = false; show(false); },
+      active: () => pressing && open,
+    };
+  }
+
   function setPinned(uid) { pinned = uid ? String(uid) : null; schedule(); }
   function setViewMode(mode) {
     viewMode = mode === 'grid' ? 'grid' : 'speaker';
@@ -608,7 +661,7 @@
   }
 
   window.ACNHSStage = {
-    TOPIC, init, send, listen, setPinned, setViewMode, micState, setHand, chime,
+    TOPIC, init, send, listen, setPinned, pushToTalk, setViewMode, micState, setHand, chime,
     syncAudio, dropAudio, setSpeaker,
     hands: () => new Set(hands.keys()),
     pinned: () => pinned, viewMode: () => viewMode, dominant: () => currentDominant, refresh: schedule,

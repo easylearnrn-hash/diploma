@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
-  <script src="js/participant-overlay.js?v=20261218c"></script>
-  <script src="js/call-layout.js?v=20261218c"></script>
+  <script src="js/participant-overlay.js?v=20261218d"></script>
+  <script src="js/call-layout.js?v=20261218d"></script>
   <style>
     .hidden { display: none !important; }
 
@@ -431,7 +431,7 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/><line x1="2" y1="2" x2="22" y2="22" stroke="var(--danger)" stroke-width="2.5"/></svg>
       Camera Off
     </button>
-    <button class="ctrl-btn off" id="btnMic" onclick="toggleMedia('mic')">
+    <button class="ctrl-btn off" id="btnMic" onclick="toggleMedia('mic')" title="Mute / unmute — while muted, hold Space to talk">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
       Mic Muted
     </button>
@@ -1136,6 +1136,13 @@
     }
 
     // ── Media toggles ─────────────────────────────────────────────
+    // Push-to-talk: hold Space to speak while muted (only in the class, never while typing)
+    const ptt = ACNHSStage.pushToTalk({
+      available: () => !!(state.livekitRoom && state.localStream && state.localStream.getAudioTracks().length),
+      micOn: () => !!state.media.mic,
+      setMic: (on) => { if (!!state.media.mic !== on) toggleMedia('mic', { quiet: true }); },
+    });
+
     // The instructor lowered this student's hand (arrives over LiveKit and over the class channel; whichever is first)
     function handLoweredByInstructor() {
       if (!state.media.hand) return;
@@ -1146,7 +1153,7 @@
       showNotice('Your instructor lowered your hand.');
     }
 
-    async function toggleMedia(key) {
+    async function toggleMedia(key, opts = {}) {
       if (key === 'camera') {
         if (!state.localStream) return;
         const track = state.localStream.getVideoTracks()[0];
@@ -1167,7 +1174,7 @@
         if (track) {
           state.media.mic = !state.media.mic;
           track.enabled = state.media.mic;
-          logActivity(state.media.mic ? 'mic_on' : 'mic_off');
+          if (!opts.quiet) logActivity(state.media.mic ? 'mic_on' : 'mic_off');
           // Sync LiveKit mute state
           if (state.livekitRoom) {
             const pub = state.livekitRoom.localParticipant.getTrackPublication(LivekitClient.Track.Source.Microphone);
@@ -1451,6 +1458,7 @@
         onLowerMe: () => handLoweredByInstructor(),
         isHost: async (identity) => identity === await sessionHostId(),
         onMuteMe: () => {
+          ptt.cancel();
           if (state.media.mic) toggleMedia('mic');
           showNotice('The host muted your microphone. Unmute when you need to speak.');
         },
