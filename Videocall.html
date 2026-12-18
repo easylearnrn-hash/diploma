@@ -1622,6 +1622,10 @@
     .participant-item > div:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .p-item-end { flex-wrap: wrap; justify-content: flex-end; }
 
+    #muteAllControlBtn { color: #fca5a5; }
+    #muteAllControlBtn:hover:not(:disabled) { background: rgba(239,68,68,0.14); color: #fecaca; }
+    #muteAllControlBtn.done { background: rgba(239,68,68,0.22); color: #fff; }
+
     /* ── Compact host controls on tiles: mute on the left, a menu on the right ── */
     .tile-mute, .tile-more { position: absolute; top: 10px; z-index: 8; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
       border: 1px solid rgba(255,255,255,0.18); background: rgba(4,14,28,0.78); color: #f5f1e8; cursor: pointer; padding: 0; opacity: 0; transition: opacity .15s, background .15s; }
@@ -1824,7 +1828,7 @@
       body.in-call .lobby-toast { top: auto; bottom: 76px; left: 12px; right: 12px; }
     }
     @media (max-width: 400px) {
-      body.in-call #toggleSpeakerBtn, body.in-call #overlayBtn { display: none !important; }
+      body.in-call #toggleSpeakerBtn, body.in-call #overlayBtn, body.in-call #shareScreenBtn { display: none !important; }
       body.in-call .control-btn, body.in-call #panelToggleBtn, body.in-call .control-btn.danger { width: 42px; height: 42px; }
     }
     @media (max-height: 520px) and (orientation: landscape) {
@@ -2012,6 +2016,10 @@
             <button class="control-btn hidden" id="inviteBtn" title="Copy the invite link">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
               <span>Invite</span>
+            </button>
+            <button class="control-btn host-only" id="muteAllControlBtn" type="button" title="Mute everyone except you" aria-label="Mute all participants">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+              <span>Mute all</span>
             </button>
             <button class="control-btn panel-btn active" id="panelToggleBtn" aria-controls="sidePanel" aria-pressed="true" title="Hide chat, participants and attendance">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
@@ -2851,15 +2859,19 @@
     }
     function muteEveryone() {
       if (!state.isHost) return;
+      const others = state.livekitRoom ? state.livekitRoom.remoteParticipants.size : 0;
+      if (!others) { showNotice('Nobody else is in the class yet.'); return; }
       ACNHSStage.send(state.livekitRoom, { type: 'mute', targets: 'all' });
-      showNotice('Everyone else is muted. Students can unmute themselves to speak.');
+      showNotice(`Muted all ${others} participant${others === 1 ? '' : 's'}. Students can unmute themselves to speak.`);
+      const b = document.getElementById('muteAllControlBtn');
+      if (b) { b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 1500); }
     }
     document.addEventListener('click', (e) => {
       const pin = e.target.closest('[data-pin-uid]');
       const mute = e.target.closest('[data-mute-uid]');
       if (pin) { e.preventDefault(); e.stopPropagation(); pinForEveryone(pin.dataset.pinUid); }
       else if (mute) { e.preventDefault(); e.stopPropagation(); muteParticipant(mute.dataset.muteUid); }
-      else if (e.target.closest('#muteAllBtn')) muteEveryone();
+      else if (e.target.closest('#muteAllBtn, #muteAllControlBtn')) muteEveryone();
       else if (e.target.closest('#layoutBtn')) { ACNHSStage.setViewMode(ACNHSStage.viewMode() === 'grid' ? 'speaker' : 'grid'); updateLayoutBtn(); }
     });
     function updateLayoutBtn() {
