@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Live Class | ACNHS Student View</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
   <script src="js/participant-overlay.js"></script>
+  <script src="js/call-layout.js"></script>
   <style>
     .hidden { display: none !important; }
 
@@ -294,9 +295,79 @@
     .ended-card h2 { font-size:20px; font-weight:800; color:#fca5a5; margin-bottom:8px; }
     .ended-card p { font-size:13px; color:var(--text-muted); line-height:1.6; }
 
-    @media (max-width:720px) {
-      .stu-chat { display:none; }
+    /* ── Chat: column on large screens, drawer on phones / tablets and in fullscreen ── */
+    .chat-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .chat-close { display:none; width:32px; height:32px; border-radius:50%; border:none; background:rgba(255,255,255,0.06); color:var(--text-secondary); cursor:pointer; font-size:13px; }
+    .chat-close:hover { background:rgba(255,255,255,0.12); color:#fff; }
+    body.chat-closed .stu-chat { display:none; }
+    .ctrl-btn { position:relative; }
+    .ctrl-dot { position:absolute; top:5px; right:9px; width:9px; height:9px; border-radius:50%; background:var(--gold-400); box-shadow:0 0 0 2px rgba(4,17,31,0.95); }
+    .ctrl-dot[hidden] { display:none; }
+    .ctrl-btn:focus-visible { outline:2px solid var(--gold-500); outline-offset:2px; }
+    @media (max-width:900px) {
+      .stu-chat, body.chat-closed .stu-chat { display:none; position:fixed; z-index:250; top:0; right:0; bottom:0; width:min(380px, 100vw); border-left:1px solid var(--border-gold); background:#050e1c;
+        box-shadow:-20px 0 60px rgba(0,0,0,0.55); padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); }
+      body.chat-open .stu-chat { display:flex; }
+      .chat-close { display:inline-flex; align-items:center; justify-content:center; }
     }
+
+    /* ── Phones, tablets, landscape ── */
+    html, body { height:100%; }
+    body { height:100vh; height:100dvh; min-height:0; }
+    .stu-header { padding-top:max(10px, env(safe-area-inset-top)); padding-left:max(20px, env(safe-area-inset-left)); padding-right:max(20px, env(safe-area-inset-right)); }
+    .stu-brand { min-width:0; }
+    .stu-brand > div:last-child { min-width:0; }
+    .stu-title, .stu-session-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .video-grid { grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); overflow-y:auto; overscroll-behavior:contain; }
+    .stu-controls { flex-wrap:nowrap; overflow-x:auto; justify-content:safe center; scrollbar-width:none; gap:8px;
+      padding:10px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+    .stu-controls::-webkit-scrollbar { display:none; }
+    .ctrl-btn { flex:none; min-height:48px; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+    @media (max-width:640px) {
+      .stu-header { padding:8px 12px; padding-top:max(8px, env(safe-area-inset-top)); }
+      .stu-title { display:none; }
+      .stu-session-name { font-size:13px; font-weight:700; color:var(--gold-200); margin:0; }
+      .stu-logo { width:30px; height:30px; }
+      .video-grid { padding:8px; gap:6px; }
+      .ctrl-btn { min-width:46px; width:46px; height:46px; min-height:46px; padding:0; justify-content:center; font-size:0; gap:0; border-radius:50%; }
+      .ctrl-btn svg { width:20px; height:20px; }
+      .ctrl-btn span { display:none; }
+      .ctrl-dot { top:3px; right:3px; }
+      .stu-controls { gap:6px; padding-top:8px; }
+    }
+    @media (max-width:430px) {
+      .ctrl-layout { display:none; }
+      .ctrl-btn { min-width:44px; width:44px; height:44px; min-height:44px; }
+      .stu-controls { gap:5px; padding-left:max(8px, env(safe-area-inset-left)); padding-right:max(8px, env(safe-area-inset-right)); }
+    }
+    @media (max-height:500px) and (orientation:landscape) {
+      .stu-header { padding:4px 12px; }
+      .stu-title { display:none; }
+      .stu-logo { width:26px; height:26px; }
+      .stu-controls { padding:4px 12px max(4px, env(safe-area-inset-bottom)); gap:6px; }
+      .ctrl-btn { min-width:42px; width:42px; height:42px; min-height:42px; padding:0; justify-content:center; font-size:0; gap:0; border-radius:50%; }
+      .ctrl-btn span { display:none; }
+      .video-grid { padding:6px; }
+    }
+
+    /* ── Fullscreen: videos only ── */
+    body.fs-mode { background:#000; }
+    body.fs-mode .stu-header { display:none; }
+    body.fs-mode .stu-chat { display:none; position:fixed; z-index:250; top:12px; right:12px; bottom:84px; width:min(380px, calc(100vw - 24px)); border:1px solid var(--border-gold);
+      border-radius:18px; box-shadow:0 20px 60px rgba(0,0,0,0.6); background:#050e1c; }
+    @media (min-width:901px) {
+      body.fs-mode.chat-open .video-grid { padding-right:404px; }
+      body.fs-mode.chat-open .stu-controls { right:404px; }
+    }
+    body.fs-mode.chat-open .stu-chat { display:flex; }
+    body.fs-mode.fs-idle.chat-open .stu-chat { bottom:12px; }
+    body.fs-mode .chat-close { display:inline-flex; align-items:center; justify-content:center; }
+    body.fs-mode .video-grid { padding:6px; }
+    /* centred with auto margins (a left:50% box could only be half the screen wide and would clip buttons) */
+    body.fs-mode .stu-controls { position:fixed; left:8px; right:8px; margin:0 auto; width:fit-content; bottom:max(12px, env(safe-area-inset-bottom)); z-index:200; border:1px solid rgba(255,255,255,0.1);
+      border-radius:22px; max-width:calc(100vw - 16px); box-shadow:0 10px 30px rgba(0,0,0,0.5); transition:opacity 0.22s, transform 0.22s; padding:8px 10px; }
+    body.fs-mode.fs-idle .stu-controls { opacity:0; transform:translateY(24px); pointer-events:none; }
+    body.fs-mode.fs-still { cursor:none; }
   </style>
 </head>
 <body>
@@ -334,7 +405,7 @@
     </div>
 
     <aside class="stu-chat">
-      <div class="chat-heading">💬 Live Chat</div>
+      <div class="chat-heading"><span>💬 Live Chat</span><button type="button" class="chat-close" id="chatCloseBtn" aria-label="Close chat" title="Close chat">✕</button></div>
       <div class="chat-log" id="chatLog">
         <div class="empty-state" style="position:static;padding:8px;font-size:12px;color:var(--text-muted);">No messages yet.</div>
       </div>
@@ -362,6 +433,18 @@
     <button class="ctrl-btn" id="btnHand" onclick="toggleMedia('hand')">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
       Raise Hand
+    </button>
+    <button class="ctrl-btn" id="btnChat" type="button" aria-pressed="true" title="Show or hide the chat">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      Chat<i class="ctrl-dot" id="chatUnreadDot" hidden aria-hidden="true"></i>
+    </button>
+    <button class="ctrl-btn ctrl-layout" id="btnLayout" type="button" aria-pressed="false" title="Switch between speaker view and grid view">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="13" height="18" rx="2"/><rect x="18" y="3" width="3" height="5" rx="1"/><rect x="18" y="10" width="3" height="5" rx="1"/><rect x="18" y="17" width="3" height="4" rx="1"/></svg>
+      <span id="btnLayoutLabel">Speaker view</span>
+    </button>
+    <button class="ctrl-btn" id="btnFullscreen" type="button" title="Fullscreen">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+      <span id="btnFullscreenLabel">Fullscreen</span>
     </button>
     <button class="ctrl-btn leave" onclick="leaveSession()">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
@@ -1300,6 +1383,15 @@
         });
       }
 
+      // Pin / mute from the host (js/call-layout.js); LiveKit verifies the sender, and only the host is obeyed
+      ACNHSStage.listen(room, {
+        isHost: async (identity) => identity === await sessionHostId(),
+        onMuteMe: () => {
+          if (state.media.mic) toggleMedia('mic');
+          showNotice('The host muted your microphone. Unmute when you need to speak.');
+        },
+      });
+
       room.on(LivekitClient.RoomEvent.ParticipantDisconnected, (participant) => {
         const uid = participant.identity;
         detachSpeakingDetection(uid);
@@ -1326,7 +1418,13 @@
         const audioTrack = state.localStream.getAudioTracks()[0];
         if (videoTrack) await room.localParticipant.publishTrack(videoTrack, { source: LivekitClient.Track.Source.Camera });
         if (audioTrack) await room.localParticipant.publishTrack(audioTrack, { source: LivekitClient.Track.Source.Microphone });
+        // Tracks start disabled when the mic/camera is off; say so to LiveKit so everyone's indicators are right
+        const micPub = room.localParticipant.getTrackPublication(LivekitClient.Track.Source.Microphone);
+        if (micPub && !state.media.mic) await micPub.mute().catch(() => {});
+        const camPub = room.localParticipant.getTrackPublication(LivekitClient.Track.Source.Camera);
+        if (camPub && !state.media.camera) await camPub.mute().catch(() => {});
       }
+      sessionHostId().then(() => ACNHSStage.refresh());
 
       // A microphone or camera that stops (unplugged headset, another app took it): tell the person instead of going silent
       if (state.localStream) {
@@ -1444,13 +1542,115 @@
       chatLog.querySelector('.empty-state')?.remove();
       chatLog.appendChild(el);
       chatLog.scrollTop = chatLog.scrollHeight;
+      if (!isMine && !chatVisible()) $('chatUnreadDot').hidden = false;
     }
+
+    // ── Chat panel: a side column on large screens, a drawer on phones / tablets and in fullscreen ──
+    const drawerQuery = window.matchMedia('(max-width: 900px)');
+    const chatIsDrawer = () => drawerQuery.matches || document.body.classList.contains('fs-mode');
+    function chatVisible() {
+      const b = document.body;
+      return chatIsDrawer() ? b.classList.contains('chat-open') : !b.classList.contains('chat-closed');
+    }
+    function setChat(open) {
+      const b = document.body;
+      if (chatIsDrawer()) b.classList.toggle('chat-open', open);
+      else b.classList.toggle('chat-closed', !open);
+      syncChatBtn();
+      if (open) { $('chatUnreadDot').hidden = true; chatLog.scrollTop = chatLog.scrollHeight; }
+      ACNHSStage.refresh();
+    }
+    function syncChatBtn() {
+      const on = chatVisible();
+      $('btnChat').classList.toggle('active', on);
+      $('btnChat').setAttribute('aria-pressed', String(on));
+    }
+    $('btnChat').addEventListener('click', () => setChat(!chatVisible()));
+    $('chatCloseBtn').addEventListener('click', () => setChat(false));
+    drawerQuery.addEventListener?.('change', () => { document.body.classList.remove('chat-open'); syncChatBtn(); });
+    syncChatBtn();
+
+    // ── Layout: speaker view (active speaker / pinned person large) or grid ──
+    function syncLayoutBtn() {
+      const grid = ACNHSStage.viewMode() === 'grid';
+      $('btnLayoutLabel').textContent = grid ? 'Grid view' : 'Speaker view';
+      $('btnLayout').setAttribute('aria-pressed', String(grid));
+    }
+    $('btnLayout').addEventListener('click', () => { ACNHSStage.setViewMode(ACNHSStage.viewMode() === 'grid' ? 'speaker' : 'grid'); syncLayoutBtn(); });
+    ACNHSStage.init({
+      grid: videoGrid,
+      getRoom: () => state.livekitRoom,
+      localUid: () => user.id,
+      localMicOn: () => !!state.media.mic,
+      defaultDominant: () => state._hostId,
+    });
+    syncLayoutBtn();
+
+    // ── Fullscreen: only the videos; the controls slide up when the mouse reaches the bottom edge (a tap shows them on
+    // touch screens). The whole page goes fullscreen so notices still show; without browser fullscreen (iPhone) the page
+    // still switches to the video-only layout. ──
+    let fsHideTimer = null, fsStillTimer = null;
+    const isBrowserFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+    const fsControlsInUse = () => !!document.querySelector('.stu-controls:hover, .stu-controls :focus-visible');
+    function fsHideControls() {
+      clearTimeout(fsHideTimer); fsHideTimer = null;
+      if (document.body.classList.contains('fs-mode') && !fsControlsInUse()) document.body.classList.add('fs-idle');
+    }
+    function fsShowControls(holdMs) {
+      document.body.classList.remove('fs-idle');
+      clearTimeout(fsHideTimer); fsHideTimer = null;
+      if (holdMs) fsHideTimer = setTimeout(fsHideControls, holdMs);
+    }
+    function fsWake() {
+      document.body.classList.remove('fs-still');
+      clearTimeout(fsStillTimer);
+      if (document.body.classList.contains('fs-mode')) fsStillTimer = setTimeout(() => { if (!fsControlsInUse()) document.body.classList.add('fs-still'); }, 3000);
+    }
+    function setFocusMode(on) {
+      const b = document.body;
+      if (on === b.classList.contains('fs-mode')) return;
+      b.classList.toggle('fs-mode', on);
+      b.classList.remove('chat-open', 'fs-idle', 'fs-still');
+      clearTimeout(fsHideTimer); clearTimeout(fsStillTimer);
+      if (on) { fsShowControls(1500); fsWake(); }
+      $('btnFullscreenLabel').textContent = on ? 'Exit fullscreen' : 'Fullscreen';
+      $('btnFullscreen').title = on ? 'Exit fullscreen' : 'Fullscreen';
+      $('btnFullscreen').classList.toggle('active', on);
+      syncChatBtn();
+      ACNHSStage.refresh();
+    }
+    function toggleFullscreen() {
+      if (document.body.classList.contains('fs-mode')) {
+        setFocusMode(false);
+        if (isBrowserFs()) { const exit = document.exitFullscreen || document.webkitExitFullscreen; try { const r = exit.call(document); if (r && r.catch) r.catch(() => {}); } catch (_) { /* left already */ } }
+        return;
+      }
+      setFocusMode(true);
+      const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req) { try { const r = req.call(el); if (r && r.catch) r.catch(() => {}); } catch (_) { /* not allowed here */ } }
+    }
+    $('btnFullscreen').addEventListener('click', toggleFullscreen);
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, () => { if (!isBrowserFs()) setFocusMode(false); }));
+    document.addEventListener('mousemove', (e) => {
+      if (!document.body.classList.contains('fs-mode')) return;
+      fsWake();
+      if (e.clientY >= window.innerHeight - 130 || fsControlsInUse()) fsShowControls(0);
+      else if (!document.body.classList.contains('fs-idle') && !fsHideTimer) fsHideTimer = setTimeout(fsHideControls, 700);
+    }, { passive: true });
+    document.addEventListener('pointerdown', (e) => {
+      if (!document.body.classList.contains('fs-mode') || e.pointerType === 'mouse') return;
+      fsWake(); fsShowControls(4000);
+    }, { passive: true });
+    document.addEventListener('keydown', () => { if (document.body.classList.contains('fs-mode')) { fsWake(); fsShowControls(4000); } });
 
     // ── Speaking detection ────────────────────────────────────────
     const _audioCtxMap = new Map();
     let _speakingTick = null;
 
     function attachSpeakingDetection(uid, stream) {
+      // Other people's speaking ring and the active speaker come from LiveKit's voice activity (js/call-layout.js);
+      // the meter below is only kept for logging your own speaking time
+      if (uid !== 'local') return;
       if (!stream?.getAudioTracks().length) return;
       detachSpeakingDetection(uid);
       try {
@@ -1480,8 +1680,6 @@
           const rms = Math.sqrt(dataArr.reduce((s,v) => s + v*v, 0) / dataArr.length);
           const audible = uid === 'local' ? state.media.mic : state.media.speaker;
           const isSpeakingNow = rms > 10 && audible;
-          const tile = uid === 'local' ? document.getElementById('localVideoTile') : document.querySelector(`.video-tile[data-uid="${uid}"]`);
-          if (tile) tile.classList.toggle('speaking', isSpeakingNow);
 
           // Log local speaking activity
           if (uid === 'local') {

@@ -11,6 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700;800;900&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
   <script src="js/participant-overlay.js"></script>
+  <script src="js/call-layout.js"></script>
   <style>
     /* Global utility — used to hide admin-only elements from students */
     .hidden { display: none !important; }
@@ -311,7 +312,7 @@
     }
 
     /* Single participant → full-width tile */
-    .video-grid:has(.video-tile:only-child) {
+    .video-grid:not(.stage-speaker):has(> .video-tile:only-child) {
       grid-template-columns: 1fr;
     }
 
@@ -1563,8 +1564,8 @@
     .video-stage { min-height: 0; padding: 12px; border-radius: 20px; background: rgba(2,8,18,0.55); gap: 12px; }
     .stage-header { display: none; }
     .video-grid { flex: 1; min-height: 0; overflow: auto; align-content: center; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
-    .video-grid:has(.video-tile:only-child) { display: flex; align-items: center; justify-content: center; }
-    .video-grid:has(.video-tile:only-child) .video-tile { width: min(100%, calc((100dvh - 230px) * 16 / 9)); }
+    .video-grid:not(.stage-speaker):has(> .video-tile:only-child) { display: flex; align-items: center; justify-content: center; }
+    .video-grid:not(.stage-speaker):has(> .video-tile:only-child) .video-tile { width: min(100%, calc((100dvh - 230px) * 16 / 9)); }
     .video-tile { border-radius: 16px; border-color: rgba(255,255,255,0.06); background: #050b16; }
 
     .controls-row { justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; padding: 2px; background: none; border: none; flex-shrink: 0; }
@@ -1590,6 +1591,37 @@
 
     .side-panel { min-height: 0; height: 100%; padding: 12px; border-radius: 20px; gap: 10px; overflow: hidden; }
 
+    /* ── Host tools on tiles and in the participants list ── */
+    .tile-tools { position: absolute; top: 10px; left: 10px; z-index: 7; display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s; flex-wrap: wrap; max-width: calc(100% - 90px); }
+    .video-tile:hover .tile-tools, .tile-tools:focus-within { opacity: 1; }
+    @media (hover: none) { .tile-tools { opacity: 1; } }
+    .tile-tool { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 999px; border: 1px solid rgba(201,168,76,0.45);
+      background: rgba(4,14,28,0.85); color: var(--gold-200); font: 600 11.5px 'Inter', system-ui, sans-serif; cursor: pointer; min-height: 30px; }
+    .tile-tool svg { width: 14px; height: 14px; flex: none; }
+    .tile-tool:hover { background: rgba(201,168,76,0.22); }
+    .tile-tool.on { background: rgba(201,168,76,0.3); border-color: var(--gold-500); }
+    .video-tile:has(> .tile-mic:not([hidden])) .tile-mute { display: none; }
+    .stage-strip .tile-tool span { display: none; }
+    .stage-strip .tile-tool { padding: 5px 7px; min-height: 26px; }
+    .p-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .p-head h4 { margin: 0; }
+    .p-mute-all { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(239,68,68,0.4); background: rgba(239,68,68,0.1);
+      color: #fca5a5; font: 600 12px 'Inter', system-ui, sans-serif; cursor: pointer; }
+    .p-mute-all svg { width: 14px; height: 14px; }
+    .p-mute-all:hover { background: rgba(239,68,68,0.2); }
+    .p-mic { display: inline-flex; align-items: center; gap: 6px; }
+    .p-mic svg { width: 16px; height: 16px; color: #4ade80; }
+    .p-mic .p-mic-slash { display: none; }
+    .p-mic[data-mic="off"] svg { color: #f87171; }
+    .p-mic[data-mic="off"] .p-mic-slash { display: inline; }
+    .p-mic[data-mic="away"] svg { color: var(--text-muted); opacity: 0.5; }
+    .p-mic:not([data-mic="on"]) .p-mute-btn { display: none; }
+    .p-mute-btn { padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(239,68,68,0.4); background: transparent; color: #fca5a5; font: 600 11px 'Inter', system-ui, sans-serif; cursor: pointer; }
+    .p-mute-btn:hover { background: rgba(239,68,68,0.15); }
+    .participant-item { gap: 10px; }
+    .participant-item > div:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .p-item-end { flex-wrap: wrap; justify-content: flex-end; }
+
     /* ── Overlay on a participant (host) ── */
     .tile-ovl-btn {
       position: absolute; top: 10px; left: 10px; z-index: 6; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px;
@@ -1612,8 +1644,9 @@
     body.fs-mode .page-shell { height: 100vh; height: 100dvh; padding: 0; }
     body.fs-mode .conference-body { grid-template-columns: minmax(0, 1fr) !important; padding: 0; gap: 0; }
     body.fs-mode .video-stage { border-radius: 0; border: none; padding: 10px; background: #000; transition: padding-right 0.2s; }
-    body.fs-mode .video-grid:has(.video-tile:only-child) .video-tile { width: min(100%, calc((100dvh - 20px) * 16 / 9)); }
-    body.fs-mode .controls-row { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40; transition: opacity 0.22s, transform 0.22s, left 0.2s; }
+    body.fs-mode .video-grid:not(.stage-speaker):has(> .video-tile:only-child) .video-tile { width: min(100%, calc((100dvh - 20px) * 16 / 9)); }
+    /* centred with auto margins (a left:50% box could only be half the screen wide and would push buttons off-centre) */
+    body.fs-mode .controls-row { position: fixed; left: 12px; right: 12px; margin: 0 auto; width: fit-content; max-width: calc(100vw - 24px); bottom: 16px; z-index: 40; transition: opacity 0.22s, transform 0.22s, right 0.2s; }
     body.fs-mode .control-group { box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
     body.fs-mode #inviteBtn, body.fs-mode #panelToggleBtn { display: none !important; }
     body.fs-mode #toggleFullscreenBtnControl { width: auto; padding: 6px 10px; }
@@ -1626,7 +1659,7 @@
     body.fs-mode.fs-panel-open .side-panel { transition: bottom 0.22s; }
     body.fs-mode.fs-panel-open.fs-idle .side-panel { bottom: 16px; }
     body.fs-mode.fs-panel-open .video-stage { padding-right: 406px; }
-    body.fs-mode.fs-panel-open .controls-row { left: calc((100vw - 396px) / 2); }
+    body.fs-mode.fs-panel-open .controls-row { right: 408px; }
     body.fs-mode .fs-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 2px 0 6px; font-weight: 700; color: var(--text-bright); font-size: 15px; }
     .fs-drawer-close { width: 32px; height: 32px; border-radius: 50%; border: none; background: rgba(255,255,255,0.06); color: var(--text-secondary); cursor: pointer; font-size: 13px; }
     .fs-drawer-close:hover { background: rgba(255,255,255,0.12); color: #fff; }
@@ -1643,11 +1676,11 @@
     /* After a few seconds without the mouse moving only the videos stay on screen */
     body.fs-mode.fs-still { cursor: none; }
     body.fs-mode .fs-side { transition: opacity 0.22s, transform 0.22s; }
-    body.fs-mode.fs-idle .controls-row { opacity: 0; transform: translate(-50%, 24px); pointer-events: none; }
+    body.fs-mode.fs-idle .controls-row { opacity: 0; transform: translateY(24px); pointer-events: none; }
     body.fs-mode.fs-idle .fs-side { opacity: 0; transform: translateY(24px); pointer-events: none; }
     @media (max-width: 760px) {
       body.fs-mode.fs-panel-open .video-stage { padding-right: 10px; }
-      body.fs-mode.fs-panel-open .controls-row { left: 50%; }
+      body.fs-mode.fs-panel-open .controls-row { right: 12px; }
       body.fs-mode.fs-panel-open .side-panel { left: 8px; right: 8px; width: auto; top: 8px; }
       body.fs-mode .controls-row { bottom: 82px; }
     }
@@ -1685,7 +1718,7 @@
       .conference-body { display: flex; flex-direction: column; }
       .video-stage { min-height: 0; }
       .video-grid { flex: none; overflow: visible; }
-      .video-grid:has(.video-tile:only-child) .video-tile { width: 100%; }
+      .video-grid:not(.stage-speaker):has(> .video-tile:only-child) .video-tile { width: 100%; }
       .side-panel { height: 60vh; }
       .call-meta .meta-pill { display: none; }
     }
@@ -1706,6 +1739,54 @@
       .control-btn.danger span { position: static; width: auto; height: auto; clip: auto; }
       .control-group { flex-wrap: wrap; justify-content: center; border-radius: 16px; }
       .video-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+    }
+
+    /* ── Phones, tablets and landscape phones during a call: the call fills the screen ── */
+    @media (pointer: coarse) {
+      .conference-header .btn { min-height: 40px; }
+      .control-btn, .tile-tool, .p-mute-btn, .p-ovl-btn, .tab-btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+      .p-mute-btn, .p-ovl-btn { min-height: 34px; padding: 6px 12px; }
+    }
+    body.no-screen-share #shareScreenBtn { display: none !important; }
+    @media (max-width: 1024px), (max-height: 520px) {
+      body.in-call, body.in-call:not(.is-host) { overflow: hidden !important; }
+      body.in-call .page-shell { height: 100vh; height: 100dvh; min-height: 0; }
+      body.in-call .conference-header { flex-wrap: nowrap; flex-direction: row; align-items: center; gap: 10px; min-height: 0;
+        padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left)); }
+      body.in-call .brand-text { display: none; }
+      body.in-call .brand-logo { width: 34px; height: 34px; }
+      body.in-call .call-info { order: 0; width: auto; flex: 1 1 auto; min-width: 0; flex-basis: auto; align-items: flex-start; text-align: left; }
+      body.in-call .call-title { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+      body.in-call .call-meta .meta-pill { display: none; }
+      body.in-call .header-actions { flex-direction: row; margin-left: 0; gap: 8px; flex: none; }
+      body.in-call .header-actions .btn-ghost { display: none; }
+      body.in-call .conference-body { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; gap: 0; }
+      body.in-call .video-stage { flex: 1; min-height: 0; border-radius: 0; border: none; padding: 8px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left)); gap: 6px; }
+      body.in-call .video-grid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 8px; }
+      body.in-call .video-grid:not(.stage-speaker):has(> .video-tile:only-child) .video-tile { width: min(100%, calc((100dvh - 150px) * 16 / 9)); }
+      body.in-call .controls-row { flex-direction: row; align-items: center; flex-wrap: nowrap; gap: 6px; overflow-x: auto; justify-content: safe center; scrollbar-width: none; padding: 2px 0 max(4px, env(safe-area-inset-bottom)); }
+      body.in-call .controls-row::-webkit-scrollbar { display: none; }
+      body.in-call .control-group { flex-wrap: nowrap; padding: 4px; gap: 2px; border-radius: 999px; flex: none; }
+      body.in-call .control-btn, body.in-call #panelToggleBtn, body.in-call .control-btn.danger { width: 44px; min-width: 0; height: 44px; padding: 0; border-radius: 50%; margin: 0; gap: 0; }
+      body.in-call .control-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+      body.in-call .control-btn.danger span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+      body.in-call #inviteBtn { display: none !important; }
+      body.in-call.is-host #raiseHandBtn { display: none !important; }
+      body.in-call #panelToggleBtn .panel-dot { top: 4px; right: 4px; }
+      body.in-call:not(.fs-mode) .side-panel { position: fixed; z-index: 60; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); height: auto; border-radius: 0; margin: 0;
+        background: #050e1c; border-left: 1px solid var(--border-gold); box-shadow: -20px 0 60px rgba(0,0,0,0.6);
+        padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) 12px; }
+      body.in-call:not(.fs-mode) .fs-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 2px 0 6px; font-weight: 700; color: var(--text-bright); font-size: 15px; }
+      body.in-call .lobby-toast { top: auto; bottom: 76px; left: 12px; right: 12px; }
+    }
+    @media (max-width: 400px) {
+      body.in-call #toggleSpeakerBtn, body.in-call #layoutBtn { display: none !important; }
+      body.in-call .control-btn, body.in-call #panelToggleBtn, body.in-call .control-btn.danger { width: 42px; height: 42px; }
+    }
+    @media (max-height: 520px) and (orientation: landscape) {
+      body.in-call .conference-header { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
+      body.in-call .brand-logo { width: 28px; height: 28px; }
+      body.in-call .header-actions .status-pill { display: none; }
     }
 
     /* ── Video overlay window ── */
@@ -1874,6 +1955,10 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
               <span>Raise Hand</span>
             </button>
+            <button class="control-btn" id="layoutBtn" type="button" aria-pressed="false">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="13" height="18" rx="2"/><rect x="18" y="3" width="3" height="5" rx="1"/><rect x="18" y="10" width="3" height="5" rx="1"/><rect x="18" y="17" width="3" height="4" rx="1"/></svg>
+              <span>Speaker view</span>
+            </button>
             <button class="control-btn" id="toggleFullscreenBtnControl">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
               <span>Fullscreen</span>
@@ -1948,7 +2033,10 @@
 
         <div class="panel-content" id="participantsPanel">
           <div class="panel-card">
-            <h4>Participants</h4>
+            <div class="p-head">
+              <h4>Participants</h4>
+              <button type="button" class="p-mute-all host-only" id="muteAllBtn" title="Mute everyone except you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/></svg>Mute all</button>
+            </div>
             <div class="participants-list" id="participantsList">
               <div class="empty-state">Participants will appear here when they join.</div>
             </div>
@@ -2700,6 +2788,44 @@
       const row = (state.attendanceRowsDeduped || []).find(r => r.participant_user_id === uid);
       return (row && row.participant_name) || 'Participant';
     }
+    // ── Classroom controls (host): pin for everyone, mute one, mute all (js/call-layout.js) ──
+    const classPinKey = () => `acnhsClassPin:${state.sessionCode || ''}`;
+    function pinForEveryone(uid) {
+      if (!state.isHost) return;
+      const pin = uid && uid !== ACNHSStage.pinned() ? uid : null;
+      ACNHSStage.setPinned(pin);
+      try { pin ? sessionStorage.setItem(classPinKey(), pin) : sessionStorage.removeItem(classPinKey()); } catch (_) { /* storage blocked */ }
+      ACNHSStage.send(state.livekitRoom, { type: 'state', pin });
+      renderAttendance();
+      showNotice(pin ? `${pin === user.id ? 'You are' : participantName(pin) + ' is'} pinned for everyone.` : 'Unpinned — the active speaker is shown again.');
+    }
+    function muteParticipant(uid) {
+      if (!state.isHost || !uid) return;
+      ACNHSStage.send(state.livekitRoom, { type: 'mute', targets: [uid] });
+      showNotice(`Muted ${participantName(uid)}.`);
+    }
+    function muteEveryone() {
+      if (!state.isHost) return;
+      ACNHSStage.send(state.livekitRoom, { type: 'mute', targets: 'all' });
+      showNotice('Everyone else is muted. Students can unmute themselves to speak.');
+    }
+    document.addEventListener('click', (e) => {
+      const pin = e.target.closest('[data-pin-uid]');
+      const mute = e.target.closest('[data-mute-uid]');
+      if (pin) { e.preventDefault(); e.stopPropagation(); pinForEveryone(pin.dataset.pinUid); }
+      else if (mute) { e.preventDefault(); e.stopPropagation(); muteParticipant(mute.dataset.muteUid); }
+      else if (e.target.closest('#muteAllBtn')) muteEveryone();
+      else if (e.target.closest('#layoutBtn')) { ACNHSStage.setViewMode(ACNHSStage.viewMode() === 'grid' ? 'speaker' : 'grid'); updateLayoutBtn(); }
+    });
+    function updateLayoutBtn() {
+      const b = document.getElementById('layoutBtn');
+      if (!b) return;
+      const grid = ACNHSStage.viewMode() === 'grid';
+      b.querySelector('span').textContent = grid ? 'Grid view' : 'Speaker view';
+      b.title = grid ? 'Everyone the same size — switch to speaker view' : 'The person speaking is shown large — switch to grid view';
+      b.setAttribute('aria-pressed', String(grid));
+    }
+
     function openParticipantOverlay(uid, name) {
       if (!state.isHost || !uid || uid === user.id) return;
       openOverlayWindow({ uid, name: name || participantName(uid) });
@@ -2953,6 +3079,15 @@
       }, { passive: false });
     }
     setupOverlayInteractions();
+    ACNHSStage.init({
+      grid: dom.videoGrid,
+      getRoom: () => state.livekitRoom,
+      localUid: () => user.id,
+      localMicOn: () => !!state.media.mic,
+      // for people who are not the host: the host is shown until someone else speaks
+      defaultDominant: () => (state.isHost ? null : state._hostId),
+    });
+    updateLayoutBtn();
 
     dom.raiseHandBtn.addEventListener('click', () => toggleMedia('handRaised'));
 
@@ -3304,6 +3439,8 @@
       state.callStatus = status;
       // The layout follows the call: a start/join screen before, the classroom during (see the "Layout" CSS)
       document.body.dataset.call = status;
+      document.body.classList.toggle('in-call', !['idle', 'ended'].includes(status));
+      if (status === 'live' && window.matchMedia('(max-width: 1024px), (max-height: 520px)').matches && !document.body.classList.contains('fs-mode')) { document.body.classList.add('panel-closed'); updatePanelBtns(); }
       if (['idle', 'ended', 'failed'].includes(status) && document.body.classList.contains('fs-mode')) { setFocusMode(false); exitBrowserFullscreen(); }
       const statusMap = {
         idle: { text: 'Idle', color: 'var(--warning)', message: 'Ready' },
@@ -3651,6 +3788,9 @@
               <div style="font-size:11px;color:var(--text-muted);">${row.participant_email || ''}</div>
             </div>
             <span class="p-item-end">
+              <span class="p-mic" data-mic-uid="${escapeHtml(row.participant_user_id || '')}" title="Microphone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line class="p-mic-slash" x1="2" y1="2" x2="22" y2="22"/></svg>
+                ${state.isHost && row.participant_user_id && row.participant_user_id !== user.id ? `<button type="button" class="p-mute-btn" data-mute-uid="${escapeHtml(row.participant_user_id)}">Mute</button>` : ''}</span>
+              ${state.isHost && row.participant_user_id ? `<button type="button" class="p-ovl-btn${ACNHSStage.pinned() === row.participant_user_id ? ' on' : ''}" data-pin-uid="${escapeHtml(row.participant_user_id)}" title="Show this person large on every screen">${ACNHSStage.pinned() === row.participant_user_id ? 'Unpin' : 'Pin'}</button>` : ''}
               ${state.isHost && row.participant_user_id && row.participant_user_id !== user.id ? `<button type="button" class="p-ovl-btn${participantOverlays[row.participant_user_id] ? ' on' : ''}" data-ovl-uid="${escapeHtml(row.participant_user_id)}" data-ovl-name="${escapeHtml(row.participant_name || 'Participant')}" title="Name banner / logo on this person's video">${participantOverlays[row.participant_user_id] ? 'Overlay on' : 'Overlay'}</button>` : ''}
               <span class="role-badge ${roleClass}">${escapeHtml(row.participant_role || 'Student')}</span>
             </span>
@@ -3738,7 +3878,11 @@
         return `
           <div class="video-tile" data-uid="${escapeHtml(uid)}" ${isLocal ? 'id="localVideoTile"' : ''}>
             <div class="tile-status"><span></span>${statusText}</div>
-            ${state.isHost && !isLocal && uid ? `<button type="button" class="tile-ovl-btn" data-ovl-uid="${escapeHtml(uid)}" data-ovl-name="${escapeHtml(row.participant_name || 'Participant')}" title="Add a name banner / logo to ${escapeHtml(row.participant_name || 'this participant')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span>${participantOverlays[uid] ? 'Edit overlay' : 'Overlay'}</span></button>` : ''}
+            ${state.isHost && uid ? `<div class="tile-tools">
+              <button type="button" class="tile-tool${ACNHSStage.pinned() === uid ? ' on' : ''}" data-pin-uid="${escapeHtml(uid)}" title="${ACNHSStage.pinned() === uid ? 'Unpin for everyone' : 'Pin for everyone — shown large on every screen'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76V6h6v4.76l2 3.24H7z"/><path d="M8 2h8"/></svg><span>${ACNHSStage.pinned() === uid ? 'Unpin' : 'Pin'}</span></button>
+              ${!isLocal ? `<button type="button" class="tile-tool tile-mute" data-mute-uid="${escapeHtml(uid)}" title="Mute ${escapeHtml(row.participant_name || 'this participant')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/></svg><span>Mute</span></button>
+              <button type="button" class="tile-tool" data-ovl-uid="${escapeHtml(uid)}" data-ovl-name="${escapeHtml(row.participant_name || 'Participant')}" title="Add a name banner / logo to ${escapeHtml(row.participant_name || 'this participant')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span>${participantOverlays[uid] ? 'Edit overlay' : 'Overlay'}</span></button>` : ''}
+            </div>` : ''}
             <div class="video-avatar" ${avatarStyle}>${escapeHtml(initials)}</div>
             <div class="tile-name-bar">
               <div class="tile-name">${displayName}</div>
@@ -3964,6 +4108,15 @@
         const row = state.attendanceRowsDeduped.find(r => r.participant_user_id === participant.identity);
         if (row?.participant_name) showJoinToast(`${row.participant_name} joined`);
         if (state.isHost && Object.keys(participantOverlays).length) setTimeout(() => publishParticipantOverlays(participant.identity), 1500);
+        if (state.isHost && ACNHSStage.pinned()) setTimeout(() => ACNHSStage.send(room, { type: 'state', pin: ACNHSStage.pinned() }, participant.identity), 1500);
+      });
+      // Pin / mute from the host (js/call-layout.js); only the session's host is obeyed
+      ACNHSStage.listen(room, {
+        isHost: async (identity) => !state.isHost && identity === await sessionHostId(),
+        onMuteMe: () => {
+          if (state.media.mic) toggleMedia('mic');
+          showNotice('The host muted your microphone. Unmute when you need to speak.');
+        },
       });
       // Overlays the host put on participants (accepted only from the session's host)
       if (typeof room.registerTextStreamHandler === 'function') {
@@ -3983,6 +4136,12 @@
         if (state.isHost) {
           restoreParticipantOverlays();
           if (Object.keys(participantOverlays).length) setTimeout(() => publishParticipantOverlays(), 1500);
+          let pin = null;
+          try { pin = sessionStorage.getItem(classPinKey()) || null; } catch (_) { /* storage blocked */ }
+          ACNHSStage.setPinned(pin);
+          if (pin) setTimeout(() => ACNHSStage.send(room, { type: 'state', pin }), 1500);
+        } else {
+          sessionHostId().then(() => ACNHSStage.refresh());
         }
       } catch (e) {
         console.error('[LiveKit] Connect error:', e.message);
@@ -4001,6 +4160,12 @@
         if (audioTrack) {
           await room.localParticipant.publishTrack(audioTrack, { source: LivekitClient.Track.Source.Microphone });
         }
+        // Tracks start disabled when the mic/camera is off; say so to LiveKit so everyone's indicators are right
+        const S = LivekitClient.Track.Source;
+        const micPub = room.localParticipant.getTrackPublication(S.Microphone);
+        if (micPub && !state.media.mic) await micPub.mute().catch(() => {});
+        const camPub = room.localParticipant.getTrackPublication(S.Camera);
+        if (camPub && !state.media.camera) await camPub.mute().catch(() => {});
       }
 
       // A microphone or camera that stops (unplugged headset, another app took it): tell the person instead of going silent
@@ -4678,7 +4843,18 @@
       switchPanel(tab);
       setFullscreenDrawer(true);
     });
-    document.getElementById('fsDrawerClose')?.addEventListener('click', () => setFullscreenDrawer(false));
+    document.getElementById('fsDrawerClose')?.addEventListener('click', () => {
+      if (document.body.classList.contains('fs-mode')) { setFullscreenDrawer(false); return; }
+      document.body.classList.add('panel-closed');   // phone / tablet drawer
+      updatePanelBtns();
+    });
+    // Phones and tablets: the side panel is a drawer, closed until "Chat & People" is tapped
+    const compactLayout = window.matchMedia('(max-width: 1024px), (max-height: 520px)');
+    compactLayout.addEventListener?.('change', (e) => {
+      if (e.matches && document.body.classList.contains('in-call')) document.body.classList.add('panel-closed');
+      updatePanelBtns();
+    });
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)) document.body.classList.add('no-screen-share');
 
     function startTimer() {
       stopTimer();
@@ -5229,6 +5405,9 @@
     let _speakingTick = null;
 
     function attachSpeakingDetection(uid, stream) {
+      // The speaking ring and the active speaker now come from LiveKit's voice activity (js/call-layout.js)
+      return;
+      // eslint-disable-next-line no-unreachable
       if (!stream?.getAudioTracks().length) return;
       detachSpeakingDetection(uid);
       try {
