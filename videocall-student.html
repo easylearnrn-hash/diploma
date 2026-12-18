@@ -7,8 +7,8 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
-  <script src="js/participant-overlay.js"></script>
-  <script src="js/call-layout.js"></script>
+  <script src="js/participant-overlay.js?v=20261218c"></script>
+  <script src="js/call-layout.js?v=20261218c"></script>
   <style>
     .hidden { display: none !important; }
 
@@ -1133,6 +1133,16 @@
     }
 
     // ── Media toggles ─────────────────────────────────────────────
+    // The instructor lowered this student's hand (arrives over LiveKit and over the class channel; whichever is first)
+    function handLoweredByInstructor() {
+      if (!state.media.hand) return;
+      state.media.hand = false;
+      logActivity('hand_lowered');
+      ACNHSStage.setHand(user.id, false);
+      updateMediaButtons();
+      showNotice('Your instructor lowered your hand.');
+    }
+
     async function toggleMedia(key) {
       if (key === 'camera') {
         if (!state.localStream) return;
@@ -1435,13 +1445,7 @@
       ACNHSStage.listen(room, {
         onWarn: () => showWarning(),
         onRemove: (msg) => removedFromClass(!!msg.block),
-        onLowerMe: () => {
-          if (!state.media.hand) return;
-          state.media.hand = false;
-          logActivity('hand_lowered');
-          updateMediaButtons();
-          showNotice('Your instructor lowered your hand.');
-        },
+        onLowerMe: () => handLoweredByInstructor(),
         isHost: async (identity) => identity === await sessionHostId(),
         onMuteMe: () => {
           if (state.media.mic) toggleMedia('mic');
@@ -1512,7 +1516,8 @@
 
         state.broadcastChannel.on('broadcast', { event: 'hand-status' }, payload => {
           const msg = payload.payload;
-          if (!msg || !msg.userId || msg.userId === user.id) return;
+          if (!msg || !msg.userId) return;
+          if (msg.userId === user.id) { if (!msg.raised) handLoweredByInstructor(); return; }
           ACNHSStage.setHand(msg.userId, !!msg.raised);
         });
 

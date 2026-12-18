@@ -10,8 +10,8 @@
   <link rel="shortcut icon" href="favicon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700;800;900&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="js/acnhs-logo-base64.js"></script>
-  <script src="js/participant-overlay.js"></script>
-  <script src="js/call-layout.js"></script>
+  <script src="js/participant-overlay.js?v=20261218c"></script>
+  <script src="js/call-layout.js?v=20261218c"></script>
   <style>
     /* Global utility — used to hide admin-only elements from students */
     .hidden { display: none !important; }
@@ -4349,13 +4349,7 @@
         },
         onWarn: () => showNotice('⚠️ You have received a warning from your instructor.'),
         onRemove: () => { leaveSession(); showNotice('You have been removed from this class by the meeting administrator or instructor.'); },
-        onLowerMe: () => {
-          if (!state.media.handRaised) return;
-          state.media.handRaised = false;
-          logActivity('hand_lowered');
-          updateMediaButtons();
-          showNotice('The host lowered your hand.');
-        },
+        onLowerMe: () => handLoweredByInstructor(),
       });
       // Overlays the host put on participants (accepted only from the session's host)
       if (typeof room.registerTextStreamHandler === 'function') {
@@ -4431,7 +4425,8 @@
 
         state.broadcastChannel.on('broadcast', { event: 'hand-status' }, payload => {
           const msg = payload.payload;
-          if (!msg || !msg.userId || msg.userId === user.id) return;
+          if (!msg || !msg.userId) return;
+          if (msg.userId === user.id) { if (!msg.raised) handLoweredByInstructor(); return; }
           ACNHSStage.setHand(msg.userId, !!msg.raised);
         });
 
@@ -5507,6 +5502,16 @@
       state.media.mic = false;
       state.media.screen = false;
       updateMediaButtons();
+    }
+
+    // Someone teaching lowered this participant's hand (over LiveKit and over the class channel; whichever is first)
+    function handLoweredByInstructor() {
+      if (!state.media.handRaised) return;
+      state.media.handRaised = false;
+      logActivity('hand_lowered');
+      ACNHSStage.setHand(user.id, false);
+      updateMediaButtons();
+      showNotice('Your hand was lowered by the instructor.');
     }
 
     async function toggleMedia(key) {

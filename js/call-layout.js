@@ -13,7 +13,7 @@
 //    separate audio elements (with a "Tap to turn on sound" button when the browser blocks it), paused videos are
 //    restarted, failed subscriptions retried, the received quality follows the tile size
 // Host commands (pin, mute, warn, remove) travel over LiveKit (topic TOPIC) and are obeyed only when LiveKit says the
-// session host sent them; raised hands are accepted from anyone (LiveKit tells who raised it).
+// session host sent them; raising a hand, and an instructor / admin lowering one, are accepted from anyone (LiveKit tells who).
 (function () {
   const TOPIC = 'acnhs-classroom';
   const MIN_TALK = 300;   // must talk this long (ms) before taking the stage
@@ -576,6 +576,13 @@
         const from = info ? String(info.identity) : '';
         if (!from) return;
         if (msg.type === 'hand') { setHand(from, !!msg.raised); return; }
+        // lowering a hand is accepted from any instructor / admin in the class (not only the session's creator)
+        if (msg.type === 'lower') {
+          const targets = Array.isArray(msg.targets) ? msg.targets.map(String) : [];
+          targets.forEach((t) => setHand(t, false));
+          if (targets.includes(localUid()) && handlers.onLowerMe) handlers.onLowerMe(msg);
+          return;
+        }
         if (!(await handlers.isHost(from))) return;
         const me = localUid();
         const forMe = msg.targets === 'all' ? from !== me : Array.isArray(msg.targets) && msg.targets.map(String).includes(me);
@@ -588,10 +595,6 @@
           if (forMe && handlers.onWarn) handlers.onWarn(msg);
         } else if (msg.type === 'remove') {
           if (forMe && handlers.onRemove) handlers.onRemove(msg);
-        } else if (msg.type === 'lower') {
-          // the host lowered someone's hand: clear it on every screen; that person's page resets its button
-          if (Array.isArray(msg.targets)) msg.targets.forEach((t) => setHand(t, false));
-          if (forMe && handlers.onLowerMe) handlers.onLowerMe(msg);
         }
       } catch (e) { console.warn('[classroom] receive failed', e); }
     });
