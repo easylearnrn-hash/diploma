@@ -69,16 +69,17 @@
     .tile-mic svg { width: 14px; height: 14px; }
     .tile-mic[hidden], .tile-pin[hidden], .tile-hand[hidden] { display: none !important; }
     .tile-camoff { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; box-sizing: border-box;
-      padding: 6% 6% 13%; pointer-events: none; border-radius: inherit; overflow: hidden;
+      padding: 11%; pointer-events: none; border-radius: inherit; overflow: hidden;
       background: radial-gradient(120% 95% at 50% 32%, #14335f 0%, #0a1d38 48%, #050f1f 100%); }
     .tile-camoff[hidden] { display: none !important; }
     .tile-camoff img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; user-select: none; }
     .tile-camoff.is-photo img { border-radius: 8px; border: 2px solid rgba(201,168,76,0.62); background: #0b1a30;
       box-shadow: 0 12px 30px rgba(0,0,0,0.55), 0 0 0 5px rgba(201,168,76,0.08); }
     .tile-camoff.is-custom img { border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,0.5); }
-    .tile-camoff.is-logo { padding: 11% 12% 17%; }
+    .tile-camoff.is-logo { padding: 13%; }
     .tile-camoff.is-logo img { filter: drop-shadow(0 0 22px rgba(201,168,76,0.28)); }
-    .video-tile.stage-small .tile-camoff { padding: 5% 5% 15%; }
+    .video-tile.stage-small .tile-camoff { padding: 9%; }
+    .video-tile.stage-small .tile-camoff.is-logo { padding: 11%; }
     .video-tile.stage-small .tile-camoff.is-photo img { border-width: 1.5px; border-radius: 6px; box-shadow: 0 6px 16px rgba(0,0,0,0.5); }
     .ptt-pill { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 1200; display: inline-flex; align-items: center; gap: 8px;
       padding: 8px 16px; border-radius: 999px; background: rgba(22,163,74,0.95); color: #fff; font: 600 13px Inter, system-ui, sans-serif;
