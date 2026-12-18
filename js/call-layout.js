@@ -2,9 +2,10 @@
 //  • active speaker for everyone, the meeting creator included: LiveKit's voice-activity detection (server-side, not
 //    "is the mic on") with light hysteresis — a new voice takes the stage after ~0.3 s, but only once the current speaker
 //    has paused, so short interjections and background noise do not make the layout jump
-//  • layout: every tile is positioned absolutely (speaker view: one large tile + a strip; grid view: equal tiles) and
-//    only its position/size changes, briefly animated. Tiles are never moved in the DOM, so videos keep playing (iOS
-//    Safari pauses a video that is moved)
+//  • layout: every tile is positioned absolutely and only its position/size changes, briefly animated (tiles are never
+//    moved in the DOM, so videos keep playing — iOS Safari pauses a moved video). Speaker view: the speaker large with
+//    five tiles beside it and everyone else in a scrolling grid below; Gallery view: everyone, sized to fit, scrolling
+//    when there are many. Nobody is ever hidden; tiles scrolled out of sight stop receiving video (bandwidth / CPU)
 //  • global pin from the host overrides the active speaker on every screen
 //  • badges: crossed-out mic, pinned, raised hand; placeholder initials only while no video frames arrive
 //  • media upkeep: remote video stays muted (always allowed to autoplay on iOS / Android), sound plays through
@@ -34,16 +35,20 @@
   const PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76V6h6v4.76l2 3.24H7z"/><path d="M8 2h8"/></svg>';
 
   const CSS = `
-    .video-grid.stage-abs { position: relative !important; display: block !important; overflow: hidden !important; min-height: 180px; }
+    .video-grid.stage-abs { position: relative !important; display: block !important; min-height: 180px; }
     .video-grid.stage-abs > .video-tile { position: absolute !important; margin: 0 !important; aspect-ratio: auto !important; transform: none !important;
       max-width: none !important; min-width: 0 !important; min-height: 0 !important; box-sizing: border-box;
       transition: left .14s ease-out, top .14s ease-out, width .14s ease-out, height .14s ease-out, box-shadow .15s ease, border-color .15s ease !important; }
     .video-grid.stage-abs > .video-tile.stage-new { transition: none !important; }
     .video-grid.stage-abs > .video-tile.stage-off { visibility: hidden !important; pointer-events: none; }
     .video-grid.stage-abs > .video-tile > video { transition: opacity .15s ease; }
-    .stage-more { position: absolute; z-index: 5; display: flex; align-items: center; justify-content: center; border-radius: 12px; box-sizing: border-box;
-      background: rgba(4,14,28,0.88); border: 1px solid rgba(255,255,255,0.1); color: #f1e3bc; font: 600 13px Inter, system-ui, sans-serif; pointer-events: none; }
-    .stage-more[hidden] { display: none; }
+    .video-grid.stage-abs { overflow-y: auto !important; overflow-x: hidden !important; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(201,168,76,0.35) transparent; }
+    .stage-spacer { position: absolute; left: 0; width: 1px; height: 1px; pointer-events: none; visibility: hidden; }
+    .stage-hint { position: absolute; z-index: 30; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; min-height: 36px;
+      border-radius: 999px; border: 1px solid rgba(201,168,76,0.5); background: rgba(6,18,34,0.94); color: #f1e3bc; font: 600 12.5px Inter, system-ui, sans-serif;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5); cursor: pointer; white-space: nowrap; }
+    .stage-hint:hover { background: rgba(201,168,76,0.22); }
+    .stage-hint[hidden] { display: none; }
     .video-tile.stage-small .tile-role { display: none; }
     .video-tile.stage-small .tile-name { font-size: 11px; }
     .video-tile.stage-small .video-avatar { font-size: 18px; }
@@ -131,8 +136,81 @@
   }
 
   // ── Geometry ──
+  // Speaker view: the dominant video with up to FEATURED tiles beside it (below it on narrow / portrait screens), then
+  // everyone else in a grid underneath that scrolls. Gallery view: everyone the same size, as large as fits; when that
+  // would be too small the gallery keeps a readable size and scrolls. No participant is ever left out.
+  const FEATURED = 5;
+  let featured = [];   // uids in the strip next to the speaker (kept stable; a newly active person replaces the quietest)
   const fit = (aw, ah) => { let w = Math.max(0, aw), h = w * 9 / 16; if (h > ah) { h = Math.max(0, ah); w = h * 16 / 9; } return { w, h }; };
-  function gridRects(tiles, W, H, gap) {
+  const activity = (uid) => Math.max((talk.get(uid) || {}).last || 0, hands.get(uid) || 0);
+  function pickFeatured(others, max) {
+    const now = performance.now();
+    const uids = others.map((t) => t.dataset.uid);
+    featured = featured.filter((u) => uids.includes(u));
+    const rest = uids.filter((u) => !featured.includes(u)).sort((a, b) => activity(b) - activity(a));
+    if (featured.length > max) featured = featured.slice(0, max);
+    while (featured.length < max && rest.length) featured.push(rest.shift());
+    for (const u of rest) {
+      const a = activity(u);
+      if (!a || now - a > 3000) break;
+      let wi = -1, wa = Infinity;
+      featured.forEach((f, i) => { const x = activity(f); if (x < wa) { wa = x; wi = i; } });
+      if (wi < 0 || a <= wa + 1500) break;
+      featured[wi] = u;
+    }
+    return featured.map((u) => others.find((t) => t.dataset.uid === u)).filter(Boolean);
+  }
+  function gridBelow(out, list, W, y, gap) {
+    if (!list.length) return y;
+    const target = W < 520 ? (W - gap) / 2 : W < 900 ? 170 : 210;
+    const c = Math.max(2, Math.floor((W + gap) / (target + gap)));
+    const w = (W - gap * (c - 1)) / c, h = w * 9 / 16;
+    const rows = Math.ceil(list.length / c);
+    list.forEach((t, i) => {
+      const row = Math.floor(i / c), col = i % c;
+      const inRow = row === rows - 1 ? list.length - c * (rows - 1) : c;
+      const x0 = (W - (inRow * w + (inRow - 1) * gap)) / 2;
+      out.set(t, { x: x0 + col * (w + gap), y: y + row * (h + gap), w, h });
+    });
+    return y + rows * (h + gap) - gap;
+  }
+  function speakerLayout(tiles, dom, W, H, gap) {
+    const out = new Map();
+    const others = tiles.filter((t) => t !== dom);
+    const narrow = W < 700 || W < H * 1.15;
+    // five beside the speaker, fewer when the screen is short (each keeps at least ~76 px of height)
+    const topGuess = others.length > FEATURED ? Math.max(220, Math.round(H * 0.8)) : H;
+    const feat = pickFeatured(others, narrow ? FEATURED : Math.max(1, Math.min(FEATURED, Math.floor((topGuess + gap) / (76 + gap)))));
+    let rest = others.filter((t) => !feat.includes(t));
+    let below;
+    if (!narrow) {
+      // main + strip of up to five on the right; when more people are here, the grid below peeks into view
+      const top = rest.length ? Math.max(220, Math.round(H * 0.8)) : H;
+      let tw = 0;
+      if (feat.length) {
+        const k = feat.length;
+        const stripW = Math.max(140, Math.min(W * 0.2, 280));
+        const th = Math.min(stripW * 9 / 16, (top - gap * (k - 1)) / k);
+        tw = th * 16 / 9;
+        const y0 = (top - (k * th + (k - 1) * gap)) / 2;
+        feat.forEach((t, i) => out.set(t, { x: W - tw, y: y0 + i * (th + gap), w: tw, h: th }));
+      }
+      const mainW = W - (tw ? tw + gap : 0);
+      const m = fit(mainW, top);
+      out.set(dom, { x: (mainW - m.w) / 2, y: (top - m.h) / 2, w: m.w, h: m.h });
+      below = top + gap * 2;
+    } else {
+      // phones / portrait: the speaker across the width, everyone else in two or three columns below
+      let mw, mh;
+      if (H > W) { mw = W; mh = Math.min(W * 0.9, H * 0.6); } else { const m = fit(W, H * 0.72); mw = m.w; mh = m.h; }
+      out.set(dom, { x: (W - mw) / 2, y: 0, w: mw, h: mh });
+      below = mh + gap;
+      rest = feat.concat(rest);
+    }
+    const end = gridBelow(out, rest, W, below, gap);
+    return { out, contentH: rest.length ? end : (narrow ? below - gap : H), restStart: rest.length && !narrow ? below : null, restCount: !narrow ? rest.length : 0 };
+  }
+  function galleryLayout(tiles, W, H, gap) {
     const out = new Map(), n = tiles.length;
     let best = null;
     for (let c = 1; c <= n; c++) {
@@ -140,52 +218,22 @@
       const s = fit((W - gap * (c - 1)) / c, (H - gap * (r - 1)) / r);
       if (!best || s.w > best.w + 0.5) best = { c, r, w: s.w, h: s.h };
     }
+    // everyone fits on screen while tiles stay readable (~120 px; three columns on phones); beyond that it scrolls
+    const minW = W < 520 ? (W - gap * 2) / 3 : 120;
+    if (n > 1 && best.w < minW) {
+      const c = Math.max(1, Math.floor((W + gap) / (minW + gap)));
+      const w = (W - gap * (c - 1)) / c, h = w * 9 / 16, r = Math.ceil(n / c);
+      best = { c, r, w, h };
+    }
     const blockH = best.r * best.h + (best.r - 1) * gap;
+    const y0 = Math.max(0, (H - blockH) / 2);
     tiles.forEach((t, i) => {
       const row = Math.floor(i / best.c), col = i % best.c;
       const inRow = row === best.r - 1 ? n - best.c * (best.r - 1) : best.c;
       const rowW = inRow * best.w + (inRow - 1) * gap;
-      out.set(t, { x: (W - rowW) / 2 + col * (best.w + gap), y: (H - blockH) / 2 + row * (best.h + gap), w: best.w, h: best.h });
+      out.set(t, { x: (W - rowW) / 2 + col * (best.w + gap), y: y0 + row * (best.h + gap), w: best.w, h: best.h });
     });
-    return { out, more: null };
-  }
-  function speakerRects(tiles, dom, W, H, gap) {
-    const out = new Map();
-    const others = tiles.filter((t) => t !== dom);
-    const m = others.length;
-    let more = null;
-    if (W >= H * 1.15) {
-      // strip on the right
-      const stripW = Math.max(120, Math.min(W * 0.2, 260));
-      let th = Math.min(stripW * 9 / 16, (H - gap * (m - 1)) / m), show = m;
-      if (th < 50) { th = 50; show = Math.max(1, Math.floor((H + gap) / (th + gap))); }
-      const tw = th * 16 / 9;
-      const slots = Math.min(show, m);
-      const y0 = (H - (slots * th + (slots - 1) * gap)) / 2;
-      const visible = show < m ? others.slice(0, show - 1) : others;
-      visible.forEach((t, i) => out.set(t, { x: W - tw, y: y0 + i * (th + gap), w: tw, h: th }));
-      if (show < m) more = { x: W - tw, y: y0 + (show - 1) * (th + gap), w: tw, h: th, n: m - (show - 1) };
-      const main = fit(W - tw - gap, H);
-      out.set(dom, { x: (W - tw - gap - main.w) / 2, y: (H - main.h) / 2, w: main.w, h: main.h });
-    } else {
-      // strip along the bottom
-      let th = Math.max(58, Math.min(H * 0.18, 140)), tw = th * 16 / 9, show = m;
-      if (m * tw + (m - 1) * gap > W) {
-        tw = (W - gap * (m - 1)) / m; th = tw * 9 / 16;
-        if (tw < 96) { tw = 96; th = tw * 9 / 16; show = Math.max(1, Math.floor((W + gap) / (tw + gap))); }
-      }
-      const slots = Math.min(show, m);
-      const x0 = (W - (slots * tw + (slots - 1) * gap)) / 2;
-      const visible = show < m ? others.slice(0, show - 1) : others;
-      visible.forEach((t, i) => out.set(t, { x: x0 + i * (tw + gap), y: H - th, w: tw, h: th }));
-      if (show < m) more = { x: x0 + (show - 1) * (tw + gap), y: H - th, w: tw, h: th, n: m - (show - 1) };
-      // portrait phone: the speaker may be up to square (the picture is cropped at the sides) so it fills the screen
-      const availH = H - th - gap;
-      const main = fit(W, availH);
-      if (H > W) { main.w = W; main.h = Math.min(availH, W); }
-      out.set(dom, { x: (W - main.w) / 2, y: (availH - main.h) / 2, w: main.w, h: main.h });
-    }
-    return { out, more };
+    return { out, contentH: y0 + blockH, restStart: null, restCount: 0 };
   }
 
   function setBox(t, r, padL, padT) {
@@ -201,13 +249,39 @@
     if (!prev) requestAnimationFrame(() => requestAnimationFrame(() => t.classList.remove('stage-new')));
   }
 
-  function videoQuality(pub, w) {
+  // Received video: off for tiles scrolled out of sight (no download, no decoding), quality by tile size for the rest
+  function videoFeed(pub, w, visible) {
+    if (!pub || pub.kind !== 'video') return;
+    if (typeof pub.setEnabled === 'function' && pub._acnhsOn !== visible) {
+      pub._acnhsOn = visible;
+      try { pub.setEnabled(visible); } catch (_) { /* not subscribed yet */ }
+    }
     const VQ = LK() && LK().VideoQuality;
-    if (!VQ || !pub || typeof pub.setVideoQuality !== 'function') return;
+    if (!visible || !VQ || typeof pub.setVideoQuality !== 'function') return;
     const q = w >= 520 ? VQ.HIGH : w >= 250 ? VQ.MEDIUM : VQ.LOW;
     if (pub._acnhsQ === q) return;
     pub._acnhsQ = q;
     try { pub.setVideoQuality(q); } catch (_) { /* not subscribed yet */ }
+  }
+
+  let lastRest = { start: null, count: 0 };
+  function scrollHint(grid, show, count) {
+    const host = grid.parentElement;
+    if (!host) return;
+    let hint = host.querySelector(':scope > .stage-hint');
+    if (!show) { if (hint) hint.hidden = true; return; }
+    if (!hint) {
+      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+      hint = document.createElement('button');
+      hint.type = 'button';
+      hint.className = 'stage-hint';
+      hint.addEventListener('click', () => { if (lastRest.start != null) grid.scrollTo({ top: lastRest.start, behavior: 'smooth' }); });
+      host.appendChild(hint);
+    }
+    hint.hidden = false;
+    hint.textContent = `↓  ${count} more ${count === 1 ? 'participant' : 'participants'}`;
+    hint.style.left = `${grid.offsetLeft + grid.offsetWidth / 2}px`;
+    hint.style.top = `${grid.offsetTop + grid.clientHeight - 44}px`;
   }
 
   function apply() {
@@ -233,22 +307,25 @@
     const W = grid.clientWidth - padL - (parseFloat(cs.paddingRight) || 0);
     const H = grid.clientHeight - padT - (parseFloat(cs.paddingBottom) || 0);
     const gap = W < 600 ? 6 : 8;
-    const shown = tiles.filter((t) => getComputedStyle(t).display !== 'none');
-    const { out, more } = W > 40 && H > 40 && shown.length
-      ? (domTile ? speakerRects(shown, domTile, W, H, gap) : gridRects(shown, W, H, gap))
-      : { out: new Map(), more: null };
-    let chip = grid.querySelector(':scope > .stage-more');
-    if (more) {
-      if (!chip) { chip = document.createElement('div'); chip.className = 'stage-more'; grid.appendChild(chip); }
-      chip.hidden = false;
-      chip.textContent = `+${more.n} more`;
-      Object.assign(chip.style, { left: Math.round(more.x + padL) + 'px', top: Math.round(more.y + padT) + 'px', width: Math.round(more.w) + 'px', height: Math.round(more.h) + 'px' });
-    } else if (chip) chip.hidden = true;
+    const shown = tiles.filter((t) => t.style.display !== 'none');
+    // the pinned / speaking person leads the gallery too, so they are never off screen
+    const galleryOrder = domTile && viewMode !== 'speaker' ? [domTile].concat(shown.filter((t) => t !== domTile)) : shown;
+    const L = W > 40 && H > 40 && shown.length
+      ? (domTile && viewMode === 'speaker' ? speakerLayout(shown, domTile, W, H, gap) : galleryLayout(galleryOrder, W, H, gap))
+      : { out: new Map(), contentH: 0, restStart: null, restCount: 0 };
+    lastRest = { start: L.restStart, count: L.restCount };
+    // the scroll height follows the content (absolute tiles alone do not always extend it)
+    let spacer = grid.querySelector(':scope > .stage-spacer');
+    if (!spacer) { spacer = document.createElement('div'); spacer.className = 'stage-spacer'; spacer.setAttribute('aria-hidden', 'true'); grid.appendChild(spacer); }
+    spacer.style.top = `${Math.round(padT + Math.max(L.contentH, 0))}px`;
+    if (L.contentH <= H + 1 && grid.scrollTop) grid.scrollTop = 0;
+    const scrollTop = grid.scrollTop;
+    scrollHint(grid, L.restCount > 0 && L.restStart != null && scrollTop < 40 && L.contentH > H + 20, L.restCount);
 
     const r = room();
     const now = performance.now();
     for (const t of tiles) {
-      const box = out.get(t);
+      const box = L.out.get(t);
       t.classList.toggle('stage-off', !box);
       if (box) { setBox(t, box, padL, padT); t.classList.toggle('stage-small', box.w < 250); }
       const uid = t.dataset.uid;
@@ -269,9 +346,11 @@
       const av = t.querySelector(':scope > .video-avatar');
       if (av) { const d = live ? 'none' : ''; if (av.style.display !== d) av.style.display = d; }
       if (v) { const o = live ? '1' : '0'; if (v.style.opacity !== o) v.style.opacity = o; }
-      // Received quality follows the tile size (small tiles do not need HD)
       const p = r && uid !== me && r.remoteParticipants && r.remoteParticipants.get(uid);
-      if (p) for (const pub of p.trackPublications.values()) if (pub.kind === 'video') videoQuality(pub, box ? box.w : 0);
+      if (p) {
+        const visible = !!box && box.y + box.h > scrollTop - 150 && box.y < scrollTop + H + 150;
+        for (const pub of p.trackPublications.values()) videoFeed(pub, box ? box.w : 0, visible);
+      }
     }
     document.querySelectorAll('[data-mic-uid]').forEach((el) => {
       const m = micState(el.dataset.micUid);
@@ -387,7 +466,7 @@
     uid = String(uid || '');
     if (!uid) return;
     const was = hands.has(uid);
-    if (raised) { if (!was) hands.set(uid, Date.now()); } else hands.delete(uid);
+    if (raised) { if (!was) hands.set(uid, performance.now()); } else hands.delete(uid);
     if (raised && !was && uid !== localUid() && cfg && cfg.chimeOnHand && cfg.chimeOnHand()) chime();
     if (raised !== was && cfg && cfg.onHand) cfg.onHand(uid, !!raised);
     schedule();
@@ -405,13 +484,17 @@
     // tiles added / removed by the page: place them before they are painted
     new MutationObserver(() => apply()).observe(cfg.grid, { childList: true });
     if (window.ResizeObserver) new ResizeObserver(schedule).observe(cfg.grid);
+    // scrolling the grid turns video on for tiles coming into view (and off for those leaving it)
+    cfg.grid.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
     window.addEventListener('orientationchange', schedule);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastUpkeep = 0; schedule(); } });
+    // voice activity every 100 ms; the layout right away when the speaker changes, otherwise every 250 ms
+    let lastApply = 0, lastDom = null;
     setInterval(() => {
       track();
-      apply();
       const n = Date.now();
+      if (speaker !== lastDom || n - lastApply >= 250) { lastDom = speaker; lastApply = n; apply(); }
       if (n - lastUpkeep > 2000) { lastUpkeep = n; upkeep(); }
     }, 100);
   }
