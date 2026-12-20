@@ -177,6 +177,14 @@
     const st = document.createElement('style');
     st.textContent = '#localVideoTile > video { transform: none !important; }';
     (document.head || document.documentElement).appendChild(st);
+    // her name banner and the ACNHS seal on her own tile, as the students see them on her picture
+    const ov = window.ACNHSOverlay;
+    if (ov && typeof ov.apply === 'function') {
+      const mine = { [INSTRUCTOR.id]: { title: INSTRUCTOR.banner.title, subtitle: INSTRUCTOR.banner.subtitle, align: 'right', logo: 'acnhs-seal', scale: 9, x: 3, y: 5 } };
+      const apply = ov.apply.bind(ov);
+      ov.apply = (map) => apply(Object.assign({}, map || {}, mine));
+      ov.apply(ov.get ? ov.get() : {});
+    }
   }
 
   // FILE_MODE: the clip plays in a video element laid over the tile's own (blank) video, shown only while the camera is on

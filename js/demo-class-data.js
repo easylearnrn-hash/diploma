@@ -19,7 +19,7 @@
   const SESSION_ID = 'demo-session-nurs201';
   const COURSE = 'NURS 201 — Fundamentals of Nursing';
   const instructor = { id: 'demo-instructor', name: 'Dr. Anahit Grigoryan', role: 'Instructor', email: 'a.grigoryan@acnhs.am',
-    video: 'instructor.mp4', banner: { title: 'Dr. Anahit Grigoryan', subtitle: 'Clinical Instructor · NURS 201' } };
+    video: 'instructor.mp4', banner: { title: 'Dr. Anahit Grigoryan', subtitle: 'Clinical Instructor · Nursing Fundamentals' } };
   const students = [
     ['demo-s01', 'Ani Petrosyan'], ['demo-s02', 'Davit Hakobyan'], ['demo-s03', 'Mariam Sargsyan'], ['demo-s04', 'Narek Avetisyan'],
     ['demo-s05', 'Tigran Harutyunyan'], ['demo-s06', 'Lilit Karapetyan'], ['demo-s07', 'Gor Manukyan'], ['demo-s08', 'Sona Mkrtchyan'],
@@ -138,7 +138,7 @@
   const preset = (n, name, title, subtitle, align) => ({ id: `demo-preset-${n}`, name, title, subtitle, title_align: align, logo: 'acnhs-seal',
     logo_scale: 9, logo_x: 3, logo_y: 5, created_at: iso(NOW - (30 - n) * 86400000), updated_at: iso(NOW - (30 - n) * 86400000) });
   T.video_overlay_presets = [
-    preset(1, 'Dr. Anahit Grigoryan', 'Dr. Anahit Grigoryan', 'Clinical Instructor · NURS 201', 'right'),
+    preset(1, 'Dr. Anahit Grigoryan', 'Dr. Anahit Grigoryan', 'Clinical Instructor · Nursing Fundamentals', 'right'),
     preset(2, 'Prof. Armen Hovsepyan', 'Prof. Armen Hovsepyan', 'Anatomy & Physiology', 'right'),
     preset(3, 'Narine Abrahamyan, RN', 'Narine Abrahamyan, RN', 'Skills Laboratory Coordinator', 'left'),
     preset(4, 'Guest lecture', 'Guest Lecture', 'Yerevan Medical Centre', 'center'),
