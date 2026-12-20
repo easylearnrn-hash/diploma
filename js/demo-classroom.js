@@ -749,9 +749,11 @@
     ['A student raises a hand', () => { const p = STUDENTS.find((x) => x.present && !sim.handUp.has(x.id)); if (p) { sim.raiseHand(p); caption(`${p.name} raised a hand — press “Lower” on the notice to call on them.`); } }],
     ['A student speaks', () => { const p = STUDENTS.filter((x) => x.present && x.cam)[Math.floor(Math.random() * 6)] || S(2); sim.setMic(p, true); sim.speak(p, 5000, () => sim.setMic(p, false)); caption(`${p.name} is speaking and becomes the main video.`); }],
     ['A student asks to join', () => {
-      const p = [VISITOR, ...STUDENTS].find((x) => !x.present && !T.video_call_lobby.some((r) => r.user_id === x.id && r.status === 'waiting'));
-      if (p) { sim.knock(p); caption(`${p.name} is waiting in the lobby — admit or decline from the notice or the Lobby tab.`); return; }
-      const q = S(9); sim.leave(q); later(1500, () => { sim.knock(q); caption(`${q.name} is waiting in the lobby — admit or decline from the notice or the Lobby tab.`); });
+      // every click: one more student waiting (someone not in the class, else a latecomer from the rest of the group)
+      const p = [VISITOR, ...STUDENTS, ...LATECOMERS].find((x) => !x.present && !waiting(x)) || latecomer();
+      sim.knock(p);
+      const n = T.video_call_lobby.filter((r) => r.status === 'waiting').length;
+      caption(`${p.name} is waiting in the lobby (${n} waiting) — admit or decline from the notice or the Lobby tab, or “Admit All”.`);
     }],
     ['Camera off / on', () => { const p = S(2); sim.setCam(p, !p.cam); caption(p.cam ? `${p.name}'s camera is on.` : `${p.name}'s camera is off — his ID photo shows.`); }],
     ['A student leaves / rejoins', () => { const p = S(10); if (p.present) { sim.leave(p); caption(`${p.name} left the class.`); } else { sim.join(p); caption(`${p.name} rejoined.`); } }],
@@ -759,6 +761,24 @@
     ['Open attendance history', () => { openHistory(); caption('The attendance report: today’s class and the past sessions, with join / leave times and every event.'); }],
   ];
   const ACTIONS = ROLE === 'instructor' ? INSTRUCTOR_ACTIONS : STUDENT_ACTIONS;
+  // Latecomers for the lobby: more (fictional) students of the group; they arrive with the camera off
+  const LATE_NAMES = ['Anush Grigoryan', 'Vahe Simonyan', 'Karine Hovhannisyan', 'Levon Martirosyan', 'Nare Ghazaryan', 'Samvel Danielyan',
+    'Elen Stepanyan', 'Artur Khachatryan', 'Milena Vardanyan', 'Erik Mnatsakanyan', 'Hasmik Zakaryan', 'Ruben Galstyan',
+    'Tatev Asatryan', 'Mher Torosyan', 'Anahit Melkonyan', 'Aram Sahakyan', 'Gayane Davtyan', 'Vardan Muradyan'];
+  const LATECOMERS = [];
+  const waiting = (x) => T.video_call_lobby.some((r) => r.user_id === x.id && r.status === 'waiting');
+  function latecomer() {
+    const n = LATECOMERS.length;
+    const base = LATE_NAMES[n % LATE_NAMES.length];
+    const name = n < LATE_NAMES.length ? base : `${base} ${Math.floor(n / LATE_NAMES.length) + 1}`;
+    const [first, last] = base.toLowerCase().split(' ');
+    const p = { id: `demo-late-${n + 1}`, name, role: 'Student', email: `${first[0]}.${last}@acnhs.am`, video: null, photo: null,
+      w: 640, h: 360, mic: false, cam: false, present: false };
+    makeMedia(p);
+    PEOPLE.push(p);
+    LATECOMERS.push(p);
+    return p;
+  }
   function openHistory() {
     window.open('attendance.html', 'acnhs_attendance', 'width=1200,height=800,menubar=no,toolbar=no,location=no,scrollbars=yes,resizable=yes');
   }
