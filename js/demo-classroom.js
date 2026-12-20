@@ -16,7 +16,11 @@
   if (typeof acnhsDemoActive !== 'function' || !acnhsDemoActive() || !window.ACNHS_DEMO) return;
 
   const ACCOUNT = window.ACNHS_DEMO.account;
-  const ME = String(ACCOUNT.studentId);
+  // the id the page joins with (what it stores as userId), so the instructor's commands reach this visitor
+  const ME = (() => { try { return sessionStorage.getItem('userId') || localStorage.getItem('userId') || String(ACCOUNT.studentId); } catch (_) { return String(ACCOUNT.studentId); } })();
+  // Opened from a folder (file://) the browser will not turn a video file into a camera feed (canvas / captureStream are blocked),
+  // so there each clip plays directly inside its tile instead (FILE_MODE). On the website the clips are real video tracks.
+  const FILE_MODE = location.protocol === 'file:';
   const FIRST = ACCOUNT.name.split(' ')[0];
   const CODE = 'ACNHS-DEMO01';
   const SESSION_ID = 'demo-session-nurs201';
@@ -62,45 +66,34 @@
     const v = document.createElement('video');
     v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
     v.setAttribute('playsinline', ''); v.setAttribute('muted', '');
-    v.src = MEDIA + p.video;
-    holder.appendChild(v);
+    if (!FILE_MODE) { v.src = MEDIA + p.video; holder.appendChild(v); }
     const c = document.createElement('canvas');
     c.width = p.w; c.height = p.h;
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#081a33'; ctx.fillRect(0, 0, c.width, c.height);
     const track = c.captureStream(15).getVideoTracks()[0];
     p.media = { v, c, ctx, track, visible: true };
-    v.play().catch(() => {});
-    // the student's ID photo (3 × 4) for when their camera is off: a portrait taken from their clip
-    p.photo = new Promise((resolve) => {
-      let done = false;
-      const take = () => {
-        if (done || v.readyState < 2 || v.currentTime < 1.5) return;
-        done = true;
-        p.photoTaken = true;
-        // head and shoulders around the face (fx, fy: where the face is; zoom: share of the picture height)
-        const ph = Math.round(v.videoHeight * (p.zoom || 0.6)), pw = Math.round(ph * 0.75);
-        const sx = Math.max(0, Math.min(v.videoWidth - pw, Math.round(v.videoWidth * (p.fx || 0.5) - pw / 2)));
-        const sy = Math.max(0, Math.min(v.videoHeight - ph, Math.round(v.videoHeight * (p.fy || 0.38) - ph * 0.42)));
-        const pc = document.createElement('canvas');
-        pc.width = 300; pc.height = 400;
-        pc.getContext('2d').drawImage(v, sx, sy, pw, ph, 0, 0, 300, 400);
-        try { resolve(pc.toDataURL('image/jpeg', 0.86)); } catch (_) { resolve(null); }
-      };
-      v.addEventListener('timeupdate', take);
-      setTimeout(() => { if (!done) { done = true; p.photoTaken = true; resolve(null); } }, 15000);
-    });
+    if (!FILE_MODE) v.play().catch(() => {});
+    // the student's ID photo (3 × 4) for when their camera is off (assets/demo-class/photo-NN.jpg, cut from their clip)
+    p.photo = /^student-(\d+)\.mp4$/.test(p.video) ? MEDIA + p.video.replace(/^student-(\d+)\.mp4$/, 'photo-$1.jpg') : null;
   }
   PEOPLE.forEach(makeMedia);
   // a muted video may only start after a tap on some phones
-  ['pointerdown', 'touchend', 'keydown'].forEach((ev) => document.addEventListener(ev, () => PEOPLE.forEach((p) => { if (p.media.v.paused && wantsFrames(p)) p.media.v.play().catch(() => {}); }), { passive: true }));
+  ['pointerdown', 'touchend', 'keydown'].forEach((ev) => document.addEventListener(ev, () => {
+    if (!FILE_MODE) PEOPLE.forEach((p) => { if (p.media.v.paused && wantsFrames(p)) p.media.v.play().catch(() => {}); });
+    document.querySelectorAll('video.demo-clip').forEach((v) => { if (v.paused && v.style.display !== 'none') v.play().catch(() => {}); });
+  }, { passive: true }));
 
   const wantsFrames = (p) => p.present && p.cam && p.media.visible;
   function drawFrames() {
+    if (FILE_MODE) {
+      // a plain frame keeps each track "live" (the clip itself plays over it, see clipLayers)
+      for (const p of PEOPLE) { p.media.ctx.fillStyle = '#081a33'; p.media.ctx.fillRect(0, 0, 2, 2); }
+      return;
+    }
     for (const p of PEOPLE) {
       const m = p.media;
-      // a clip keeps playing until its ID photo is taken, even while the camera is "off"
-      if (!wantsFrames(p)) { if (p.photoTaken) { if (!m.v.paused) m.v.pause(); } else if (m.v.paused) m.v.play().catch(() => {}); continue; }
+      if (!wantsFrames(p)) { if (!m.v.paused) m.v.pause(); continue; }
       if (m.v.paused) m.v.play().catch(() => {});
       if (m.v.readyState < 2) continue;
       if (window.ACNHSOverlay) window.ACNHSOverlay.drawCover(m.ctx, m.v, m.c.width, m.c.height);
@@ -114,6 +107,33 @@
   const sealImage = new Image();
   sealImage.src = window.ACNHS_LOGO_DATA_URL || 'assets/acnhs-seal.png';
   setInterval(drawFrames, 66);
+
+  // FILE_MODE: the clip plays in a video element laid over the tile's own (blank) video, shown only while the camera is on
+  function clipLayers() {
+    if (!FILE_MODE) return;
+    document.querySelectorAll('.video-tile[data-uid]').forEach((tile) => {
+      const p = byId(tile.dataset.uid);
+      if (!p) return;
+      const base = tile.querySelector(':scope > video:not(.demo-clip)');
+      let clip = tile.querySelector(':scope > video.demo-clip');
+      const show = !!(base && p.present && p.cam && p.media.visible && getComputedStyle(base).display !== 'none');
+      if (!clip) {
+        if (!show) return;
+        clip = document.createElement('video');
+        clip.className = 'demo-clip';
+        clip.muted = true; clip.loop = true; clip.playsInline = true; clip.autoplay = true;
+        clip.setAttribute('playsinline', ''); clip.setAttribute('muted', ''); clip.setAttribute('aria-hidden', 'true');
+        clip.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:inherit;background:#081a33;';
+        clip.src = MEDIA + p.video;
+        tile.insertBefore(clip, base.nextSibling);
+      }
+      clip.style.objectFit = base ? getComputedStyle(base).objectFit : 'cover';
+      clip.style.display = show ? '' : 'none';
+      if (show && clip.paused) clip.play().catch(() => {});
+      if (!show && !clip.paused) clip.pause();
+    });
+  }
+  setInterval(clipLayers, 250);
 
   // ── LiveKit stand-in ──
   const Source = { Camera: 'camera', Microphone: 'microphone', ScreenShare: 'screen_share', ScreenShareAudio: 'screen_share_audio', Unknown: 'unknown' };
@@ -363,8 +383,7 @@
       else {
         const p = byId(id);
         if (!p) continue;
-        const src = await Promise.race([p.photo, new Promise((r) => setTimeout(() => r(null), 4000))]);
-        images[id] = src ? { kind: 'photo', src } : { kind: 'none', src: null };
+        images[id] = p.photo ? { kind: 'photo', src: p.photo } : { kind: 'none', src: null };
       }
     }
     return json({ images });
@@ -381,7 +400,9 @@
       this.running = true;
       // as a host page does when someone joins: banners on participants, the framed picture, the pin state
       later(1200, () => {
-        room._deliver(OVERLAY_TOPIC, INSTRUCTOR.id, { overlays: STUDENT_BANNERS, framed: true });
+        const overlays = Object.assign({}, STUDENT_BANNERS);
+        if (FILE_MODE) overlays[INSTRUCTOR.id] = { title: INSTRUCTOR.banner.title, subtitle: INSTRUCTOR.banner.subtitle, align: 'right', logo: 'acnhs-seal', scale: 9, x: 3, y: 5 };
+        room._deliver(OVERLAY_TOPIC, INSTRUCTOR.id, { overlays, framed: true });
         room._deliver(TOPIC, INSTRUCTOR.id, { type: 'state', pin: null });
       });
       this.instructorLoop();
@@ -590,7 +611,10 @@
       b.type = 'button';
       b.textContent = label;
       if (i >= ACTIONS.length - 2) b.className = 'danger';
-      b.addEventListener('click', () => { if (!sim.running) { caption('Join the class first.'); return; } fn(); });
+      b.addEventListener('click', () => {
+        if (!sim.running) { caption('Join the class first: press “Request to Join”.'); return; }
+        try { fn(); } catch (e) { console.warn('[demo class]', e); caption('That did not work this time — please try again.'); }
+      });
       actions.appendChild(b);
     });
     document.body.appendChild(box);
