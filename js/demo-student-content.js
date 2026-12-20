@@ -165,7 +165,7 @@
 
   // ── Live class (Join Class button, in the portal and the hub) ──
   T.class_join_links = [{
-    id: uid('10', 1), group_id: 'all', url: 'demo-class.html?mode=class&course=' + encodeURIComponent('NURS 201 — Fundamentals of Nursing'),
+    id: uid('10', 1), group_id: 'all', url: 'videocall-student.html?session=ACNHS-DEMO01',
     platform: 'ACNHS Live Class', is_active: true, ended_at: null, created_at: ts(addDays(NOW, 0)), expires_at: ts(new Date(NOW.getTime() + 3 * 3600000)),
     created_by: 'Instructor of Nursing'
   }];
