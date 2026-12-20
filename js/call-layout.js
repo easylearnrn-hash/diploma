@@ -174,7 +174,7 @@
   }
 
   // ── Geometry ──
-  // Speaker view: the dominant video with up to FEATURED tiles beside it (below it on narrow / portrait screens), then
+  // Speaker view: the dominant video on the left with as many tiles beside it as fit (below it on narrow / portrait screens), then
   // everyone else in a grid underneath that scrolls. Gallery view: everyone the same size, as large as fits; when that
   // would be too small the gallery keeps a readable size and scrolls. No participant is ever left out.
   const FEATURED = 5;
@@ -222,30 +222,47 @@
     const out = new Map();
     const others = tiles.filter((t) => t !== dom);
     const narrow = W < 700 || W < H * 1.15;
-    // five beside the speaker, fewer when the screen is short (each keeps at least ~76 px of height)
-    const topGuess = others.length > FEATURED ? Math.max(220, Math.round(H * 0.8)) : H;
-    const feat = pickFeatured(others, narrow ? FEATURED : Math.max(1, Math.min(FEATURED, Math.floor((topGuess + gap) / (76 + gap)))));
-    let rest = others.filter((t) => !feat.includes(t));
-    let below;
+    let feat, rest, below;
     if (!narrow) {
-      // main + strip of up to five on the right; when more people are here, the grid below peeks into view
-      const top = rest.length ? Math.max(220, Math.round(H * 0.8)) : H;
-      let tw = 0;
-      if (feat.length) {
-        const k = feat.length;
-        const stripW = Math.max(140, Math.min(W * 0.2, 280));
-        const th = Math.min(stripW * 9 / 16, (top - gap * (k - 1)) / k);
-        tw = th * 16 / 9;
-        const y0 = (top - (k * th + (k - 1) * gap)) / 2;
-        feat.forEach((t, i) => out.set(t, { x: W - tw, y: y0 + i * (th + gap), w: tw, h: th }));
+      // the speaker on the left, as large as the height allows (at most ~68 % of the width); the space on the right holds as
+      // many others as fit (one to four columns of readable tiles); anyone left over goes in the grid below, which peeks in
+      const ar = Math.max(0.75, pictureAspect(dom));
+      const layoutFor = (top) => {
+        const mw = others.length ? Math.min(top * ar, W * 0.68) : Math.min(top * ar, W);
+        const R = W - mw - gap;
+        let best = null;
+        for (let c = 1; c <= 4 && others.length; c++) {
+          const tw = (R - gap * (c - 1)) / c;
+          if (tw < 124 && c > 1) break;
+          const th0 = tw * 9 / 16;
+          const cap = c * Math.max(1, Math.floor((top + gap) / (th0 + gap)));
+          const show = Math.min(others.length, cap);
+          const rows = Math.ceil(show / c);
+          const h = Math.min(th0, (top - gap * (rows - 1)) / rows);
+          if (!best || show > best.show || (show === best.show && h > best.h)) best = { c, rows, show, h, w: h * 16 / 9 };
+        }
+        return { mw, best };
+      };
+      let top = H;
+      let L = layoutFor(top);
+      if (L.best && L.best.show < others.length) { top = Math.max(220, Math.round(H * 0.8)); L = layoutFor(top); }
+      feat = pickFeatured(others, L.best ? L.best.show : 0);
+      rest = others.filter((t) => !feat.includes(t));
+      const m = fit(L.mw, top, ar);
+      const g = feat.length ? L.best : null;
+      const blockW = g ? g.c * g.w + (g.c - 1) * gap : 0, blockH = g ? g.rows * g.h + (g.rows - 1) * gap : 0;
+      // the row is as tall as its taller side, so no empty band is left above the grid below
+      const rowH = rest.length ? Math.max(m.h, blockH) : top;
+      out.set(dom, { x: feat.length ? 0 : (W - m.w) / 2, y: (rowH - m.h) / 2, w: m.w, h: m.h });
+      if (g) {
+        const x0 = m.w + gap + Math.max(0, (W - m.w - gap - blockW) / 2), y0 = (rowH - blockH) / 2;
+        feat.forEach((t, i) => out.set(t, { x: x0 + (i % g.c) * (g.w + gap), y: y0 + Math.floor(i / g.c) * (g.h + gap), w: g.w, h: g.h }));
       }
-      const mainW = W - (tw ? tw + gap : 0);
-      // the large tile takes the picture's own shape, so nothing in it (faces, a drawn-in banner) is cut off
-      const m = fit(mainW, top, Math.max(0.75, pictureAspect(dom)));
-      out.set(dom, { x: (mainW - m.w) / 2, y: (top - m.h) / 2, w: m.w, h: m.h });
-      below = top + gap * 2;
+      below = rowH + gap * 2;
     } else {
       // phones / portrait: the speaker across the width, everyone else in two or three columns below
+      feat = pickFeatured(others, FEATURED);
+      rest = others.filter((t) => !feat.includes(t));
       let mw, mh;
       // the speaker's tile takes the picture's own shape: a landscape camera (laptop, the instructor's banner) is shown whole at
       // 16:9; a portrait phone camera gets a taller tile, within limits so the others stay in view
