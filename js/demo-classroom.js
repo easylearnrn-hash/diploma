@@ -208,6 +208,24 @@
   }
   setInterval(clipLayers, 250);
 
+  // A red frame around a student whose camera is off (like the green frame of whoever is speaking; speaking wins)
+  const camOffStyle = document.createElement('style');
+  camOffStyle.textContent = `
+    .video-tile.demo-cam-off:not(.speaking) { box-shadow: 0 0 0 3px #ef4444, 0 0 22px rgba(239, 68, 68, 0.35) !important; border-color: #ef4444 !important; }
+    .video-tile.demo-cam-off.stage-small:not(.speaking) { box-shadow: 0 0 0 2px #ef4444, 0 0 14px rgba(239, 68, 68, 0.3) !important; }`;
+  (document.head || document.documentElement).appendChild(camOffStyle);
+  const shown = (el) => !!el && !el.hidden && el.style.display !== 'none' && getComputedStyle(el).display !== 'none';
+  function camOffFrames() {
+    document.querySelectorAll('.video-tile[data-uid]').forEach((tile) => {
+      const uid = tile.dataset.uid;
+      const student = uid !== INSTRUCTOR.id && !(ROLE === 'instructor' && uid === ME);
+      const off = student && !tile.dataset.empty
+        && (shown(tile.querySelector(':scope > .tile-camoff')) || shown(tile.querySelector(':scope > .video-avatar')));
+      tile.classList.toggle('demo-cam-off', off);
+    });
+  }
+  setInterval(camOffFrames, 250);
+
   // ── LiveKit stand-in ──
   const Source = { Camera: 'camera', Microphone: 'microphone', ScreenShare: 'screen_share', ScreenShareAudio: 'screen_share_audio', Unknown: 'unknown' };
   const RoomEvent = {
