@@ -774,8 +774,10 @@
     return p;
   }
   function openHistory() {
-    const w = window.open('attendance.html', 'acnhs_attendance');
-    if (w) w.focus(); else window.location.href = 'attendance.html';
+    const scr = window.screen;
+    const w = window.open('attendance.html', 'acnhs_attendance', `popup=yes,left=${scr.availLeft || 0},top=${scr.availTop || 0},width=${scr.availWidth},height=${scr.availHeight},menubar=no,toolbar=no,location=no,scrollbars=yes,resizable=yes`);
+    if (w) { try { w.moveTo(scr.availLeft || 0, scr.availTop || 0); w.resizeTo(scr.availWidth, scr.availHeight); } catch (_) { /* not allowed */ } w.focus(); }
+    else window.location.href = 'attendance.html';
   }
   if (ROLE === 'instructor') {
     // History: the attendance report with every session of this demo class (not only today's)
