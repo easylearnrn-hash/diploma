@@ -211,8 +211,14 @@
   // A red frame around a student whose camera is off (like the green frame of whoever is speaking; speaking wins)
   const camOffStyle = document.createElement('style');
   camOffStyle.textContent = `
-    .video-tile.demo-cam-off:not(.speaking) { box-shadow: 0 0 0 3px #ef4444, 0 0 22px rgba(239, 68, 68, 0.35) !important; border-color: #ef4444 !important; }
-    .video-tile.demo-cam-off.stage-small:not(.speaking) { box-shadow: 0 0 0 2px #ef4444, 0 0 14px rgba(239, 68, 68, 0.3) !important; }`;
+    @keyframes demoCamOffPulse {
+      0%, 100% { box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.95), 0 0 8px rgba(239, 68, 68, 0.25); border-color: rgba(239, 68, 68, 0.95); }
+      50% { box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.55), 0 0 28px rgba(239, 68, 68, 0.6); border-color: #ef4444; }
+    }
+    .video-tile.demo-cam-off:not(.speaking) { border-color: #ef4444 !important; animation: demoCamOffPulse 1.6s ease-in-out infinite !important; }
+    @media (prefers-reduced-motion: reduce) {
+      .video-tile.demo-cam-off:not(.speaking) { animation: none !important; box-shadow: 0 0 0 3px #ef4444, 0 0 22px rgba(239, 68, 68, 0.35) !important; }
+    }`;
   (document.head || document.documentElement).appendChild(camOffStyle);
   const shown = (el) => !!el && !el.hidden && el.style.display !== 'none' && getComputedStyle(el).display !== 'none';
   function camOffFrames() {
