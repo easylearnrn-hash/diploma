@@ -774,7 +774,8 @@
     return p;
   }
   function openHistory() {
-    window.open('attendance.html', 'acnhs_attendance', 'width=1200,height=800,menubar=no,toolbar=no,location=no,scrollbars=yes,resizable=yes');
+    const w = window.open('attendance.html', 'acnhs_attendance');
+    if (w) w.focus(); else window.location.href = 'attendance.html';
   }
   if (ROLE === 'instructor') {
     // History: the attendance report with every session of this demo class (not only today's)
