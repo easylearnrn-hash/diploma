@@ -2384,6 +2384,15 @@ document.addEventListener('click', (e) => {
 <!-- ===================================================== -->
 <!-- LOGOUT CONFIRMATION MODAL -->
 <!-- ===================================================== -->
+<div class="modal-backdrop" id="transcriptChoiceModal" aria-hidden="true" onclick="if(event.target === this) closeTranscriptChoice()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="transcriptChoiceTitle" style="max-width:520px">
+    <h2 id="transcriptChoiceTitle" style="margin:0 0 6px 0;font-family:'Playfair Display',serif;font-size:22px;color:var(--text-primary)">Which transcript would you like to view?</h2>
+    <p style="margin:0 0 18px 0;color:var(--text-muted);font-size:14px">All versions carry the same verified record and QR code.</p>
+    <div id="transcriptChoiceList" style="display:flex;flex-direction:column;gap:10px"></div>
+    <button type="button" onclick="closeTranscriptChoice()" style="width:100%;margin-top:18px;padding:11px 20px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(30,41,59,0.8);color:var(--text-primary);font-weight:600;cursor:pointer;font-size:14px">Cancel</button>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="logoutConfirmModal" aria-hidden="true" onclick="if(event.target === this) closeLogoutModal()">
   <div class="modal" style="max-width:440px">
     <div style="text-align:center;margin-bottom:24px">
@@ -5881,10 +5890,9 @@ function handleDocumentAction(action = 'view', documentId) {
     return;
   }
 
-  // Transcript: the same verified document as the Transcript tab (version selected there, Standard by default)
+  // Transcript: the same verified document as the Transcript tab; a popup asks which version first
   if (documentId === 'doc-transcript' || /^transcript\.html/i.test(doc.url || '')) {
-    if (action === 'download') downloadTranscript();
-    else viewTranscript(selectedTranscriptVersion());
+    openTranscriptChoice(action === 'download' ? 'download' : 'view');
     return;
   }
 
@@ -7077,6 +7085,53 @@ function renderTranscriptRecordHtml(spec, record) {
   // Security: closing line so rows cannot be appended after the official record
   return body + `
     <p style="${spec.footnoteStyle}">*** END OF ACADEMIC RECORD · ${record.courseCount} COURSE${record.courseCount === 1 ? '' : 'S'} · ${fmtTranscriptCredits(record.cumCredits)} CREDITS EARNED · NO ENTRIES VALID BELOW THIS LINE ***</p>`;
+}
+
+// Version chooser for the Documents card. Options come from the Transcript tab's selector; the transcript is opened
+// inside the option's click so pop-up blockers allow the new window.
+function openTranscriptChoice(action = 'view') {
+  const modal = document.getElementById('transcriptChoiceModal');
+  const list = document.getElementById('transcriptChoiceList');
+  if (!modal || !list) { action === 'download' ? downloadTranscript() : viewTranscript(selectedTranscriptVersion()); return; }
+  document.getElementById('transcriptChoiceTitle').textContent = action === 'download'
+    ? 'Which transcript would you like to download?' : 'Which transcript would you like to view?';
+  const current = selectedTranscriptVersion();
+  list.innerHTML = Array.from(document.querySelectorAll('input[name="transcriptVersion"]')).map(input => {
+    const label = input.closest('label');
+    const title = label?.querySelector('strong')?.textContent.trim() || describeTranscriptVersion(input.value);
+    const detail = label?.querySelector('span')?.textContent.trim() || '';
+    const on = input.value === current;
+    return `<button type="button" data-version="${escapeHtml(input.value)}" style="display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:14px 16px;border-radius:12px;cursor:pointer;background:${on ? 'rgba(201,168,76,0.12)' : 'rgba(255,255,255,0.04)'};border:1px solid ${on ? 'rgba(201,168,76,0.6)' : 'rgba(255,255,255,0.12)'};color:var(--text-primary)">
+        <i class="fas ${action === 'download' ? 'fa-download' : 'fa-eye'}" style="color:#c9a84c;font-size:16px;width:18px;text-align:center"></i>
+        <span style="flex:1"><strong style="display:block;color:#fff;font-size:15px;margin-bottom:2px">${escapeHtml(title)}</strong>
+        <span style="color:var(--text-muted);font-size:13px">${escapeHtml(detail)}</span></span>
+      </button>`;
+  }).join('');
+  list.onclick = event => {
+    const choice = event.target.closest('button[data-version]');
+    if (!choice) return;
+    const radio = document.querySelector(`input[name="transcriptVersion"][value="${choice.dataset.version}"]`);
+    if (radio) radio.checked = true;
+    closeTranscriptChoice();
+    if (action === 'download') downloadTranscript();
+    else viewTranscript(choice.dataset.version);
+  };
+  modal.classList.add('active');
+  modal.setAttribute('aria-hidden', 'false');
+  list.querySelector('button')?.focus();
+  document.addEventListener('keydown', transcriptChoiceKeys);
+}
+
+function closeTranscriptChoice() {
+  const modal = document.getElementById('transcriptChoiceModal');
+  if (!modal) return;
+  modal.classList.remove('active');
+  modal.setAttribute('aria-hidden', 'true');
+  document.removeEventListener('keydown', transcriptChoiceKeys);
+}
+
+function transcriptChoiceKeys(event) {
+  if (event.key === 'Escape') closeTranscriptChoice();
 }
 
 function selectedTranscriptVersion() {
