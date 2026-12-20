@@ -11,6 +11,7 @@
   <script src="js/acnhs-logo-base64.js"></script>
   <script src="js/supabase.min.js"></script>
   <script src="js/supabase-config.js"></script>
+  <script src="js/demo-class-data.js?v=20261220e"></script>
   <style>
     :root {
       /* ── Official Navy / Gold Palette ── */
@@ -1222,7 +1223,10 @@
 
         // Join/leave events
         const joinLeave = data.logs.filter(l => l.event_type === 'joined' || l.event_type === 'left');
-        const reconnects = Math.max(0, data.logs.filter(l => l.event_type === 'joined').length - 1);
+        // re-joins within the same session (the first join of each session is not a reconnect)
+        const joinsPerSession = {};
+        data.logs.filter(l => l.event_type === 'joined').forEach(l => { const k = l.session_id || ''; joinsPerSession[k] = (joinsPerSession[k] || 0) + 1; });
+        const reconnects = Object.values(joinsPerSession).reduce((s, n) => s + Math.max(0, n - 1), 0);
 
         // Hand raises
         const handRaises = data.logs.filter(l => l.event_type === 'hand_raised').length;
