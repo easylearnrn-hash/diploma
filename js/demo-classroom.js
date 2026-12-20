@@ -140,15 +140,56 @@
   sealImage.src = window.ACNHS_LOGO_DATA_URL || 'assets/acnhs-seal.png';
   setInterval(drawFrames, 66);
 
+  // ── Instructor view: "your camera" is Dr. Grigoryan's video (the microphone stays the visitor's own) ──
+  let ownCam = null;   // { v, c, ctx }: her clip drawn onto a canvas whose stream is the page's camera
+  function instructorCameraTrack() {
+    if (!ownCam) {
+      const v = document.createElement('video');
+      v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
+      v.setAttribute('playsinline', ''); v.setAttribute('muted', '');
+      if (!FILE_MODE) { v.src = MEDIA + INSTRUCTOR.video; holder.appendChild(v); v.play().catch(() => {}); }
+      const c = document.createElement('canvas');
+      c.width = 1280; c.height = 720;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#081a33'; ctx.fillRect(0, 0, c.width, c.height);
+      ownCam = { v, c, ctx };
+      setInterval(() => {
+        if (FILE_MODE) { ctx.fillStyle = '#081a33'; ctx.fillRect(0, 0, 2, 2); return; }   // the clip plays over the tile instead (clipLayers)
+        if (v.paused) v.play().catch(() => {});
+        if (v.readyState >= 2) { if (window.ACNHSOverlay) window.ACNHSOverlay.drawCover(ctx, v, c.width, c.height); else ctx.drawImage(v, 0, 0, c.width, c.height); }
+      }, 66);
+    }
+    return ownCam.c.captureStream(15).getVideoTracks()[0];
+  }
+  if (ROLE === 'instructor' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    const realGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      const c = constraints || {};
+      const out = new MediaStream();
+      if (c.audio) {
+        try { (await realGetUserMedia({ audio: c.audio })).getAudioTracks().forEach((t) => out.addTrack(t)); }
+        catch (e) { if (!c.video) throw e; }   // no microphone: her video still works
+      }
+      if (c.video) out.addTrack(instructorCameraTrack());
+      return out;
+    };
+    // her picture is shown as everyone sees it, not mirrored like a webcam preview
+    const st = document.createElement('style');
+    st.textContent = '#localVideoTile > video { transform: none !important; }';
+    (document.head || document.documentElement).appendChild(st);
+  }
+
   // FILE_MODE: the clip plays in a video element laid over the tile's own (blank) video, shown only while the camera is on
   function clipLayers() {
     if (!FILE_MODE) return;
     document.querySelectorAll('.video-tile[data-uid]').forEach((tile) => {
-      const p = byId(tile.dataset.uid);
+      const own = ROLE === 'instructor' && tile.dataset.uid === ME;
+      const p = own ? INSTRUCTOR : byId(tile.dataset.uid);
       if (!p || !p.video) return;
       const base = tile.querySelector(':scope > video:not(.demo-clip)');
       let clip = tile.querySelector(':scope > video.demo-clip');
-      const show = !!(base && p.present && p.cam && p.media.visible && getComputedStyle(base).display !== 'none');
+      const show = !!(base && getComputedStyle(base).display !== 'none' && base.style.display !== 'none'
+        && (own ? !!(base.srcObject && base.srcObject.getVideoTracks().some((t) => t.enabled && t.readyState === 'live')) : (p.present && p.cam && p.media.visible)));
       if (!clip) {
         if (!show) return;
         clip = document.createElement('video');
