@@ -177,14 +177,41 @@
     const st = document.createElement('style');
     st.textContent = '#localVideoTile > video { transform: none !important; }';
     (document.head || document.documentElement).appendChild(st);
-    // her name banner and the ACNHS seal on her own tile, as the students see them on her picture
+    // Her overlay (name banner, subject, ACNHS seal) is on from the start, as if she had set it with "Set Overlay".
+    // On the website it is drawn into her picture by the page's own overlay; opened from a folder the browser will not
+    // redraw a picture, so there the same banner is laid over her tile instead (and follows Set Overlay changes).
+    const hostState = () => (typeof state !== 'undefined' ? state : null);   // the page's own state (Videocall.html)
     const ov = window.ACNHSOverlay;
-    if (ov && typeof ov.apply === 'function') {
-      const mine = { [INSTRUCTOR.id]: { title: INSTRUCTOR.banner.title, subtitle: INSTRUCTOR.banner.subtitle, align: 'right', logo: 'acnhs-seal', scale: 9, x: 3, y: 5 } };
+    if (FILE_MODE && ov && typeof ov.apply === 'function') {
       const apply = ov.apply.bind(ov);
-      ov.apply = (map) => apply(Object.assign({}, map || {}, mine));
-      ov.apply(ov.get ? ov.get() : {});
+      ov.apply = (map) => {
+        const st = hostState(), on = st && typeof overlayActive === 'function' && overlayActive();
+        const mine = on ? { [INSTRUCTOR.id]: { title: st.overlayTitle, subtitle: st.overlaySubtitle, align: st.overlayTitleAlign,
+          logo: st.overlayImage ? 'acnhs-seal' : null, scale: st.overlayScale, x: st.overlayX, y: st.overlayY } } : {};
+        return apply(Object.assign({}, map || {}, mine));
+      };
     }
+    let overlayStarted = false;
+    const startOverlay = setInterval(async () => {
+      const st = hostState();
+      if (overlayStarted || !st || !st.rawVideoStream || !st.livekitRoom || typeof applyOverlayState !== 'function') return;
+      overlayStarted = true;
+      clearInterval(startOverlay);
+      try {
+        if (typeof loadSavedOverlays === 'function') await loadSavedOverlays();
+        const seal = typeof overlayLogoById === 'function' ? overlayLogoById('acnhs-seal') : null;
+        st.selectedOverlayId = seal ? 'acnhs-seal' : null;
+        st.overlayImage = seal ? seal.imageObj : null;
+        st.overlayTitle = INSTRUCTOR.banner.title;
+        st.overlaySubtitle = INSTRUCTOR.banner.subtitle;
+        st.overlayTitleAlign = 'right';
+        st.overlayScale = 9; st.overlayX = 3; st.overlayY = 5;
+        st._overlayRemembered = { title: st.overlayTitle, subtitle: st.overlaySubtitle, selectedId: st.selectedOverlayId, overlayX: st.overlayX };
+        try { activePresetId = 'demo-preset-1'; } catch (_) { /* not on this page */ }
+        await applyOverlayState();
+      } catch (e) { console.warn('[demo class] overlay', e); }
+    }, 400);
+    setTimeout(() => clearInterval(startOverlay), 60000);
   }
 
   // FILE_MODE: the clip plays in a video element laid over the tile's own (blank) video, shown only while the camera is on
