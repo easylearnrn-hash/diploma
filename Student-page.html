@@ -1713,6 +1713,13 @@ body{
 .pill.active{background:rgba(52,211,153,0.10);color:#6ee7b7;border-color:rgba(52,211,153,0.28);display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:999px;}
 .pill.active::before{content:'';width:6px;height:6px;border-radius:50%;background:#34d399;}
 .student-id-tag{font-family:'SFMono-Regular',Menlo,Consolas,monospace;font-size:12.5px;border-radius:999px;padding:4px 11px;}
+/* Seal medallion: dark disc with a thin gold ring. It must not create its own layer (no opacity / z-index / transform)
+   so the video's "screen" blend can see the disc and the black of the video disappears */
+.student-card-medal{width:132px;height:132px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 38%,#15171c 0%,#0d0f13 62%,#08090c 100%);
+  border:1.5px solid rgba(201,168,76,0.30);
+  box-shadow:0 0 0 5px rgba(201,168,76,0.05),0 10px 28px rgba(0,0,0,0.45),inset 0 2px 12px rgba(0,0,0,0.65),inset 0 0 0 1px rgba(255,255,255,0.03);}
+.student-card-medal .student-card-seal{width:112px;height:112px;object-fit:contain;mix-blend-mode:screen;pointer-events:none;display:block;}
 .card-hub-btn{display:inline-flex;align-items:center;gap:7px;padding:8px 16px;border-radius:10px;cursor:pointer;font-size:12.5px;font-weight:700;color:#0b1220;border:none;background:linear-gradient(135deg,var(--gold-400),var(--gold-500));box-shadow:0 6px 16px rgba(201,168,76,0.22),inset 0 1px 0 rgba(255,255,255,0.25);transition:filter .15s,box-shadow .15s;}
 .card-hub-btn:hover{filter:brightness(1.06);box-shadow:0 8px 22px rgba(201,168,76,0.32),inset 0 1px 0 rgba(255,255,255,0.25);}
 
@@ -1976,8 +1983,8 @@ footer{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;background:tra
   .student-card-banner-inst{display:none;}
   .student-card-banner-title{font-size:10px;letter-spacing:.14em;}
   .card-hub-btn{white-space:nowrap;padding:7px 12px;}
-  .student-card-body .student-card-seal{display:none;}
-  .student-card-body .student-card-seal + div{display:none;}
+  .student-card-body .student-card-medal{display:none;}
+  .student-card-body .student-card-medal + script + div{display:none;}
   .student-card h1{font-size:28px;}
   .student-portrait{width:68px;height:85px;border-radius:11px;}
   .student-card-body > div:first-child{flex-wrap:nowrap !important;gap:16px !important;}
@@ -2465,10 +2472,10 @@ document.addEventListener('click', (e) => {
       <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;flex-shrink:0">
         <!-- Animated seal, plays once and stays on its last frame: silent H.264 on black, blended with "screen" so the black disappears into the card (MP4 has no
              transparency; the wrapper must not create its own layer, e.g. opacity, or the black box shows) -->
-        <video class="student-card-seal" src="assets/VIDEO/acnhs-seal.mp4" autoplay muted playsinline disablepictureinpicture preload="auto" aria-hidden="true" tabindex="-1" style="width:100px;height:100px;object-fit:contain;mix-blend-mode:screen;opacity:0.9;pointer-events:none"></video>
+        <div class="student-card-medal"><video class="student-card-seal" src="assets/VIDEO/acnhs-seal.mp4" autoplay muted playsinline disablepictureinpicture preload="auto" aria-hidden="true" tabindex="-1"></video></div>
         <script>
           (function () {
-            var v = document.currentScript.previousElementSibling, triedBlob = false;
+            var v = document.currentScript.previousElementSibling.querySelector('video'), triedBlob = false;
             var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
             v.muted = true;
             // Still picture (finished seal) when motion is reduced or autoplay is refused, e.g. iPhone Low Power Mode
@@ -2482,7 +2489,7 @@ document.addEventListener('click', (e) => {
             function useImage() {
               var img = document.createElement('img');
               img.className = 'student-card-seal'; img.alt = 'ACNHS Official Seal'; img.setAttribute('aria-hidden', 'true');
-              img.style.cssText = 'width:100px;height:100px;opacity:0.9';
+              img.style.mixBlendMode = 'normal';
               img.src = window.ACNHS_LOGO_DATA_URL || 'assets/acnhs-seal.png';
               if (v.parentNode) v.parentNode.replaceChild(img, v);
             }
@@ -2497,18 +2504,19 @@ document.addEventListener('click', (e) => {
             if (reduce) { v.removeAttribute('autoplay'); showEnd(); } else tryPlay();
 
             // Centre the seal under the Student Hub button (the button's width depends on its text and font)
-            var wrap = v.parentElement;
+            var wrap = v.parentElement.parentElement;
             function align() {
               var hub = document.querySelector('.student-card .card-hub-btn'), seal = wrap.querySelector('.student-card-seal');
               if (!hub || !seal || !hub.offsetWidth || !seal.offsetWidth) return;
               var h = hub.getBoundingClientRect(), r = seal.getBoundingClientRect();
               var m = parseFloat(wrap.style.marginRight) || 0;
-              wrap.style.marginRight = Math.max(0, m + (r.left + r.width / 2) - (h.left + h.width / 2)) + 'px';
+              wrap.style.marginRight = (m + (r.left + r.width / 2) - (h.left + h.width / 2)) + 'px';
             }
             align();
             window.addEventListener('load', align);
             window.addEventListener('resize', align);
             if (document.fonts && document.fonts.ready) document.fonts.ready.then(align);
+            setTimeout(align, 1500);
           })();
         </script>
         <div style="font-size:9px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:rgba(148,163,184,0.4);text-align:center">Official Seal</div>
