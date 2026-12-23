@@ -134,10 +134,13 @@
 
     /* ─── DOCUMENTS ─── */
     .gov-documents-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-    .gov-document-item { border: 1px solid var(--line); background: #fff; }
-    .gov-document-thumbnail { height: 104px; display: flex; align-items: center; justify-content: center; padding: 5px; }
+    .gov-document-item { border: 1px solid var(--line); background: var(--tint); }
+    .gov-document-thumbnail { height: 104px; background: #fff; display: flex; align-items: center; justify-content: center; padding: 5px; }
     .gov-document-thumbnail img { width: 100%; height: 100%; object-fit: contain; display: block; }
-    .gov-document-file { border: 1.5px solid var(--navy); color: var(--navy); font-family: var(--sans); font-size: 11px; font-weight: 700; letter-spacing: 1px; padding: 15px 9px 9px; }
+    .gov-document-thumbnail--file { background: var(--tint); }
+    .gov-document-file { position: relative; width: 66px; height: 86px; }
+    .gov-document-file svg { display: block; }
+    .gov-document-file__type { position: absolute; left: -9px; bottom: 13px; min-width: 38px; height: 18px; padding: 0 7px; border-radius: 2px; background: var(--navy); color: #fff; font-family: var(--sans); font-size: 9px; font-weight: 700; line-height: 18px; letter-spacing: 0.9px; text-align: center; }
     .gov-document-name { border-top: 1px solid var(--line); background: var(--tint); font-family: var(--sans); font-size: 8.5px; font-weight: 600; line-height: 1.4; color: var(--navy); padding: 5px 7px; text-align: center; overflow-wrap: anywhere; }
     .missing-documents-indicator { grid-column: 1 / -1; border: 1px dashed var(--line); background: var(--tint); padding: 20px; text-align: center; font-family: var(--sans); font-size: 11px; font-weight: 600; color: var(--muted); }
 
@@ -1050,12 +1053,10 @@
               img.src = previewData;
               img.alt = doc.fileName || doc.name;
               thumbnail.appendChild(img);
-            } else if (previewData && previewData.startsWith('data:application/pdf')) {
-              // For PDFs, show PDF icon
-              thumbnail.innerHTML = '<div class="gov-document-file">PDF</div>';
             } else {
-              // Fallback for other file types
-              thumbnail.innerHTML = '<div class="gov-document-file">FILE</div>';
+              const isPdf = (previewData || '').startsWith('data:application/pdf') || /\.pdf$/i.test(doc.fileName || '');
+              thumbnail.classList.add('gov-document-thumbnail--file');
+              thumbnail.innerHTML = documentSheet(isPdf ? 'PDF' : 'FILE');
             }
             
             const docType = document.createElement('div');
@@ -1095,6 +1096,23 @@
       if (window.parent && window.parent !== window) {
         window.parent.postMessage({ type: 'PREVIEW_READY' }, '*');
       }
+    }
+
+    // Picture of an uploaded file that is not an image. Colours are written out: the PDF renderer does not see CSS variables in SVG
+    function documentSheet(type) {
+      return `
+        <div class="gov-document-file">
+          <svg width="66" height="86" viewBox="0 0 66 86" fill="none" aria-hidden="true">
+            <path d="M3.5 2.5h42l17 17v64h-59z" fill="#ffffff" stroke="#aab3c1"/>
+            <path d="M45.5 2.5v17h17z" fill="#e3e9f3" stroke="#aab3c1" stroke-linejoin="round"/>
+            <path d="M11 14h22" stroke="#0f2a4a" stroke-width="2.6"/>
+            <path d="M11 20.5h14" stroke="#a8862e" stroke-width="1.6"/>
+            <path d="M11 30h44M11 36h44M11 42h44M11 48h30" stroke="#cdd5e2" stroke-width="1.8"/>
+            <circle cx="49" cy="66" r="7.5" stroke="#a8862e" stroke-width="1.2"/>
+            <circle cx="49" cy="66" r="4.8" stroke="#a8862e" stroke-width="0.8"/>
+          </svg>
+          <span class="gov-document-file__type">${type}</span>
+        </div>`;
     }
 
     async function resolvePhotoSource(sources = []) {
