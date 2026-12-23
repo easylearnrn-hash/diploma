@@ -2462,17 +2462,39 @@ document.addEventListener('click', (e) => {
       </div>
 
       <!-- Right: Seal -->
-      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;opacity:0.9;flex-shrink:0">
-        <!-- Animated seal, silent. Safari plays the HEVC file (transparent background), other browsers the WebM -->
-        <video class="student-card-seal" autoplay muted loop playsinline disablepictureinpicture preload="auto" poster="assets/acnhs-seal.png" aria-hidden="true" tabindex="-1" style="width:100px;height:100px;object-fit:contain;background:transparent;pointer-events:none">
-          <source src="assets/VIDEO/acnhs-seal.mov" type='video/quicktime; codecs="hvc1"'>
-          <source src="assets/VIDEO/acnhs-seal.webm" type="video/webm">
-        </video>
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;flex-shrink:0">
+        <!-- Animated seal: silent H.264 on black, blended with "screen" so the black disappears into the card (MP4 has no
+             transparency; the wrapper must not create its own layer, e.g. opacity, or the black box shows) -->
+        <video class="student-card-seal" src="assets/VIDEO/acnhs-seal.mp4" autoplay muted loop playsinline disablepictureinpicture preload="auto" aria-hidden="true" tabindex="-1" style="width:100px;height:100px;object-fit:contain;mix-blend-mode:screen;opacity:0.9;pointer-events:none"></video>
         <script>
           (function () {
-            var v = document.currentScript.previousElementSibling;
+            var v = document.currentScript.previousElementSibling, triedBlob = false;
+            var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
             v.muted = true;
-            if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) { v.removeAttribute('autoplay'); v.pause(); }
+            // Still picture (finished seal) when motion is reduced or autoplay is refused, e.g. iPhone Low Power Mode
+            function showEnd() {
+              v.loop = false; v.pause();
+              var go = function () { try { v.currentTime = Math.max(0, v.duration - 0.05); } catch (_) {} };
+              v.readyState >= 1 ? go() : v.addEventListener('loadedmetadata', go, { once: true });
+            }
+            function tryPlay() { var p = v.play(); if (p && p.catch) p.catch(function (e) { if (e && e.name === 'NotAllowedError') showEnd(); }); }
+            // Last resort: the static seal image
+            function useImage() {
+              var img = document.createElement('img');
+              img.className = 'student-card-seal'; img.alt = 'ACNHS Official Seal'; img.setAttribute('aria-hidden', 'true');
+              img.style.cssText = 'width:100px;height:100px;opacity:0.9';
+              img.src = window.ACNHS_LOGO_DATA_URL || 'assets/acnhs-seal.png';
+              if (v.parentNode) v.parentNode.replaceChild(img, v);
+            }
+            // Some viewers (VS Code's built-in browser on local files) cannot stream a video file; load it whole instead
+            v.addEventListener('error', function () {
+              if (triedBlob || !window.fetch || !window.URL || !URL.createObjectURL) { useImage(); return; }
+              triedBlob = true;
+              fetch('assets/VIDEO/acnhs-seal.mp4').then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); })
+                .then(function (b) { v.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' })); reduce ? showEnd() : tryPlay(); })
+                .catch(useImage);
+            });
+            if (reduce) { v.removeAttribute('autoplay'); showEnd(); } else tryPlay();
           })();
         </script>
         <div style="font-size:9px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:rgba(148,163,184,0.4);text-align:center">Official Seal</div>
