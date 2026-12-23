@@ -1179,24 +1179,22 @@ button.step-chip:focus-visible {
 .preview-sidebar {
   position: fixed;
   top: 0;
-  right: -420px;
-  width: 420px;
+  right: -100vw;
+  width: 100vw;
   height: 100vh;
   background: var(--navy-900);
   box-shadow: -12px 0 60px rgba(0, 0, 0, 0.7), -1px 0 0 rgba(201,168,76,0.2);
-  transition: right 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-  z-index: 9998;
+  visibility: hidden;
+  transition: right 0.35s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s 0.35s;
+  z-index: 9999;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--border-gold);
 }
 
-.preview-sidebar.open { right: 0; }
-
-.preview-sidebar.fullscreen {
+.preview-sidebar.open {
   right: 0;
-  width: 100vw;
-  z-index: 9999;
+  visibility: visible;
+  transition-delay: 0s;
 }
 
 .preview-sidebar__toggle {
@@ -1217,20 +1215,29 @@ button.step-chip:focus-visible {
   cursor: pointer;
   z-index: 9997;
   box-shadow: -4px 4px 18px rgba(0,0,0,0.35);
-  transition: background-color 0.2s, right 0.3s ease;
+  transition: background-color 0.2s;
   writing-mode: vertical-rl;
+}
+
+/* The same tab on the left edge of the open preview; it moves together with the preview */
+.preview-sidebar__toggle--back {
+  position: absolute;
+  left: 0;
+  right: auto;
+  z-index: 1;
+  border-radius: 0 10px 10px 0;
+  box-shadow: 4px 4px 18px rgba(0,0,0,0.35);
 }
 
 .preview-sidebar__toggle:hover { background: var(--gold-300); }
 .preview-sidebar__toggle:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 
-/* Upright text where there is free space beside the form */
+/* Upright text where there is free space beside the form and the document */
 @media (min-width: 1160px) {
-  .preview-sidebar__toggle:not(.hidden) { writing-mode: horizontal-tb; padding: 14px 18px; }
+  .preview-sidebar__toggle { writing-mode: horizontal-tb; padding: 14px 18px; }
 }
 
-.preview-sidebar__toggle.hidden { right: 420px; }
-.preview-sidebar__toggle.fullscreen-mode { display: none; }
+.preview-sidebar__toggle.hidden { visibility: hidden; }
 
 .preview-sidebar__header {
   padding: 24px 28px 20px;
@@ -1331,7 +1338,6 @@ button.step-chip:focus-visible {
   box-shadow: 0 4px 24px rgba(0,0,0,0.4);
 }
 
-body.preview-open { padding-right: 440px; }
 body.preview-fullscreen { overflow: hidden; }
 
 /* ── RESPONSIVE ─────────────────────────────────────────────── */
@@ -1365,11 +1371,6 @@ body.preview-fullscreen { overflow: hidden; }
   .submit-btn { width: 100%; padding: 16px 24px; font-size: 14px; }
   .submit-section { text-align: center; }
 
-  /* Review sidebar → full-width on mobile */
-  .preview-sidebar { width: 100vw; right: -100vw; }
-  .preview-sidebar.open { right: 0; }
-  .preview-sidebar__toggle.hidden { right: 100vw; }
-  body.preview-open { padding-right: 0; }
 }
 
 @media (max-width: 480px) {
@@ -1629,6 +1630,7 @@ select option {
 
 <!-- Review Sidebar -->
 <div class="preview-sidebar" id="previewSidebar">
+  <button type="button" class="preview-sidebar__toggle preview-sidebar__toggle--back" id="previewBack" onclick="closePreviewSidebar()">Back</button>
   <div class="preview-sidebar__header">
     <div class="preview-sidebar__header-top">
       <div>
@@ -4690,48 +4692,36 @@ function openPreviewSidebarFromHint() {
 
 function togglePreviewSidebar() {
   const sidebar = document.getElementById('previewSidebar');
-  const toggle = document.getElementById('previewToggle');
-  const body = document.body;
-  const iframe = document.getElementById('previewIframe');
-  
-  // Toggle open state
-  const isOpening = !sidebar.classList.contains('open');
-  sidebar.classList.toggle('open');
-  toggle.classList.toggle('hidden');
-  
-  if (isOpening) {
-    // Always open in fullscreen mode
-    sidebar.classList.add('fullscreen');
-    body.classList.add('preview-fullscreen');
-    // Mark that user has previewed
-    hasPreviewedApplication = true;
-    updateSubmitButton();
-    // Load preview data
-    loadPreviewData();
-  } else {
-    // Close completely
-    sidebar.classList.remove('fullscreen');
-    body.classList.remove('preview-fullscreen', 'preview-open');
+  if (sidebar.classList.contains('open')) {
+    closePreviewSidebar();
+    return;
   }
+
+  sidebar.classList.add('open');
+  document.getElementById('previewBack').focus({ preventScroll: true });
+  document.getElementById('previewToggle').classList.add('hidden');
+  document.body.classList.add('preview-fullscreen');
+  // Mark that user has previewed
+  hasPreviewedApplication = true;
+  updateSubmitButton();
+  loadPreviewData();
 }
 
 function closePreviewSidebar() {
   const sidebar = document.getElementById('previewSidebar');
   const toggle = document.getElementById('previewToggle');
-  const body = document.body;
   const iframe = document.getElementById('previewIframe');
-  
-  // ===== PERFORMANCE FIX: Unload iframe to free memory =====
-  // Setting src to about:blank stops all rendering/repainting
-  // Massive CPU + memory reduction when preview is closed
-  previewLoadId++;
-  iframe.onload = null;
-  iframe.src = 'about:blank';
-  
-  // Remove all preview classes
-  sidebar.classList.remove('open', 'fullscreen');
+  const hadFocus = sidebar.contains(document.activeElement);
+
   toggle.classList.remove('hidden');
-  body.classList.remove('preview-open', 'preview-fullscreen');
+  if (hadFocus) toggle.focus({ preventScroll: true });
+  sidebar.classList.remove('open');
+  document.body.classList.remove('preview-fullscreen');
+
+  // Unload the document once the preview has moved out of view: a hidden one would keep using memory
+  const closeId = ++previewLoadId;
+  iframe.onload = null;
+  setTimeout(() => { if (closeId === previewLoadId) iframe.src = 'about:blank'; }, 400);
 }
 
 let previewLoadId = 0; // reading the files takes time: only the latest request may fill the preview
