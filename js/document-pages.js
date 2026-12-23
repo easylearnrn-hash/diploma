@@ -29,6 +29,7 @@
     grid: '.gov-documents-grid',
     atomic: 'img,svg,canvas,tr,.gov-signatures,.gov-seal',
     keepNext: 'h1,h2,h3,h4,h5,h6',
+    groupRow: null,      // title rows inside a table
     keepWhole: 190,      // a section lower than this is not divided
     splitRowOver: 150    // a table row higher than this may be divided between two lines of its text
   };
@@ -195,8 +196,10 @@
 
     // The rows of a continued table keep the column widths of the first part
     function columnWidths(table) {
+      var columns = table.querySelector(':scope > colgroup');
+      if (columns) return columns.cloneNode(true);
       var row = list(table.rows).find(function (r) { return list(r.cells).every(function (c) { return c.colSpan === 1; }); });
-      if (!row || table.querySelector(':scope > colgroup')) return null;
+      if (!row) return null;
       var group = doc.createElement('colgroup');
       var width = box(table).width;
       list(row.cells).forEach(function (c) {
@@ -232,6 +235,8 @@
         // No single short row left behind or sent on alone
         if (rest.length === 1 && placed >= 3 && heights[placed] < 80) rest.unshift(body.removeChild(body.lastElementChild));
         else if (placed === 1 && !force && heights[0] < 80) placed = 0;
+        // A title row stays with the rows it introduces
+        while (rules.groupRow && placed && body.lastElementChild && matches(body.lastElementChild, rules.groupRow)) { rest.unshift(body.removeChild(body.lastElementChild)); placed--; }
         if (!placed) { rows.forEach(function (r) { body.appendChild(r); }); return null; }
       }
 
@@ -391,14 +396,18 @@
     }));
   }
 
-  // The canvas renderer ignores object-fit (pictures would be stretched) and grayscale(): both are applied to the picture itself
-  function prepareImages(sheet, scale) {
+  // The canvas renderer ignores object-fit (pictures would be stretched) and grayscale(), and in Safari it draws SVG pictures at
+  // the wrong size: all three are settled in the picture itself. drawn: SVG results, reused on the following pages
+  function prepareImages(sheet, scale, drawn) {
     list(sheet.querySelectorAll('img')).forEach(function (img) {
       var c = getComputedStyle(img);
       var fit = c.objectFit, gray = c.filter.indexOf('grayscale') !== -1;
       var w = img.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight);
       var h = img.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom);
-      if ((fit !== 'cover' && fit !== 'contain' && !gray) || !img.naturalWidth || w <= 0 || h <= 0) return;
+      var vector = /^data:image\/svg/.test(img.src);
+      if ((fit !== 'cover' && fit !== 'contain' && !gray && !vector) || !img.naturalWidth || w <= 0 || h <= 0) return;
+      var key = vector && [w, h, fit, gray, img.src].join('|');
+      if (key && drawn[key]) { img.src = drawn[key]; return; }
       var k = fit === 'cover' ? Math.max(w / img.naturalWidth, h / img.naturalHeight)
         : fit === 'contain' ? Math.min(w / img.naturalWidth, h / img.naturalHeight) : 0;
       var dw = k ? img.naturalWidth * k : w, dh = k ? img.naturalHeight * k : h;
@@ -417,13 +426,14 @@
         img.style.objectFit = 'fill';
         img.style.filter = 'none';
         img.src = url;
+        if (key) drawn[key] = url;
       } catch (error) {
         console.warn('Document pages: picture kept as it is', error);
       }
     });
   }
 
-  // cfg: { sheets, scale, background, properties: {title, subject, keywords}, onProgress(done, total) } -> Blob
+  // cfg: { sheets, scale, quality (JPEG, 0-1), background, properties: {title, subject, keywords}, onProgress(done, total) } -> Blob
   async function toPdf(cfg) {
     if (typeof root.html2pdf === 'undefined') await loadScript('js/html2pdf.bundle.min.js');
     var scale = cfg.scale || 3; // 288 dpi on A4
@@ -434,7 +444,8 @@
       html2canvas: { scale: scale, useCORS: true, backgroundColor: cfg.background || '#ffffff', scrollX: 0, scrollY: 0, logging: false },
       jsPDF: format
     };
-    for (var s = 0; s < cfg.sheets.length; s++) { await imagesReady(cfg.sheets[s]); prepareImages(cfg.sheets[s], scale); }
+    var drawn = {};
+    for (var s = 0; s < cfg.sheets.length; s++) { await imagesReady(cfg.sheets[s]); prepareImages(cfg.sheets[s], scale, drawn); }
 
     var pdf = await root.html2pdf().set({ margin: 0, jsPDF: format }).from('<div style="width:4px;height:4px"></div>', 'string').toPdf().get('pdf');
     var w = pdf.internal.pageSize.getWidth(), h = pdf.internal.pageSize.getHeight();
@@ -442,7 +453,7 @@
       await imagesReady(cfg.sheets[i]);
       var canvas = await root.html2pdf().set(options).from(cfg.sheets[i]).toCanvas().get('canvas');
       pdf.addPage('a4', 'portrait');
-      pdf.addImage(canvas.toDataURL('image/jpeg', 0.93), 'JPEG', 0, 0, w, h, undefined, 'FAST');
+      pdf.addImage(canvas.toDataURL('image/jpeg', cfg.quality || 0.93), 'JPEG', 0, 0, w, h, undefined, 'FAST');
       canvas.width = canvas.height = 0; // long documents: give the memory back at once
       if (cfg.onProgress) cfg.onProgress(i + 1, cfg.sheets.length);
     }
