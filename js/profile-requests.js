@@ -26,7 +26,7 @@
   const isOpen = r => !DONE[r.status];
   const sentAt = r => r.submitted_at || r.created_at;
   const day = value => value ? new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-  const state = { rows: [], students: {}, view: 'open', selected: null, files: {}, blobs: [], loadedAt: 0 };
+  const state = { rows: [], students: {}, view: 'open', selected: null, files: {}, blobs: [], loadedAt: 0, loaded: false, loading: null, answers: 0 };
 
   function ago(value) {
     const hours = Math.floor((Date.now() - new Date(value)) / 3600000);
@@ -40,17 +40,26 @@
   const urgencyTag = r => r.urgency in RANK ? `<em class="prq-tag ${r.urgency}">${words(r.urgency)}</em>` : '';
   const openRows = () => state.rows.filter(isOpen).sort((a, b) => (RANK[a.urgency] ?? 2) - (RANK[b.urgency] ?? 2) || new Date(sentAt(a)) - new Date(sentAt(b)));
 
-  async function load() {
+  // Callers that arrive while a request is running share it
+  function load() {
+    return state.loading ||= fetchRequests().finally(() => { state.loading = null; });
+  }
+
+  async function fetchRequests() {
     state.loadedAt = Date.now();
+    const answers = state.answers;
     try {
       const { data, error } = await db.from('profile_update_requests').select(COLUMNS).order('submitted_at', { ascending: false }).limit(300);
       if (error) throw error;
-      state.rows = data || [];
-      const missing = [...new Set(state.rows.map(r => r.student_id).filter(id => id && !state.students[id]))];
+      const rows = data || [];
+      const missing = [...new Set(rows.map(r => r.student_id).filter(id => id && !state.students[id]))];
       if (missing.length) {
         const { data: students } = await db.from('students').select('id,student_id,full_name').in('student_id', missing);
         (students || []).forEach(s => { state.students[s.student_id] = s; });
       }
+      // An answer given in the meantime is newer than this list
+      if (answers === state.answers) state.rows = rows;
+      state.loaded = true;
       renderBlock();
     } catch (error) {
       console.error('Profile requests could not be loaded:', error);
@@ -179,7 +188,9 @@
       const { data, error } = await (request.status == null ? query.is('status', null) : query.eq('status', request.status)).select('id');
       if (error) throw error;
       const changed = !!data?.length;
-      if (changed) Object.assign(request, change); else await load();
+      state.answers++;
+      // Looked up again: a refresh may have replaced the list while this was being saved
+      if (changed) Object.assign(state.rows.find(r => r.id === request.id) || request, change); else { await state.loading; await load(); }
       renderBlock();
       state.selected = null;
       renderList();
@@ -198,9 +209,14 @@
     state.view = 'open';
     state.selected = null;
     el('profileRequestsStatus').textContent = '';
-    el('profileRequestsList').innerHTML = '<p class="prq-empty">Loading…</p>';
+    if (state.loaded) renderList();
+    else el('profileRequestsList').innerHTML = '<p class="prq-empty">Loading…</p>';
     dialog.showModal();
-    if (await load()) renderList();
+    // The known list is shown at once and refreshed behind; an opened request is left alone, so a note being typed is not lost
+    const shown = state.loaded && JSON.stringify(state.rows);
+    if (await load()) {
+      if (!state.selected && JSON.stringify(state.rows) !== shown) renderList();
+    } else if (shown) el('profileRequestsStatus').textContent = 'The list could not be refreshed and may be out of date.';
     else el('profileRequestsList').innerHTML = '<p class="prq-empty">The requests could not be loaded. Close this window and try again.</p>';
   };
 
