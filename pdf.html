@@ -225,7 +225,7 @@
     .gov-header__name-rule::after {
       content: '';
       flex: 1;
-      height: 0.5px;
+      height: 1px; /* html2canvas fails on gradients thinner than 1px, which breaks the PDF */
       background: linear-gradient(90deg, transparent, rgba(201,168,76,0.6));
     }
     .gov-header__name-rule::after {
@@ -418,7 +418,7 @@
     /* ─── SECURITY FEATURES BAR ─── */
     .security-features {
       display: flex;
-      justify-content: space-between;
+      justify-content: center;
       align-items: center;
       padding: 9px 18px;
       background: linear-gradient(90deg, rgba(4,17,31,0.04), rgba(4,17,31,0.02) 50%, rgba(4,17,31,0.04));
@@ -439,22 +439,6 @@
       padding: 4px 10px;
       border: 1px solid rgba(201,168,76,0.4);
       color: var(--navy-900);
-    }
-    .hologram-indicator {
-      font-size: 6.5pt;
-      font-weight: 800;
-      text-transform: uppercase;
-      color: var(--gold-500);
-      border: 1px solid rgba(201,168,76,0.4);
-      padding: 4px 10px;
-      letter-spacing: 2px;
-    }
-    .doc-authenticity {
-      font-size: 7pt;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 2px;
-      color: var(--label-dark);
     }
 
     /* ─── SIGNATURE SECTION ─── */
@@ -486,7 +470,7 @@
       content: '';
       position: absolute;
       bottom: 0; left: 0; right: 0;
-      height: 0.75px;
+      height: 1px; /* see .gov-header__name-rule */
       background: linear-gradient(90deg, transparent 0%, var(--gold-500) 15%, var(--gold-500) 85%, transparent 100%);
     }
     /* Center diamond ornament */
@@ -923,6 +907,10 @@
                   <td class="gov-table__value" id="fullName"><strong></strong></td>
                 </tr>
                 <tr>
+                  <td class="gov-table__label">Full Name in Armenian:</td>
+                  <td class="gov-table__value" id="fullNameArmenian"></td>
+                </tr>
+                <tr>
                   <td class="gov-table__label">Reference Number:</td>
                   <td class="gov-table__value" id="refNumber"><strong></strong></td>
                 </tr>
@@ -1123,6 +1111,22 @@
                   <td class="gov-table__label">Completed Courses:</td>
                   <td class="gov-table__value" id="completedCourses" style="white-space: pre-wrap;"></td>
                 </tr>
+                <tr>
+                  <td class="gov-table__label">Previous Academic Advisor:</td>
+                  <td class="gov-table__value" id="prevAdvisor"></td>
+                </tr>
+                <tr>
+                  <td class="gov-table__label">Advisor Email:</td>
+                  <td class="gov-table__value" id="prevAdvisorEmail"></td>
+                </tr>
+                <tr>
+                  <td class="gov-table__label">Pending Disciplinary Actions:</td>
+                  <td class="gov-table__value" id="disciplinaryAction"></td>
+                </tr>
+                <tr>
+                  <td class="gov-table__label">Disciplinary Details:</td>
+                  <td class="gov-table__value" id="disciplinaryDetails" style="white-space: pre-wrap;"></td>
+                </tr>
               </table>
             </div>
           </div>
@@ -1131,7 +1135,7 @@
           <div class="gov-section">
             <div class="gov-section__header">PERSONAL STATEMENT</div>
             <div class="gov-section__content">
-              <p id="personalStatement" style="font-size: 10pt; line-height: 1.6; text-align: justify; margin: 0; padding: 14px;">
+              <p id="personalStatement" style="font-size: 10pt; line-height: 1.6; text-align: justify; margin: 0; padding: 14px; white-space: pre-wrap; overflow-wrap: anywhere;">
               </p>
             </div>
           </div>
@@ -1148,9 +1152,7 @@
 
           <!-- Security Features -->
           <div class="security-features">
-            <div class="security-code">SEC-CODE: ACN-2024-SEC-8X9K2L</div>
-            <div class="hologram-indicator">◆ HOLOGRAM SEAL EMBEDDED ◆</div>
-            <div class="doc-authenticity">DIGITALLY VERIFIED</div>
+            <div class="security-code" id="securityCode">VERIFICATION CODE: —</div>
           </div>
 
           <!-- Security Strip -->
@@ -1168,8 +1170,8 @@
               </div>
               <div class="gov-signature__rule-label"><span>Applicant Signature</span></div>
               <div class="gov-signature__name" id="registrarName"></div>
-              <div class="gov-signature__title">Registrar</div>
-              <div class="gov-signature__org">ACNHS Office of Records</div>
+              <div class="gov-signature__title">Applicant</div>
+              <div class="gov-signature__org">ACNHS Admission Application</div>
               <div class="gov-signature__date" id="registrarDate">Date: January 06, 2026</div>
             </div>
             
@@ -1227,14 +1229,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="js/html2pdf.bundle.min.js"></script>
   <script>
-    // Configure PDF.js worker
-    if (typeof pdfjsLib !== 'undefined') {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    }
-    
     // Generate verification barcodes
     window.addEventListener('DOMContentLoaded', function() {
       // Top barcode in verification section (compact)
@@ -1260,6 +1255,18 @@
       });
     });
 
+    // ~900 KB, only needed when a PDF is generated (admin), not for the applicant's review
+    function loadHtml2Pdf() {
+      if (typeof html2pdf !== 'undefined') return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'js/html2pdf.bundle.min.js';
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('The PDF library could not be loaded'));
+        document.head.appendChild(script);
+      });
+    }
+
     async function generatePDF(customOptions = {}) {
       const element = document.getElementById('pdfContent');
       const options = {
@@ -1277,6 +1284,7 @@
       };
 
       try {
+        await loadHtml2Pdf();
         const worker = html2pdf().set(options).from(element);
         await worker.save();
         console.log('PDF generated successfully!');
@@ -1346,17 +1354,8 @@
           
           // Handle sign button click
           signButton.addEventListener('click', function() {
-            // Notify parent window that user has signed
+            // The form checks that the application is complete and answers with SIGNATURE_ACCEPTED
             window.parent.postMessage({ type: 'applicationSigned' }, '*');
-            
-            // Get applicant name from data (will be available after postMessage)
-            const applicantName = window.currentFormData?.applicantName;
-            if (applicantName) {
-              const registrarSignatureLine = document.getElementById('registrarSignatureLine');
-              if (registrarSignatureLine) {
-                registrarSignatureLine.innerHTML = `<span class="gov-signature__handwritten">${applicantName}</span>`;
-              }
-            }
           });
         }
         
@@ -1369,7 +1368,7 @@
       if (usePostMessage) {
         console.log('📨 Waiting for preview data via postMessage...');
         window.addEventListener('message', function(event) {
-          if (!event.data) return;
+          if (!event.data || event.source !== window.parent) return;
 
           if (event.data.type === 'PREVIEW_DATA') {
             console.log('📥 Received preview data via postMessage');
@@ -1384,6 +1383,8 @@
               console.error('Received empty preview data');
               showError();
             }
+          } else if (event.data.type === 'SIGNATURE_ACCEPTED') {
+            if (formData) showApplicantSignature(formData.applicantName);
           } else if (event.data.type === 'GENERATE_PDF') {
             generatePDF(event.data.options || {});
           }
@@ -1424,6 +1425,14 @@
       }
     }
     
+    // The name comes from the applicant and admins open this page too: always insert it as text, never as HTML
+    function showApplicantSignature(name) {
+      const signature = document.createElement('span');
+      signature.className = 'gov-signature__handwritten';
+      signature.textContent = name;
+      document.getElementById('registrarSignatureLine').replaceChildren(signature);
+    }
+
     function showError() {
       const container = document.querySelector('.preview-container');
       if (container) {
@@ -1464,10 +1473,11 @@
       setField('academicYear', `Academic Year ${academicYearStart}-${academicYearEnd}`);
 
       // Populate Document Verification Codes
-      setField('docIdDisplay', data.documentId ? `DOC ID: ${data.documentId}` : 'DOC ID: ACN-2024-001234');
-      setField('refNumberDisplay', data.referenceNumber || 'ACN-2024-REF-789456');
-      setField('ctrlNumberDisplay', data.controlNumber || 'ACN-2024-001234');
-      setField('hashDisplay', data.verificationHash || 'SHA256-7A8B9C');
+      setField('docIdDisplay', `DOC ID: ${data.documentId || '—'}`);
+      setField('refNumberDisplay', data.referenceNumber || '—');
+      setField('ctrlNumberDisplay', data.controlNumber || '—');
+      setField('hashDisplay', data.verificationHash || '—');
+      setField('securityCode', `VERIFICATION CODE: ${data.verificationHash || '—'}`);
       
       // Update issued date
       const monthNames = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -1514,6 +1524,7 @@
       const refNumberStrong = document.querySelector('#refNumber strong');
       if (refNumberStrong && data.referenceNumber) refNumberStrong.textContent = data.referenceNumber;
 
+      setField('fullNameArmenian', data.fullNameArmenian || '—');
       setField('programChoice', data.programChoice);
       setField('startTerm', data.startTerm);
       setField('previousApplication', data.previousApplication);
@@ -1612,19 +1623,23 @@
           setField('prevGPA', data.prevGPA);
           setField('transferReason', data.transferReason);
           setField('completedCourses', data.completedCourses);
+          setField('prevAdvisor', data.prevAdvisor || '—');
+          setField('prevAdvisorEmail', data.prevAdvisorEmail || '—');
+          setField('disciplinaryAction', data.disciplinaryAction || '—');
+          setField('disciplinaryDetails', data.disciplinaryDetails || '—');
         }
       }
 
       // Personal Statement
       setField('personalStatement', data.statement);
 
-      // Set registrar name to student name with gender prefix
+      // Applicant name under the signature, with gender prefix
       let registrarNameText = data.applicantName;
       if (data.gender) {
         if (data.gender.toLowerCase() === 'male') {
           registrarNameText = 'Mr. ' + data.applicantName;
         } else if (data.gender.toLowerCase() === 'female') {
-          registrarNameText = 'Mrs. ' + data.applicantName;
+          registrarNameText = 'Ms. ' + data.applicantName;
         }
       }
       setField('registrarName', registrarNameText);
@@ -1771,11 +1786,7 @@
 
       // Handle signature if present (for submitted applications)
       if (data.signature) {
-        const registrarSignatureLine = document.getElementById('registrarSignatureLine');
-        if (registrarSignatureLine) {
-          registrarSignatureLine.innerHTML = `<span class="gov-signature__handwritten">${data.signature}</span>`;
-          console.log('Signature loaded from data');
-        }
+        showApplicantSignature(data.signature);
       }
 
       console.log('Preview data populated:', data);
@@ -1852,120 +1863,6 @@
         reader.onerror = reject;
         reader.readAsDataURL(blob);
       });
-    }
-
-    // Listen for photo and document updates via postMessage
-    window.addEventListener('message', function(event) {
-      if (event.data && event.data.type === 'updatePhoto') {
-        console.log('Received photo update via postMessage');
-        const photoImg = document.getElementById('applicantPhoto');
-        if (photoImg && event.data.photoData) {
-          photoImg.crossOrigin = 'anonymous';
-          photoImg.src = event.data.photoData;
-          console.log('Photo updated successfully');
-        } else {
-          console.error('Photo element not found or no photo data');
-        }
-      }
-      
-      if (event.data && event.data.type === 'addDocument') {
-        console.log('Received document:', event.data.document.fileName);
-        const documentsGrid = document.getElementById('documentsGrid');
-        if (documentsGrid) {
-          const docItem = document.createElement('div');
-          docItem.className = 'gov-document-item';
-          
-          const thumbnail = document.createElement('div');
-          thumbnail.className = 'gov-document-thumbnail';
-          
-          // Check if it's an image or PDF
-          if (event.data.document.data.startsWith('data:image/')) {
-            const img = document.createElement('img');
-            img.crossOrigin = 'anonymous';
-            img.src = event.data.document.data;
-            img.alt = event.data.document.fileName;
-            thumbnail.appendChild(img);
-          } else if (event.data.document.data.startsWith('data:application/pdf')) {
-            // For PDFs, render first page as thumbnail
-            renderPdfThumbnail(event.data.document.data, thumbnail);
-          } else {
-            // Fallback for other file types
-            thumbnail.innerHTML = '<div style="font-size: 32px; color: #ef4444;">📄</div>';
-          }
-          
-          const docType = document.createElement('div');
-          docType.className = 'gov-document-name';
-          docType.textContent = event.data.document.name;
-          docType.style.fontWeight = '700';
-          docType.style.color = '#0f766e';
-          
-          const docFileName = document.createElement('div');
-          docFileName.className = 'gov-document-name';
-          docFileName.textContent = event.data.document.fileName;
-          docFileName.style.fontSize = '7pt';
-          docFileName.style.color = '#64748b';
-          docFileName.style.fontWeight = '400';
-          
-          const docStatus = document.createElement('div');
-          docStatus.className = 'gov-document-status';
-          docStatus.textContent = '✓ Uploaded';
-          
-          docItem.appendChild(thumbnail);
-          docItem.appendChild(docType);
-          docItem.appendChild(docFileName);
-          docItem.appendChild(docStatus);
-          documentsGrid.appendChild(docItem);
-        }
-      }
-    });
-
-    // Function to render PDF first page as thumbnail
-    async function renderPdfThumbnail(pdfDataUrl, thumbnailElement) {
-      try {
-        // Convert data URL to array buffer
-        const base64 = pdfDataUrl.split(',')[1];
-        const binaryString = atob(base64);
-        const bytes = new Uint8Array(binaryString.length);
-        for (let i = 0; i < binaryString.length; i++) {
-          bytes[i] = binaryString.charCodeAt(i);
-        }
-        
-        // Load PDF document
-        const loadingTask = pdfjsLib.getDocument({ data: bytes });
-        const pdf = await loadingTask.promise;
-        
-        // Get first page
-        const page = await pdf.getPage(1);
-        
-        // Create canvas for rendering
-        const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        
-        // Calculate scale to fit thumbnail
-        const viewport = page.getViewport({ scale: 1 });
-        const scale = 100 / viewport.height; // Scale to 100px height
-        const scaledViewport = page.getViewport({ scale: scale });
-        
-        canvas.width = scaledViewport.width;
-        canvas.height = scaledViewport.height;
-        
-        // Render page
-        await page.render({
-          canvasContext: context,
-          viewport: scaledViewport
-        }).promise;
-        
-        // Add canvas to thumbnail
-        canvas.style.width = '100%';
-        canvas.style.height = '100%';
-        canvas.style.objectFit = 'contain';
-        thumbnailElement.appendChild(canvas);
-        
-      } catch (error) {
-        console.error('Error rendering PDF thumbnail:', error);
-        // Fallback to icon
-        thumbnailElement.innerHTML = '<div style="font-size: 32px; color: #ef4444;">📄</div>';
-      }
     }
 
     // Initialize preview mode if in iframe

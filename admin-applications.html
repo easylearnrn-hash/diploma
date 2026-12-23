@@ -3029,8 +3029,9 @@
       pdfGeneratorIframe.id = 'pdfGeneratorIframe';
       pdfGeneratorIframe.setAttribute('aria-hidden', 'true');
       pdfGeneratorIframe.style.position = 'fixed';
-      pdfGeneratorIframe.style.width = '1px';
-      pdfGeneratorIframe.style.height = '1px';
+      // Wide enough for the letter-size layout: below 900px pdf.html switches to its phone layout
+      pdfGeneratorIframe.style.width = '1200px';
+      pdfGeneratorIframe.style.height = '1200px';
       pdfGeneratorIframe.style.opacity = '0';
       pdfGeneratorIframe.style.pointerEvents = 'none';
       pdfGeneratorIframe.style.border = '0';
@@ -3694,7 +3695,9 @@
       return String(value)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     // CUSTOM MODAL FUNCTIONS
@@ -3771,12 +3774,18 @@
         verificationHash: app.verification_hash || payload.verificationHash,
         barcode: app.barcode || payload.barcode,
         applicantName: payload.applicantName || app.applicant_name,
+        fullNameArmenian: payload.fullNameArmenian || app.applicant_name_armenian,
         dob: dobInfo.display,
         dobIso: dobInfo.iso,
         rawDob: dobInfo.raw,
         gender: payload.gender,
         nationality: payload.nationality,
         birthLocation: payload.birthLocation,
+        armenianCitizen: payload.armenianCitizen,
+        usImmigrationStatus: payload.usImmigrationStatus,
+        travelToArmeniaForClinicals: payload.travelToArmeniaForClinicals,
+        lastTimeInArmenia: payload.lastTimeInArmenia,
+        armeniaExitDate: payload.armeniaExitDate,
         email: payload.email || app.email,
         phone: payload.phone || app.phone,
         altPhone: payload.altPhone,
@@ -3788,7 +3797,10 @@
         programChoice: payload.programChoice || app.program,
         startTerm: payload.startTerm || app.start_term,
         previousApplication: payload.previousApplication,
+        previousApplicationControlNumber: payload.previousApplicationControlNumber,
         educationLevel: payload.educationLevel,
+        institutionType: payload.institutionType,
+        additionalInstitutions: payload.additionalInstitutions,
         institution: payload.institution,
         fieldOfStudy: payload.fieldOfStudy,
         graduationYear: payload.graduationYear,
@@ -3809,6 +3821,10 @@
         prevGPA: payload.prevGPA,
         transferReason: payload.transferReason,
         completedCourses: payload.completedCourses,
+        prevAdvisor: payload.prevAdvisor,
+        prevAdvisorEmail: payload.prevAdvisorEmail,
+        disciplinaryAction: payload.disciplinaryAction,
+        disciplinaryDetails: payload.disciplinaryDetails,
         applicantPhoto: previewPhoto,
         applicantPhotoMeta: payload.applicantPhotoMeta,
         documents: previewDocuments,
@@ -4528,7 +4544,7 @@
       let content = `
         <html>
         <head>
-          <title>${personal.full_name || 'Applicant'} - Enrollment Questionnaire</title>
+          <title>${escapeHtml(personal.full_name || 'Applicant')} - Enrollment Questionnaire</title>
           <meta charset="UTF-8" />
           ${styles}
         </head>
@@ -4558,7 +4574,7 @@
                   <table>
                     <tr>
                       <th style="width:50%;"><span class="lang en">Full Legal Name</span><span class="lang hy"> / Լիարժեք օրինական անուն, ազգանուն</span></th>
-                      <td class="value">${personal.full_name || ''}</td>
+                      <td class="value">${escapeHtml(personal.full_name || '')}</td>
                     </tr>
                     <tr>
                       <th><span class="lang en">Date of Birth</span><span class="lang hy"> / Ծննդյան ամսաթիվ</span></th>
@@ -4591,7 +4607,7 @@
                     ${education.armenian_edu === 'yes' ? `
                     <tr>
                       <th><span class="lang en">Armenian Institution Name</span><span class="lang hy"> / Հաստատության Անվանում</span></th>
-                      <td class="value">${education.armenian_institution || ''}</td>
+                      <td class="value">${escapeHtml(education.armenian_institution || '')}</td>
                     </tr>
                     <tr>
                       <th><span class="lang en">Application Date</span><span class="lang hy"> / Դիմելու Ամսաթիվ</span></th>
@@ -4620,19 +4636,19 @@
                   <table>
                     <tr>
                       <th style="width:50%;"><span class="lang en">Full Name</span><span class="lang hy"> / Անուն, ազգանուն</span></th>
-                      <td class="value">${emergency.name || ''}</td>
+                      <td class="value">${escapeHtml(emergency.name || '')}</td>
                     </tr>
                     <tr>
                       <th><span class="lang en">Relationship</span><span class="lang hy"> / Հարաբերություն</span></th>
-                      <td class="value">${emergency.relationship || ''}</td>
+                      <td class="value">${escapeHtml(emergency.relationship || '')}</td>
                     </tr>
                     <tr>
                       <th><span class="lang en">Phone Number</span><span class="lang hy"> / Հեռախոսահամար</span></th>
-                      <td class="value">${emergency.phone || ''}</td>
+                      <td class="value">${escapeHtml(emergency.phone || '')}</td>
                     </tr>
                     <tr>
                       <th><span class="lang en">Full Physical Address</span><span class="lang hy"> / Բնակության ամբողջական հասցե</span></th>
-                      <td class="value" style="height:44px;">${emergency.address || ''}</td>
+                      <td class="value" style="height:44px;">${escapeHtml(emergency.address || '')}</td>
                     </tr>
                   </table>
                 </div>
@@ -4690,8 +4706,8 @@
                         <tr>
                           <td class="value">${langMode === 'two-col' ? formatDateDDMonYYYY(trip.arrival).en : formatDateDDMonYYYY(trip.arrival)}</td>
                           <td class="value">${langMode === 'two-col' ? formatDateDDMonYYYY(trip.departure).en : formatDateDDMonYYYY(trip.departure)}</td>
-                          <td class="value">${trip.duration || ''}</td>
-                          <td class="value">${trip.purpose || ''}</td>
+                          <td class="value">${escapeHtml(trip.duration || '')}</td>
+                          <td class="value">${escapeHtml(trip.purpose || '')}</td>
                         </tr>
                       `).join('')}
                     </table>`;
@@ -4718,7 +4734,7 @@
                     <div class="siggrid">
                       <div class="sigline">
                         <div class="siglabel"><span class="lang en">Applicant's Full Legal Name</span><span class="lang hy"> / Հայտատուի լիարժեք օրինական անուն, ազգանուն</span></div>
-                        <div style="font-weight:700;font-size:13px;color:#111;">${attestation.signature || ''}</div>
+                        <div style="font-weight:700;font-size:13px;color:#111;">${escapeHtml(attestation.signature || '')}</div>
                       </div>
                       <div class="sigline">
                         <div class="siglabel"><span class="lang en">Date of Execution</span><span class="lang hy"> / Կազմման ամսաթիվ</span></div>
@@ -4730,7 +4746,7 @@
                       </div>
                       <div class="sigline">
                         <div class="siglabel"><span class="lang en">Control Number</span><span class="lang hy"> / Կոնտրոլ համար</span></div>
-                        <div style="font-weight:700;font-size:13px;color:#111;font-family:var(--mono);">${controlNumber}</div>
+                        <div style="font-weight:700;font-size:13px;color:#111;font-family:var(--mono);">${escapeHtml(controlNumber)}</div>
                       </div>
                     </div>
                   </div>
@@ -4744,7 +4760,7 @@
               </div>
 
               <div class="pagefoot">
-                <div style="font-family:var(--mono);">${controlNumber}</div>
+                <div style="font-family:var(--mono);">${escapeHtml(controlNumber)}</div>
                 <div style="font-family:var(--mono);">Generated: ${currentDate}</div>
               </div>
 
@@ -5834,7 +5850,7 @@
       // Populate program filter
       const programs = [...new Set(apps.map(a => a.program).filter(Boolean))];
       programSel.innerHTML = '<option value="">All programs</option>' +
-        programs.map(p => `<option value="${p}">${p}</option>`).join('');
+        programs.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
 
       // Hook up live search/filter
       const doFilter = () => {
@@ -5874,19 +5890,19 @@
         const refDisplay = app.reference_number ? app.reference_number.toString().slice(-8) : '—';
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td><span class="ref-badge" onclick="handleReferenceClick('${app.id}')" style="cursor:pointer;" title="Click to view questionnaire">${refDisplay}</span></td>
+          <td><span class="ref-badge" onclick="handleReferenceClick('${app.id}')" style="cursor:pointer;" title="Click to view questionnaire">${escapeHtml(refDisplay)}</span></td>
           <td>
             <div class="applicant-cell">
-              <div class="applicant-avatar">${initials}</div>
+              <div class="applicant-avatar">${escapeHtml(initials)}</div>
               <div>
-                <div class="applicant-name">${app.applicant_name || '—'}</div>
-                <div class="applicant-sub">${app.email || ''}</div>
+                <div class="applicant-name">${escapeHtml(app.applicant_name || '—')}</div>
+                <div class="applicant-sub">${escapeHtml(app.email || '')}</div>
               </div>
             </div>
           </td>
-          <td>${idx.shortProgram || app.program || '—'}</td>
-          <td>${app.status === 'ACTIVE STUDENT' && app.active_student_semester ? getCleanStartTerm(app.active_student_semester) : (idx.cleanStartTerm || app.start_term || '—')}</td>
-          <td><span class="pill ${statusData.pillClass}">${statusData.label}</span></td>
+          <td>${escapeHtml(idx.shortProgram || app.program || '—')}</td>
+          <td>${escapeHtml(app.status === 'ACTIVE STUDENT' && app.active_student_semester ? getCleanStartTerm(app.active_student_semester) : (idx.cleanStartTerm || app.start_term || '—'))}</td>
+          <td><span class="pill ${statusData.pillClass}">${escapeHtml(statusData.label)}</span></td>
           <td style="color:var(--text-muted);font-size:13px;">${formatDate(app.submission_date)}</td>
           <td><button class="btn-view" onclick="openApplicationDrawer('${app.id}')">Open →</button></td>
         `;
@@ -6019,9 +6035,9 @@
                 reg,
                 app,
                 reasons: [
-                  matchEmail ? `email <b>${reg.email}</b>` : '',
-                  matchPhone ? `phone <b>${reg.phone}</b>` : '',
-                  matchName  ? `name <b>${reg.full_name}</b>` : ''
+                  matchEmail ? `email <b>${escapeHtml(reg.email)}</b>` : '',
+                  matchPhone ? `phone <b>${escapeHtml(reg.phone)}</b>` : '',
+                  matchName  ? `name <b>${escapeHtml(reg.full_name)}</b>` : ''
                 ].filter(Boolean).join(', ')
               });
             }
@@ -6051,7 +6067,7 @@
       document.getElementById('registrationsCount').textContent = registrationsData.length;
       // Remove the table row from the modal
       rowEl.remove();
-      showNotification('Deleted', `${reg.full_name} removed from waiting list.`, 'success');
+      showNotification('Deleted', `${escapeHtml(reg.full_name)} removed from waiting list.`, 'success');
     }
 
     function showDuplicatesModal(duplicates) {
@@ -6065,7 +6081,7 @@
 
       const rows = duplicates.map(d => `
         <tr data-reg-id="${d.reg.id}" style="border-bottom:1px solid rgba(255,255,255,0.07);">
-          <td style="padding:10px 12px;color:#f0e3bc;font-weight:600;">${d.reg.full_name || '—'}</td>
+          <td style="padding:10px 12px;color:#f0e3bc;font-weight:600;">${escapeHtml(d.reg.full_name || '—')}</td>
           <td style="padding:10px 12px;color:#94a3b8;font-size:13px;">${d.reasons}</td>
           <td style="padding:10px 12px;white-space:nowrap;">
             <button onclick="switchTab('registrations');document.getElementById('duplicatesModalOverlay').remove();" style="background:rgba(201,168,76,0.12);color:#c9a84c;border:1px solid rgba(201,168,76,0.25);border-radius:6px;padding:5px 10px;cursor:pointer;font-size:12px;font-weight:600;margin-right:4px;">Waiting List</button>
@@ -6130,13 +6146,13 @@
           const initials = (app.applicant_name || 'AP').split(' ').map(w => w[0]).slice(0,2).join('').toUpperCase();
           const refDisplay = app.reference_number ? app.reference_number.toString().slice(-8) : '—';
           tr.innerHTML = `
-            <td><span class="ref-badge" onclick="handleReferenceClick('${app.id}')" style="cursor:pointer;" title="Click to view questionnaire">${refDisplay}</span></td>
+            <td><span class="ref-badge" onclick="handleReferenceClick('${app.id}')" style="cursor:pointer;" title="Click to view questionnaire">${escapeHtml(refDisplay)}</span></td>
             <td>
               <div class="applicant-cell">
-                <div class="applicant-avatar">${initials}</div>
+                <div class="applicant-avatar">${escapeHtml(initials)}</div>
                 <div>
-                  <div class="applicant-name">${app.applicant_name || '—'}</div>
-                  <div class="applicant-sub">${app.email || ''}</div>
+                  <div class="applicant-name">${escapeHtml(app.applicant_name || '—')}</div>
+                  <div class="applicant-sub">${escapeHtml(app.email || '')}</div>
                 </div>
               </div>
             </td>
@@ -6157,7 +6173,7 @@
                 <option value="Fall Semester 2028" ${app.start_term === 'Fall Semester 2028' ? 'selected' : ''}>Fall 2028</option>
               </select>
             </td>
-            <td><span class="pill ${statusData.pillClass}" onclick="openStatusHistoryModal('${app.id}')" style="cursor:pointer;transition:transform 0.2s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">${statusData.label}</span></td>
+            <td><span class="pill ${statusData.pillClass}" onclick="openStatusHistoryModal('${app.id}')" style="cursor:pointer;transition:transform 0.2s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">${escapeHtml(statusData.label)}</span></td>
             <td style="text-align:center;">${app.active_student_response === 'YES' ? '<span class="response-yes">YES</span>' : app.active_student_response === 'NO' ? '<span class="response-no">NO</span>' : '<span style="color:rgba(148,163,184,0.4);font-size:12px;">—</span>'}</td>
             <td style="color:var(--text-muted);font-size:13px;">${formatDate(app.submission_date)}</td>
             <td><button class="btn-view" onclick="openApplicationDrawer('${app.id}')">Open →</button></td>
@@ -6211,7 +6227,7 @@
       const programs = [...new Set(applicationsData.map(a => a.program).filter(Boolean))];
       const select = document.getElementById('programFilter');
       select.innerHTML = '<option value="">All programs</option>' + 
-        programs.map(p => `<option value="${p}">${p}</option>`).join('');
+        programs.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
     }
 
     function getStatusPriority(app) {
@@ -6356,9 +6372,22 @@
       viewImage(img.src, 'Applicant Photo');
     }
 
+    // Document links come from the application: only open real files, never javascript: links
+    function isSafeDocumentUrl(url) {
+      try {
+        return ['https:', 'http:', 'blob:', 'data:'].includes(new URL(url, window.location.href).protocol);
+      } catch (error) {
+        return false;
+      }
+    }
+
     // View any image or document in full size popup
     function viewImage(src, title = '') {
       if (!src) return;
+      if (!isSafeDocumentUrl(src)) {
+        showNotification('Error', 'This document link is not valid', 'error');
+        return;
+      }
       
       const modal = document.createElement('div');
       modal.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.95);z-index:10002;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px 20px 20px 20px;';
@@ -6566,6 +6595,10 @@
 
     // Download any document (works with base64 data URLs and regular URLs)
     async function downloadDocument(url, filename = 'document') {
+      if (!isSafeDocumentUrl(url)) {
+        showNotification('Error', 'This document link is not valid', 'error');
+        return;
+      }
       try {
         // Clean filename (remove special characters, keep extension)
         const cleanFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -6578,7 +6611,7 @@
           document.body.appendChild(link);
           link.click();
           document.body.removeChild(link);
-          showNotification('Success', `Downloaded ${filename}`, 'success');
+          showNotification('Success', `Downloaded ${escapeHtml(filename)}`, 'success');
         } else {
           // Handle regular URLs - fetch and download
           const response = await fetch(url);
@@ -6596,11 +6629,11 @@
           
           // Clean up blob URL
           setTimeout(() => URL.revokeObjectURL(blobUrl), 100);
-          showNotification('Success', `Downloaded ${filename}`, 'success');
+          showNotification('Success', `Downloaded ${escapeHtml(filename)}`, 'success');
         }
       } catch (error) {
         console.error('Download error:', error);
-        showNotification('Error', `Failed to download ${filename}. Opening in new tab instead.`, 'error');
+        showNotification('Error', `Failed to download ${escapeHtml(filename)}. Opening in new tab instead.`, 'error');
         // Fallback: open in new tab
         window.open(url, '_blank');
       }
@@ -7109,7 +7142,7 @@
           <h3 class="input-modal-title">🔐 Reset Password</h3>
           
           <div style="color:rgba(255,255,255,0.8);font-size:14px;line-height:1.6;margin-bottom:20px;">
-            Reset password for <strong style="color:#2dd4bf;">${app.payload?.name || 'this student'}</strong>?
+            Reset password for <strong style="color:#2dd4bf;">${escapeHtml(app.payload?.name || 'this student')}</strong>?
           </div>
           
           <div style="background:rgba(45,212,191,0.1);border:1px solid rgba(45,212,191,0.3);border-radius:8px;padding:14px;margin-bottom:20px;">
@@ -7265,16 +7298,16 @@
             <div style="background:rgba(0,0,0,0.3);border-radius:6px;padding:12px;margin-bottom:12px;">
               <div style="color:rgba(255,255,255,0.6);font-size:11px;margin-bottom:4px;text-transform:uppercase;letter-spacing:0.5px;">Username</div>
               <div style="display:flex;align-items:center;gap:8px;">
-                <code id="resetUsername" style="color:#2dd4bf;font-weight:600;font-size:14px;flex:1;">${username}</code>
-                <button onclick="copyToClipboard('${username}', 'Username')" style="padding:4px 8px;background:rgba(45,212,191,0.15);color:#2dd4bf;border:1px solid rgba(45,212,191,0.3);border-radius:4px;font-size:10px;cursor:pointer;">📋 Copy</button>
+                <code id="resetUsername" style="color:#2dd4bf;font-weight:600;font-size:14px;flex:1;">${escapeHtml(username)}</code>
+                <button onclick="copyToClipboard(document.getElementById('resetUsername').textContent, 'Username')" style="padding:4px 8px;background:rgba(45,212,191,0.15);color:#2dd4bf;border:1px solid rgba(45,212,191,0.3);border-radius:4px;font-size:10px;cursor:pointer;">📋 Copy</button>
               </div>
             </div>
             
             <div style="background:rgba(234,179,8,0.2);border:1px solid rgba(234,179,8,0.4);border-radius:6px;padding:12px;">
               <div style="color:rgba(255,255,255,0.6);font-size:11px;margin-bottom:4px;text-transform:uppercase;letter-spacing:0.5px;">New Password</div>
               <div style="display:flex;align-items:center;gap:8px;">
-                <code id="resetPassword" style="color:#eab308;font-weight:600;font-size:16px;flex:1;letter-spacing:1px;">${password}</code>
-                <button onclick="copyToClipboard('${password}', 'Password')" style="padding:4px 8px;background:rgba(234,179,8,0.15);color:#eab308;border:1px solid rgba(234,179,8,0.3);border-radius:4px;font-size:10px;cursor:pointer;">📋 Copy</button>
+                <code id="resetPassword" style="color:#eab308;font-weight:600;font-size:16px;flex:1;letter-spacing:1px;">${escapeHtml(password)}</code>
+                <button onclick="copyToClipboard(document.getElementById('resetPassword').textContent, 'Password')" style="padding:4px 8px;background:rgba(234,179,8,0.15);color:#eab308;border:1px solid rgba(234,179,8,0.3);border-radius:4px;font-size:10px;cursor:pointer;">📋 Copy</button>
               </div>
             </div>
           </div>
@@ -7283,13 +7316,13 @@
             <div style="color:#ef4444;font-size:12px;font-weight:600;margin-bottom:4px;">⚠️ Important</div>
             <div style="color:rgba(255,255,255,0.7);font-size:11px;line-height:1.6;">
               This password is shown only once. Please copy it and send it to the student via:<br>
-              📧 Email: <strong style="color:#2dd4bf;">${email}</strong><br>
+              📧 Email: <strong style="color:#2dd4bf;">${escapeHtml(email)}</strong><br>
               Or contact them via phone.
             </div>
           </div>
           
           <div style="display:flex;gap:12px;">
-            <button onclick="copyBothCredentials('${username}', '${password}')" style="flex:1;padding:10px;background:rgba(45,212,191,0.15);color:#2dd4bf;border:1px solid rgba(45,212,191,0.3);border-radius:6px;font-size:12px;cursor:pointer;font-weight:600;transition:all 0.2s;" onmouseover="this.style.background='rgba(45,212,191,0.25)'" onmouseout="this.style.background='rgba(45,212,191,0.15)'">
+            <button onclick="copyBothCredentials(document.getElementById('resetUsername').textContent, document.getElementById('resetPassword').textContent)" style="flex:1;padding:10px;background:rgba(45,212,191,0.15);color:#2dd4bf;border:1px solid rgba(45,212,191,0.3);border-radius:6px;font-size:12px;cursor:pointer;font-weight:600;transition:all 0.2s;" onmouseover="this.style.background='rgba(45,212,191,0.25)'" onmouseout="this.style.background='rgba(45,212,191,0.15)'">
               📋 Copy Both
             </button>
             <button onclick="this.closest('.input-modal').remove()" style="flex:1;padding:10px;background:rgba(100,116,139,0.15);color:#94a3b8;border:1px solid rgba(100,116,139,0.3);border-radius:6px;font-size:12px;cursor:pointer;font-weight:600;transition:all 0.2s;" onmouseover="this.style.background='rgba(100,116,139,0.25)'" onmouseout="this.style.background='rgba(100,116,139,0.15)'">
@@ -7859,7 +7892,7 @@
               
               const confirmed = await showConfirmDialog(
                 'Delete Document?',
-                `Delete "${docTitle}"?\n\nThis cannot be undone.`
+                `Delete "${escapeHtml(docTitle)}"?\n\nThis cannot be undone.`
               );
               
               if (!confirmed) {
@@ -8037,7 +8070,7 @@
               
               const confirmed = await showConfirmDialog(
                 'Delete Document?',
-                `Delete "${docTitle}"?\n\nThis cannot be undone.`
+                `Delete "${escapeHtml(docTitle)}"?\n\nThis cannot be undone.`
               );
               
               if (!confirmed) {
@@ -8122,8 +8155,8 @@
           const documents = Object.entries(statusMap);
           docList.innerHTML = documents.map(([key, value]) => `
             <li>
-              <strong>${formatDocumentLabel(key)}</strong>
-              <span>${value || 'Pending'}</span>
+              <strong>${escapeHtml(formatDocumentLabel(key))}</strong>
+              <span>${escapeHtml(value || 'Pending')}</span>
             </li>
           `).join('');
         } else {
@@ -8785,8 +8818,8 @@
         const isChecked = requestedDocs.includes(doc);
         return `
           <label style="display:flex;align-items:center;gap:8px;padding:8px;background:rgba(45,212,191,0.05);border:1px solid rgba(45,212,191,0.2);border-radius:6px;cursor:pointer;transition:all 0.2s;">
-            <input type="checkbox" value="${doc}" ${isChecked ? 'checked' : ''} style="width:18px;height:18px;cursor:pointer;">
-            <span style="color:white;font-size:14px;">${doc}</span>
+            <input type="checkbox" value="${escapeHtml(doc)}" ${isChecked ? 'checked' : ''} style="width:18px;height:18px;cursor:pointer;">
+            <span style="color:white;font-size:14px;">${escapeHtml(doc)}</span>
           </label>
         `;
       }).join('');
@@ -8796,8 +8829,8 @@
         if (!commonDocuments.includes(doc)) {
           container.innerHTML += `
             <label style="display:flex;align-items:center;gap:8px;padding:8px;background:rgba(45,212,191,0.05);border:1px solid rgba(45,212,191,0.2);border-radius:6px;cursor:pointer;transition:all 0.2s;">
-              <input type="checkbox" value="${doc}" checked style="width:18px;height:18px;cursor:pointer;">
-              <span style="color:white;font-size:14px;">${doc}</span>
+              <input type="checkbox" value="${escapeHtml(doc)}" checked style="width:18px;height:18px;cursor:pointer;">
+              <span style="color:white;font-size:14px;">${escapeHtml(doc)}</span>
               <button onclick="removeRFEDocument(this)" style="margin-left:auto;background:rgba(239,68,68,0.2);border:none;color:#fca5a5;padding:4px 8px;border-radius:4px;cursor:pointer;font-size:12px;">✕</button>
             </label>
           `;
@@ -8815,8 +8848,8 @@
       const newDoc = docName.trim();
       container.innerHTML += `
         <label style="display:flex;align-items:center;gap:8px;padding:8px;background:rgba(45,212,191,0.05);border:1px solid rgba(45,212,191,0.2);border-radius:6px;cursor:pointer;transition:all 0.2s;">
-          <input type="checkbox" value="${newDoc}" checked style="width:18px;height:18px;cursor:pointer;">
-          <span style="color:white;font-size:14px;">${newDoc}</span>
+          <input type="checkbox" value="${escapeHtml(newDoc)}" checked style="width:18px;height:18px;cursor:pointer;">
+          <span style="color:white;font-size:14px;">${escapeHtml(newDoc)}</span>
           <button onclick="removeRFEDocument(this)" style="margin-left:auto;background:rgba(239,68,68,0.2);border:none;color:#fca5a5;padding:4px 8px;border-radius:4px;cursor:pointer;font-size:12px;">✕</button>
         </label>
       `;
@@ -9489,7 +9522,7 @@
           try {
             await onSend();
             closeEmailPreviewModal();
-            showNotification('Email Sent ✓', `Message delivered to ${payload.to}`, 'success');
+            showNotification('Email Sent ✓', `Message delivered to ${escapeHtml(payload.to)}`, 'success');
           } catch (err) {
             btn.disabled = false;
             btn.textContent = 'Send Email Now';
@@ -11433,19 +11466,19 @@ The table needs to be created before registrations can be stored.`;
         <tr ${rowClass}>
           <td>
             <div class="applicant-cell">
-              <div class="applicant-avatar">${regInitials}</div>
+              <div class="applicant-avatar">${escapeHtml(regInitials)}</div>
               <div>
-                <div class="applicant-name">${regName}</div>
-                <div class="applicant-sub">${reg.email || ''}</div>
+                <div class="applicant-name">${escapeHtml(regName)}</div>
+                <div class="applicant-sub">${escapeHtml(reg.email || '')}</div>
               </div>
             </div>
           </td>
-          <td>${formatPhone(reg.phone)}</td>
-          <td>${reg.education_level || '—'}</td>
-          <td>${formatStartDate(reg.preferred_start_date)}</td>
-          <td>${formatDate(reg.registration_date)}</td>
+          <td>${escapeHtml(formatPhone(reg.phone))}</td>
+          <td>${escapeHtml(reg.education_level || '—')}</td>
+          <td>${escapeHtml(formatStartDate(reg.preferred_start_date))}</td>
+          <td>${escapeHtml(formatDate(reg.registration_date))}</td>
           <td>
-            <select class="inline-edit-select pill ${reg.status || 'pending'}" onchange="updateRegistrationStatus('${reg.id}', this)" title="Change status">
+            <select class="inline-edit-select pill ${escapeHtml(reg.status || 'pending')}" onchange="updateRegistrationStatus('${reg.id}', this)" title="Change status">
               <option value="pending"   ${(reg.status||'pending')==='pending'   ? 'selected':''}>Pending</option>
               <option value="contacted" ${reg.status==='contacted' ? 'selected':''}>Contacted</option>
               <option value="invite"    ${reg.status==='invite'    ? 'selected':''}>Invite</option>
@@ -11479,7 +11512,7 @@ The table needs to be created before registrations can be stored.`;
       registrationsData = registrationsData.filter(r => r.id !== regId);
       document.getElementById('registrationsCount').textContent = registrationsData.length;
       renderRegistrations();
-      showNotification('Deleted', `${reg.full_name} removed from waiting list.`, 'success');
+      showNotification('Deleted', `${escapeHtml(reg.full_name)} removed from waiting list.`, 'success');
     }
 
     async function updateRegistrationStatus(regId, selectEl) {
