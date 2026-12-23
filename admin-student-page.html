@@ -2331,6 +2331,7 @@
         return bTime - aTime;
       });
 
+      displayedDocuments = sortedDocuments;
       container.innerHTML = sortedDocuments.map((doc, index) => {
         const icon = doc.type === 'pdf' ? '📄' : '🖼️';
         const uploadDate = doc.uploadedAt ? new Date(doc.uploadedAt).toLocaleDateString() : '';
@@ -2338,8 +2339,8 @@
         const meta = [uploadDate, fileSize].filter(Boolean).join(' • ');
         
         return `
-          <div class="document-card" onclick="openDocument('${doc.url}')">
-            <button class="document-delete-btn" onclick="event.stopPropagation(); deleteDocument('${doc.url}', '${escapeHtml(doc.name)}', ${index})" title="Delete document">×</button>
+          <div class="document-card" onclick="openDocument(displayedDocuments[${index}].url)">
+            <button class="document-delete-btn" onclick="event.stopPropagation(); deleteDocument(displayedDocuments[${index}].url, displayedDocuments[${index}].name, ${index})" title="Delete document">×</button>
             <div class="document-header">
               <div class="document-icon">${icon}</div>
               <div class="document-type-pill">${escapeHtml(doc.type || 'document')}</div>
@@ -2355,7 +2356,7 @@
             </div>
             <div class="document-actions" onclick="event.stopPropagation();">
               <div class="document-meta-item">Ready</div>
-              <button class="document-action-btn" onclick="event.stopPropagation(); downloadDocument('${doc.url}', '${escapeHtml(doc.name)}')">
+              <button class="document-action-btn" onclick="event.stopPropagation(); downloadDocument(displayedDocuments[${index}].url, displayedDocuments[${index}].name)">
                 ⬇️ Download
               </button>
             </div>
@@ -2364,12 +2365,31 @@
       }).join('');
     }
 
+    // Links and names come from the application, so the buttons refer to this list instead of carrying them in the markup
+    let displayedDocuments = [];
+
+    function isSafeDocumentUrl(url) {
+      try {
+        return ['https:', 'http:', 'blob:', 'data:'].includes(new URL(url, window.location.href).protocol);
+      } catch (error) {
+        return false;
+      }
+    }
+
     function openDocument(url) {
+      if (!isSafeDocumentUrl(url)) {
+        showNotification('Error', 'This document link is not valid', 'error');
+        return;
+      }
       window.open(url, '_blank');
     }
 
     // Download any document (works with base64 data URLs and regular URLs)
     async function downloadDocument(url, filename = 'document') {
+      if (!isSafeDocumentUrl(url)) {
+        showNotification('Error', 'This document link is not valid', 'error');
+        return;
+      }
       try {
         // Clean filename (remove special characters, keep extension)
         const cleanFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -2507,10 +2527,13 @@
     }
 
     function escapeHtml(text) {
-      if (!text) return '';
-      const div = document.createElement('div');
-      div.textContent = text;
-      return div.innerHTML;
+      if (text === null || text === undefined) return '';
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     async function loadGrades(student) {
@@ -2703,10 +2726,10 @@
       container.innerHTML = emails.map(email => `
         <div class="email-item" onclick="viewEmailDetail('${email.id}')">
           <div class="email-header">
-            <div class="email-subject">${email.subject || 'No Subject'}</div>
+            <div class="email-subject">${escapeHtml(email.subject || 'No Subject')}</div>
             <div class="email-date">${formatDate(email.created_at)}</div>
           </div>
-          <div class="email-preview">${truncate(stripHtml(email.html_body || email.body || ''), 150)}</div>
+          <div class="email-preview">${escapeHtml(truncate(stripHtml(email.html_body || email.body || ''), 150))}</div>
         </div>
       `).join('');
     }
@@ -3104,7 +3127,7 @@
         if (template) {
           const dataScript = `
             <script>
-              window.ACCEPTANCE_LETTER_DATA = ${JSON.stringify(letterData)};
+              window.ACCEPTANCE_LETTER_DATA = ${JSON.stringify(letterData).replace(/</g, '\\u003c')};
             <\/script>
           `;
 
@@ -3578,8 +3601,7 @@
     }
 
     function stripHtml(html) {
-      const div = document.createElement('div');
-      div.innerHTML = html;
+      const div = new DOMParser().parseFromString(String(html || ''), 'text/html').documentElement; // inert: nothing in the e-mail runs
       // Remove style and script elements so their text content isn't included
       div.querySelectorAll('style, script, head').forEach(el => el.remove());
       return (div.textContent || div.innerText || '').replace(/\s+/g, ' ').trim();
@@ -3665,7 +3687,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <div>
               <h2 style="margin:0 0 8px 0;color:#fff;font-size:24px;font-weight:700;">📧 Select Email Template</h2>
-              <p style="margin:0;color:var(--text-muted);font-size:14px;">Send to: ${currentStudent.email}</p>
+              <p style="margin:0;color:var(--text-muted);font-size:14px;">Send to: ${escapeHtml(currentStudent.email)}</p>
             </div>
             <button onclick="this.closest('.modal-backdrop').remove()" style="background:rgba(239,68,68,0.2);border:1px solid rgba(239,68,68,0.3);color:#fca5a5;width:40px;height:40px;border-radius:50%;cursor:pointer;font-size:24px;transition:all 0.2s;">×</button>
           </div>
@@ -3679,7 +3701,7 @@
                   <span style="font-size:24px;">${index === 7 ? '✏️' : '📨'}</span>
                   <h3 style="margin:0;color:var(--gold-300);font-size:16px;font-weight:700;">${template.title}</h3>
                 </div>
-                ${template.subject ? `<p style="margin:8px 0 0 0;color:var(--text-muted);font-size:13px;"><strong>Subject:</strong> ${template.subject}</p>` : '<p style="margin:8px 0 0 0;color:var(--text-muted);font-size:13px;font-style:italic;">Write your own custom email</p>'}
+                ${template.subject ? `<p style="margin:8px 0 0 0;color:var(--text-muted);font-size:13px;"><strong>Subject:</strong> ${escapeHtml(template.subject)}</p>` : '<p style="margin:8px 0 0 0;color:var(--text-muted);font-size:13px;font-style:italic;">Write your own custom email</p>'}
               </div>
             `).join('')}
           </div>
@@ -3722,7 +3744,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <div>
               <h2 style="margin:0 0 8px 0;color:var(--gold-200);font-size:24px;font-weight:700;font-family:'Playfair Display',Georgia,serif;">✉️ Compose Email</h2>
-              <p style="margin:0;color:var(--text-muted);font-size:14px;">To: ${currentStudent.email}</p>
+              <p style="margin:0;color:var(--text-muted);font-size:14px;">To: ${escapeHtml(currentStudent.email)}</p>
             </div>
             <button onclick="document.getElementById('emailEditorModal').remove()" style="background:rgba(239,68,68,0.2);border:1px solid rgba(239,68,68,0.3);color:#fca5a5;width:40px;height:40px;border-radius:50%;cursor:pointer;font-size:24px;transition:all 0.2s;">×</button>
           </div>
@@ -3731,7 +3753,7 @@
         <div style="padding:24px;overflow-y:auto;flex:1;">
           <div style="margin-bottom:20px;">
             <label style="display:block;margin-bottom:8px;color:var(--text-secondary);font-weight:600;font-size:14px;">Subject</label>
-            <input type="text" id="emailSubjectInput" value="${template.subject}" style="width:100%;padding:12px 16px;background:rgba(4,17,31,0.75);border:1px solid rgba(201,168,76,0.3);border-radius:8px;color:var(--text-primary);font-size:14px;outline:none;transition:all 0.2s;" onfocus="this.style.borderColor='rgba(201,168,76,0.6)';this.style.background='rgba(4,17,31,0.9)';" onblur="this.style.borderColor='rgba(201,168,76,0.3)';this.style.background='rgba(4,17,31,0.75)';">
+            <input type="text" id="emailSubjectInput" value="${escapeHtml(template.subject)}" style="width:100%;padding:12px 16px;background:rgba(4,17,31,0.75);border:1px solid rgba(201,168,76,0.3);border-radius:8px;color:var(--text-primary);font-size:14px;outline:none;transition:all 0.2s;" onfocus="this.style.borderColor='rgba(201,168,76,0.6)';this.style.background='rgba(4,17,31,0.9)';" onblur="this.style.borderColor='rgba(201,168,76,0.3)';this.style.background='rgba(4,17,31,0.75)';">
           </div>
           
           <div style="margin-bottom:20px;">
@@ -4711,7 +4733,7 @@
         <div style="padding:32px;">
           <div style="display:flex;align-items:center;gap:16px;margin-bottom:20px;">
             <div style="width:48px;height:48px;border-radius:50%;background:rgba(251,191,36,0.15);display:flex;align-items:center;justify-content:center;font-size:24px;">⚠️</div>
-            <h2 style="margin:0;color:#fff;font-size:22px;font-weight:700;">Unenroll ${currentStudent.full_name}?</h2>
+            <h2 style="margin:0;color:#fff;font-size:22px;font-weight:700;">Unenroll ${escapeHtml(currentStudent.full_name)}?</h2>
           </div>
           
           <p style="color:#94a3b8;margin:0 0 20px 0;font-size:15px;line-height:1.6;">This action will:</p>
@@ -4840,10 +4862,10 @@
           <div style="padding:24px;border-bottom:1px solid rgba(201,168,76,0.2);">
             <div style="display:flex;justify-content:space-between;align-items:start;gap:16px;">
               <div style="flex:1;">
-                <h2 style="margin:0 0 8px 0;color:var(--gold-200);font-size:20px;font-family:'Playfair Display',Georgia,serif;">${email.subject || 'No Subject'}</h2>
+                <h2 style="margin:0 0 8px 0;color:var(--gold-200);font-size:20px;font-family:'Playfair Display',Georgia,serif;">${escapeHtml(email.subject || 'No Subject')}</h2>
                 <div style="color:var(--text-muted);font-size:13px;">
-                  <div>To: ${email.recipient}</div>
-                  <div>From: ${email.sender || 'ACNHS'}</div>
+                  <div>To: ${escapeHtml(email.recipient)}</div>
+                  <div>From: ${escapeHtml(email.sender || 'ACNHS')}</div>
                   <div>Sent: ${new Date(email.sent_at || email.created_at).toLocaleString()}</div>
                   ${email.attachments ? `<div>📎 ${email.attachments.length} attachment(s)</div>` : ''}
                 </div>
@@ -4857,7 +4879,7 @@
             </div>
           </div>
           <div style="padding:24px;">
-            <iframe id="emailPreviewFrame" style="width:100%;min-height:400px;border:1px solid rgba(201,168,76,0.25);border-radius:8px;background:#fff;"></iframe>
+            <iframe id="emailPreviewFrame" sandbox="allow-popups allow-popups-to-escape-sandbox" style="width:100%;min-height:400px;border:1px solid rgba(201,168,76,0.25);border-radius:8px;background:#fff;"></iframe>
           </div>
         `;
         

@@ -1788,7 +1788,7 @@
         <div class="preview-pane">
           <div class="preview-title">Live Email Preview</div>
           <div class="preview-frame">
-            <iframe id="previewFrame" frameborder="0"></iframe>
+            <iframe id="previewFrame" sandbox="allow-popups allow-popups-to-escape-sandbox" frameborder="0"></iframe>
           </div>
         </div>
       </div>
@@ -3178,11 +3178,8 @@ We're here to support you every step of the way. Welcome to ACNHS!`
 
     function sanitizeEmailPasteHtml(rawHtml, options = {}) {
       const collapseEmptyBlocks = options.collapseEmptyBlocks === true;
-      const wrap = document.createElement('div');
-      wrap.innerHTML = String(rawHtml || '');
-
-      const body = wrap.querySelector('body');
-      if (body) wrap.innerHTML = body.innerHTML;
+      // Parsed in an inert document: pasted markup cannot run or load anything before it is cleaned
+      const wrap = new DOMParser().parseFromString(String(rawHtml || ''), 'text/html').body;
 
       wrap.querySelectorAll('script,style,meta,link,iframe,object,embed').forEach(el => el.remove());
 
@@ -4240,7 +4237,7 @@ We're here to support you every step of the way. Welcome to ACNHS!`
         <span class="email-time">${new Date(email.sent_at).toLocaleDateString()}</span>
       </div>
   <div class="email-subject">${escapeHtml(email.subject || 'No Subject')}${hasAttachments ? '<span class="email-attachment-indicator" title="Has attachments">📎</span>' : ''}</div>
-      <div class="email-preview">${bodyPreview}...</div>
+      <div class="email-preview">${escapeHtml(bodyPreview)}...</div>
       <span class="email-status status-${email.status}">${email.status.toUpperCase()}</span>
     </div>
   </div>
@@ -5228,9 +5225,10 @@ We're here to support you every step of the way. Welcome to ACNHS!`
       // For received emails, show plain body. For sent emails, use template
       let bodyHtml;
 
+      // Sandboxed without allow-scripts: e-mails come from anyone and must not run code with the admin session
       const buildIframePlaceholder = (minHeight = 800) => {
         iframeElementId = `email-html-frame-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-        return `<iframe id="${iframeElementId}" style="width: 100%; min-height: ${minHeight}px; border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 12px; background: white;"></iframe>`;
+        return `<iframe id="${iframeElementId}" sandbox="allow-popups allow-popups-to-escape-sandbox" style="width: 100%; min-height: ${minHeight}px; border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 12px; background: white;"></iframe>`;
       };
       if (selectedEmail.status === 'received') {
         // If there's html_body, display it in an iframe for proper rendering
@@ -5242,7 +5240,7 @@ We're here to support you every step of the way. Welcome to ACNHS!`
           bodyHtml = `
             <div style="padding: 30px; background: white; border-radius: 12px; border: 1px solid rgba(148, 163, 184, 0.2);">
               <div style="font-family: Arial, sans-serif; color: #000000; line-height: 1.6;">
-                ${plainBody.replace(/\n/g, '<br>')}
+                ${escapeHtml(plainBody).replace(/\n/g, '<br>')}
               </div>
             </div>
           `;
@@ -5292,7 +5290,7 @@ We're here to support you every step of the way. Welcome to ACNHS!`
               .replace(/{{STUDENT_INFO}}/g, '')
               .replace(/{{ACNHS_SEAL_BASE64}}/g, ACNHS_LOGO_DATA_URL);
             
-            bodyHtml = `<iframe srcdoc="${html.replace(/"/g, '&quot;')}" style="width: 100%; min-height: 800px; border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 12px; background: white;"></iframe>`;
+            bodyHtml = `<iframe sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc="${html.replace(/"/g, '&quot;')}" style="width: 100%; min-height: 800px; border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 12px; background: white;"></iframe>`;
           }
         }
       }
