@@ -145,12 +145,13 @@
     .gov-signatures { margin-bottom: 14px; }
     .gov-certification { font-size: 10px; line-height: 1.55; text-align: justify; color: #1f2c3f; }
     .gov-certification + .gov-certification { margin-top: 3px; }
-    .gov-signatures__row { display: grid; grid-template-columns: 1fr 124px 1fr; gap: 22px; align-items: end; margin-top: 10px; }
-    .gov-signature { text-align: center; }
+    /* Fixed block: columns and lines never grow with the text, long names are made smaller instead (fitSignatures) */
+    .gov-signatures__row { display: grid; grid-template-columns: minmax(0, 1fr) 124px minmax(0, 1fr); gap: 22px; align-items: end; margin-top: 10px; }
+    .gov-signature { min-width: 0; text-align: center; white-space: nowrap; }
     .gov-signature__line { height: 54px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--ink); margin-bottom: 5px; }
-    .gov-signature__handwritten { font-family: 'Pinyon Script', cursive; font-size: 31px; line-height: 1.15; color: #1e3a8a; white-space: nowrap; }
+    .gov-signature__handwritten { font-family: 'Pinyon Script', cursive; font-size: 31px; line-height: 1.15; color: #1e3a8a; }
     .gov-signature__handwritten--official { font-family: 'Mrs Saint Delafield', 'Pinyon Script', cursive; font-size: 36px; line-height: 1.5; }
-    .gov-signature__name { font-size: 11.5px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+    .gov-signature__name { height: 16.67px; font-size: 11.5px; line-height: 16.67px; font-weight: 700; color: var(--ink); }
     .gov-signature__title { font-family: var(--sans); font-size: 8.5px; line-height: 1.55; color: var(--muted); }
     .gov-signature__date { font-family: var(--sans); font-size: 8.5px; font-weight: 600; color: var(--navy); margin-top: 2px; }
     .gov-signature__sign-btn { margin-bottom: 9px; padding: 10px 22px; border: 0; border-radius: 6px; background: var(--navy); color: #fff; font: 600 12px var(--sans); letter-spacing: 0.3px; cursor: pointer; }
@@ -199,7 +200,7 @@
       .gov-table td, .identity__data .gov-table td { width: auto; padding: 7px 9px; }
       .gov-table__group td { grid-column: 1 / -1; }
       .gov-documents-grid { grid-template-columns: repeat(2, 1fr); }
-      .gov-signatures__row { grid-template-columns: 1fr; gap: 20px; }
+      .gov-signatures__row { grid-template-columns: minmax(0, 1fr); gap: 20px; }
       .gov-footer__panel { grid-template-columns: 1fr; }
       .gov-footer__verify { border-right: 0; border-bottom: 1px solid var(--line); }
       .gov-footer__mrz { font-size: 9px; letter-spacing: 0; }
@@ -545,6 +546,22 @@
       if (host) host.remove();
     }
 
+    // Signatures and names always stay on one line inside their column: long ones get a smaller size
+    function fitSignatures(root) {
+      root.querySelectorAll('.gov-signature__handwritten, .gov-signature__name, .gov-signature__title, .a4-head__applicant strong').forEach(el => {
+        el.style.fontSize = '';
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        const available = el.closest('.gov-signature, .a4-head__applicant').getBoundingClientRect().width;
+        // Script letters reach a little outside their own width
+        const ratio = (available * (el.matches('.gov-signature__handwritten') ? 0.94 : 1)) / text.getBoundingClientRect().width;
+        if (ratio < 1) el.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(el).fontSize) * ratio * 100) / 100}px`;
+      });
+    }
+    const fitScreenSignatures = () => fitSignatures(document.getElementById('pdfContent'));
+    new ResizeObserver(fitScreenSignatures).observe(document.getElementById('signaturesSection'));
+    document.fonts.addEventListener('loadingdone', fitScreenSignatures);
+
     // Lays a copy of the document out on A4 sheets; the document on the screen stays as it is
     function buildA4Pages() {
       removeA4Pages();
@@ -582,7 +599,7 @@
         return head;
       }
 
-      return ACNHS_PAGES.paginate({
+      const sheets = ACNHS_PAGES.paginate({
         host,
         blocks: [...source.querySelector('.doc-body').children].filter(el => el.style.display !== 'none'),
         rules: { atomic: 'img,svg,canvas,.doc-title,.identity,.gov-signatures', groupRow: '.gov-table__group' },
@@ -616,6 +633,8 @@
           sheet.querySelector('.a4-foot__page').textContent = `Page ${number} of ${total}`;
         }
       });
+      fitSignatures(host);
+      return sheets;
     }
 
     window.addEventListener('beforeprint', buildA4Pages);
@@ -777,6 +796,7 @@
       signature.className = 'gov-signature__handwritten';
       signature.textContent = name;
       document.getElementById('registrarSignatureLine').replaceChildren(signature);
+      fitScreenSignatures();
     }
 
     function showError() {
@@ -957,6 +977,7 @@
         }
       }
       setField('registrarName', registrarNameText);
+      fitScreenSignatures();
 
       // Update signature dates dynamically
       const signatureMonthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
