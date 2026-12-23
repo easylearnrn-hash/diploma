@@ -662,7 +662,7 @@
     /* ══════════════════════════════════════════════════
        MOBILE RESPONSIVE
     ══════════════════════════════════════════════════ */
-    @media (max-width: 900px) {
+    @media screen and (max-width: 900px) {
       body { padding: 0; }
 
       .preview-container { max-width: 100%; }
@@ -769,7 +769,7 @@
       .print-watermark img { width: 280px; height: 280px; }
     }
 
-    @media (max-width: 480px) {
+    @media screen and (max-width: 480px) {
       .gov-header__title { font-size: 13pt; }
       .gov-header__inner { padding: 20px 14px 16px; }
       .doc-classification { font-size: 6pt; }
@@ -785,18 +785,62 @@
       .gov-footer { padding: 14px 12px 12px; }
     }
 
-    /* ─── PRINT overrides ─── */
+    /* ─── A4 SHEETS — used for the PDF and for printing (js/document-pages.js fills them) ─── */
+    #a4Pages { position: absolute; left: -10000px; top: 0; width: 794px; }
+    .a4-sheet, .a4-sheet .print-shell { width: 794px; height: 1123px; min-height: 0; overflow: hidden; }
+    .a4-sheet .print-shell { display: flex; flex-direction: column; }
+    .a4-sheet .print-shell > * { flex: none; }
+    .a4-sheet .doc-body { flex: 1 1 0; min-height: 0; display: flow-root; margin: 22px 0 18px; padding: 0 56px; }
+    .a4-sheet .doc-body > :last-child { margin-bottom: 0; }
+    .a4-sheet .print-shell .corner { z-index: 3; }
+    .a4-sheet .gov-footer { z-index: 2; }
+    /* A4 is 6 mm narrower than the on-screen page: these one-line bars keep their line and side padding */
+    .a4-sheet .doc-classification__separator { margin: 0 5px; }
+    .a4-sheet .security-strip { gap: 14px; letter-spacing: 2.6px; }
+    .a4-sheet .security-strip span:not(.microprint) { white-space: nowrap; }
+    .a4-sheet--tight .doc-body { margin: 14px 0 10px; }
+    .a4-sheet--tight .gov-signatures { margin-top: 20px; }
+    .a4-sheet--tight .gov-footer { padding-top: 14px; padding-bottom: 12px; }
+    .a4-sheet--tight .gov-footer__barcode-section { margin: 8px 0; padding: 8px 0; }
+
+    /* Letterhead of the pages after the first */
+    .a4-head { position: relative; z-index: 2; background: var(--navy-700); }
+    .a4-head__inner { display: flex; align-items: center; gap: 14px; padding: 11px 56px 10px; }
+    .a4-head__seal {
+      width: 40px; height: 40px; padding: 4px; flex: none; border-radius: 50%;
+      border: 1px solid rgba(201,168,76,0.45);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .a4-head__seal img { width: 100%; height: 100%; }
+    .a4-head__name {
+      font-family: 'Playfair Display', serif; font-size: 9.5pt; font-weight: 900; line-height: 1.25;
+      text-transform: uppercase; letter-spacing: 1.2px; color: var(--text-primary); white-space: nowrap;
+    }
+    .a4-head__dept, .a4-head__doc {
+      font-family: 'Inter', sans-serif; font-size: 6pt; font-weight: 500; line-height: 1.6;
+      text-transform: uppercase; letter-spacing: 1.6px; color: var(--text-secondary); white-space: nowrap;
+    }
+    .a4-head__doc { margin-left: auto; min-width: 0; text-align: right; letter-spacing: 0.6px; }
+    .a4-head__doc strong { display: block; max-width: 220px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-weight: 700; color: var(--gold-300); }
+
+    /* Footer of every page */
+    .a4-foot {
+      position: relative; z-index: 2; height: 38px; padding: 0 56px 6px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      background: var(--navy-700); border-top: 1px solid rgba(201,168,76,0.5);
+      font-family: 'Inter', sans-serif; font-size: 6.5pt; letter-spacing: 0.4px; color: var(--text-secondary); white-space: nowrap;
+    }
+    .a4-foot__page { font-weight: 700; color: var(--gold-300); }
+
+    /* ─── PRINT: the A4 sheets replace the on-screen document ─── */
+    @page { size: A4 portrait; margin: 0; }
     @media print {
-      body { background: #fff; padding: 0; }
-      .preview-container { background: transparent; padding: 0; box-shadow: none; }
-      .preview-header, .button-group { display: none; }
-      .document-wrapper { box-shadow: none; }
-      .gov-section { page-break-inside: avoid; }
-      .gov-signatures { page-break-before: avoid; page-break-inside: avoid; }
-      .gov-footer { page-break-before: avoid; }
-      /* keep dark sections on print */
-      .gov-header, .gov-footer { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      .gov-section__header, .doc-classification, .security-strip { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      html, body { background: #fff; padding: 0; margin: 0; min-height: 0; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body > *:not(#a4Pages) { display: none !important; }
+      #a4Pages { position: static; }
+      .a4-sheet { height: 1122px; break-after: page; break-inside: avoid; }
+      .a4-sheet:last-child { break-after: auto; }
     }
   </style>
 </head>
@@ -1229,6 +1273,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script src="js/document-pages.js?v=1"></script>
   <script>
     // Generate verification barcodes
     window.addEventListener('DOMContentLoaded', function() {
@@ -1255,49 +1300,117 @@
       });
     });
 
-    // ~900 KB, only needed when a PDF is generated (admin), not for the applicant's review
-    function loadHtml2Pdf() {
-      if (typeof html2pdf !== 'undefined') return Promise.resolve();
-      return new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = 'js/html2pdf.bundle.min.js';
-        script.onload = resolve;
-        script.onerror = () => reject(new Error('The PDF library could not be loaded'));
-        document.head.appendChild(script);
+    // ==========================================
+    // A4 PAGES (PDF and printing)
+    // ==========================================
+    async function documentReady() {
+      const fonts = ["400 14px 'EB Garamond'", "500 14px 'EB Garamond'", "600 14px 'EB Garamond'", "italic 400 14px 'EB Garamond'", "italic 600 14px 'EB Garamond'",
+        "800 14px 'Playfair Display'", "900 14px 'Playfair Display'", "500 12px Inter", "600 12px Inter", "700 12px Inter", "800 12px Inter", "400 32px 'Pinyon Script'"];
+      const images = [...document.querySelectorAll('#pdfContent img')].map(img => (img.complete ? null : new Promise(resolve => { img.onload = img.onerror = resolve; })));
+      // Page breaks are measured, so the final fonts and pictures have to be there first
+      await Promise.race([
+        Promise.all([...fonts.map(font => document.fonts.load(font).catch(() => {})), ...images]).then(() => document.fonts.ready),
+        new Promise(resolve => setTimeout(resolve, 8000))
+      ]);
+    }
+
+    function removeA4Pages() {
+      const host = document.getElementById('a4Pages');
+      if (host) host.remove();
+    }
+
+    // Lays a copy of the document out on A4 sheets; the document on the screen stays as it is
+    function buildA4Pages() {
+      removeA4Pages();
+      const host = document.createElement('div');
+      host.id = 'a4Pages';
+      document.body.appendChild(host);
+
+      const source = document.getElementById('pdfContent').cloneNode(true);
+      source.querySelectorAll('.gov-signature__sign-btn').forEach(button => button.remove());
+      const take = selector => { const el = source.querySelector(selector); el.remove(); return el; };
+      const watermark = take('.print-watermark');
+      const corners = [...source.querySelectorAll('.corner')];
+      const letterhead = take('.gov-header');
+      const verification = take('.gov-footer');
+      const signatures = take('.gov-signatures');
+      const seal = letterhead.querySelector('img').src;
+      const text = id => (document.getElementById(id)?.textContent || '').trim();
+      const applicant = document.querySelector('#fullName strong').textContent.trim();
+      const reference = text('refNumberDisplay');
+
+      function runningHeader() {
+        const head = document.createElement('div');
+        head.className = 'a4-head';
+        head.innerHTML = `
+          <div class="gov-header__top-rule"></div>
+          <div class="a4-head__inner">
+            <div class="a4-head__seal"><img alt="Official Seal"></div>
+            <div>
+              <div class="a4-head__name">Armenian College of Nursing &amp; Health Sciences</div>
+              <div class="a4-head__dept">Office of Admissions &amp; Records</div>
+            </div>
+            <div class="a4-head__doc"><strong></strong><span></span></div>
+          </div>
+          <div class="gov-header__bottom-rule"></div>`;
+        head.querySelector('img').src = seal;
+        head.querySelector('strong').textContent = applicant;
+        head.querySelector('span').textContent = `REF ${reference}`;
+        return head;
+      }
+
+      return ACNHS_PAGES.paginate({
+        host,
+        blocks: [...source.querySelector('.doc-body').children].filter(el => el.style.display !== 'none'),
+        rules: { keepNext: '.security-features', atomic: 'img,svg,canvas,.doc-classification,.doc-title,.security-features,.security-strip,.gov-signatures' },
+        createPage(index) {
+          const sheet = document.createElement('div');
+          sheet.className = 'print-document a4-sheet';
+          const shell = document.createElement('div');
+          shell.className = 'print-shell';
+          const body = document.createElement('div');
+          body.className = 'doc-body';
+          const foot = document.createElement('div');
+          foot.className = 'a4-foot';
+          foot.innerHTML = '<span>Armenian College of Nursing &amp; Health Sciences</span><span></span><span class="a4-foot__page"></span>';
+          foot.children[1].textContent = `REF ${reference} · CTRL ${text('ctrlNumberDisplay')}`;
+          shell.append(...corners.map(corner => corner.cloneNode(true)), index === 0 ? letterhead : runningHeader(), body, foot);
+          sheet.append(watermark.cloneNode(true), shell);
+          return { sheet, body };
+        },
+        // Signatures and the verification block with the seal close the last page together
+        closing: { block: signatures, pinned: verification, carry: '.security-features,.security-strip', tightClass: 'a4-sheet--tight' },
+        finishPage({ sheet }, number, total) {
+          sheet.querySelector('.a4-foot__page').textContent = `Page ${number} of ${total}`;
+        }
       });
     }
 
-    async function generatePDF(customOptions = {}) {
-      const element = document.getElementById('pdfContent');
-      const options = {
-        filename: customOptions.filename || 'ACNHS-Application-Sample.pdf',
-        margin: 0,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { 
-          scale: 2, 
-          useCORS: true, 
-          allowTaint: false,
-          backgroundColor: '#ffffff',
-          logging: false
-        },
-        jsPDF: { unit: 'pt', format: 'letter', orientation: 'portrait' }
-      };
+    window.addEventListener('beforeprint', buildA4Pages);
+    window.addEventListener('afterprint', removeA4Pages);
 
+    async function generatePDF(customOptions = {}) {
+      const notify = message => { if (window.parent && window.parent !== window) window.parent.postMessage(message, '*'); };
       try {
-        await loadHtml2Pdf();
-        const worker = html2pdf().set(options).from(element);
-        await worker.save();
-        console.log('PDF generated successfully!');
-        if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: 'PDF_COMPLETE' }, '*');
-        }
+        await documentReady();
+        const sheets = buildA4Pages();
+        const blob = await ACNHS_PAGES.toPdf({
+          sheets,
+          background: '#fffdf7',
+          properties: {
+            title: 'Official Admission Application Record',
+            subject: `${document.querySelector('#fullName strong').textContent} · ${document.getElementById('refNumberDisplay').textContent}`
+          },
+          onProgress: (done, total) => notify({ type: 'PDF_PROGRESS', done, total })
+        });
+        ACNHS_PAGES.save(blob, customOptions.filename || 'ACNHS-Application-Sample.pdf');
+        notify({ type: 'PDF_COMPLETE' });
       } catch (error) {
         console.error('PDF generation failed:', error);
-        if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: 'PDF_ERROR', message: error.message }, '*');
-        } else {
-          alert('Failed to generate PDF: ' + error.message);
-        }
+        if (window.parent && window.parent !== window) notify({ type: 'PDF_ERROR', message: error.message });
+        else alert('Failed to generate PDF: ' + error.message);
+      } finally {
+        removeA4Pages();
       }
     }
 

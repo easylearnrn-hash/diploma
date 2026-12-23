@@ -2809,6 +2809,7 @@
   </div><!-- /#appDrawerModal -->
 
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script src="js/document-pages.js?v=1"></script>
   <!-- html2pdf now lazy-loaded on demand - see printApplication() -->
   <script src="js/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/bcryptjs@2.4.3/dist/bcrypt.min.js"></script>
@@ -2893,23 +2894,22 @@
     }
 
     // ===== PERFORMANCE: Barcode cache to prevent redundant rendering =====
-    const barcodeCache = new Map();
 
     function renderBarcodeWithCache(targetElement, value, options = {}) {
       if (!targetElement || !value) return;
       
       const cacheKey = `${value}-${JSON.stringify(options)}`;
       
-      // Check if we already rendered this exact barcode
-      if (barcodeCache.has(cacheKey)) {
-        return; // Already cached
+      // Skip only when this same element already shows this barcode
+      if (targetElement.dataset.barcode === cacheKey && targetElement.childElementCount) {
+        return;
       }
       
       // Render new barcode
       if (typeof JsBarcode !== 'undefined') {
         try {
           JsBarcode(targetElement, value, options);
-          barcodeCache.set(cacheKey, true);
+          targetElement.dataset.barcode = cacheKey;
         } catch (e) {
           console.error('Barcode render error:', e);
         }
@@ -3072,12 +3072,26 @@
       });
     }
 
+    // Long applications have many pages: the limit counts from the last page that was finished, not from the start
+    function createInactivityTimeout(session, ms, message) {
+      session.lastActivity = Date.now();
+      return new Promise((_, reject) => {
+        const timer = setInterval(() => {
+          if (pdfGenerationSession !== session) { clearInterval(timer); return; }
+          if (Date.now() - session.lastActivity < ms) return;
+          clearInterval(timer);
+          reject(new Error(message));
+        }, 1000);
+      });
+    }
+
     function handlePdfGeneratorMessage(event) {
       if (!pdfGenerationSession?.iframe || event.source !== pdfGenerationSession.iframe.contentWindow) {
         return;
       }
 
       const { type, message } = event.data || {};
+      pdfGenerationSession.lastActivity = Date.now();
       if (type === 'PREVIEW_READY') {
         if (pdfGenerationSession.ready?.resolve) {
           pdfGenerationSession.ready.resolve();
@@ -3979,7 +3993,7 @@
 
         await Promise.race([
           completePromise,
-          createTimeoutPromise(20000, 'PDF generation took too long to finish.')
+          createInactivityTimeout(pdfGenerationSession, 30000, 'PDF generation took too long to finish.')
         ]);
 
         showNotification('PDF Download', 'An exact copy of the application is downloading now.', 'success');
@@ -4287,6 +4301,58 @@
       document.body.style.overflow = 'auto';
     }
 
+    // Lays the questionnaire out on A4 sheets: title band on the first page, a compact one after it, page number on every page
+    function buildQuestionnaireSheets(doc) {
+      const original = doc.querySelector('.page');
+      const content = original.querySelector('.content');
+      const band = content.querySelector('.topband');
+      const legalNote = content.querySelector('.footer');
+      const pageFoot = content.querySelector('.pagefoot');
+      [band, legalNote, pageFoot].forEach(el => el.remove());
+      const host = doc.createElement('div');
+      doc.body.appendChild(host);
+      const blocks = [...content.children];
+
+      ACNHS_PAGES.paginate({
+        host,
+        blocks,
+        rules: { section: '.section', heading: '.section-header,.twoColHeader', grid: null, atomic: '.attest', keepWhole: 170 },
+        markContinued(heading) {
+          heading.querySelectorAll('.section-title,.section-subtitle,.col').forEach(title => {
+            const armenian = title.matches('.section-subtitle,.hy');
+            title.append(armenian ? ' (շար.)' : ' (cont.)');
+          });
+        },
+        createPage(index) {
+          const sheet = doc.createElement('div');
+          sheet.className = 'page sheet';
+          sheet.innerHTML = '<div class="content"><div class="page-body"></div></div>';
+          const body = sheet.querySelector('.page-body');
+          if (index === 0) {
+            body.before(band);
+          } else {
+            const running = doc.createElement('div');
+            running.className = 'topband running';
+            running.innerHTML = '<div></div><div></div>';
+            const lines = band.cloneNode(true).children;
+            [...lines].forEach(line => running.children[line.matches('.org,.org-hy') ? 0 : 1].appendChild(line));
+            body.before(running);
+          }
+          const foot = pageFoot.cloneNode(true);
+          const number = doc.createElement('div');
+          number.className = 'page-count';
+          foot.insertBefore(number, foot.lastElementChild);
+          body.after(foot);
+          return { sheet, body };
+        },
+        closing: { block: legalNote, carry: '.section', carryMax: 1 },
+        finishPage({ sheet }, number, total) {
+          sheet.querySelector('.page-count').textContent = `Page ${number} of ${total}`;
+        }
+      });
+      original.remove();
+    }
+
     async function printQuestionnaire() {
       if (!currentQuestionnaireData) {
         showNotification('Print Error', 'No questionnaire data available to print.', 'error');
@@ -4543,10 +4609,23 @@
           body[data-lang-mode="two-col"] .twoColHeader .col.en{ text-align:left; }
           body[data-lang-mode="two-col"] .twoColHeader .col.hy{ text-align:right; }
 
+          /* A4 sheets (js/document-pages.js) */
+          .page.sheet{ width:794px; height:1123px; min-height:0; }
+          .page.sheet .content{ height:100%; padding:15mm 16mm 10mm; display:flex; flex-direction:column; }
+          .page.sheet .content > *{ flex:none; }
+          .page.sheet .page-body{ flex:1 1 0; min-height:0; display:flow-root; }
+          .page.sheet .page-body > :first-child{ margin-top:0; }
+          .page.sheet .page-body > :last-child{ margin-bottom:0; }
+          .page.sheet .topband{ margin-bottom:12px; }
+          .topband.running{ display:flex; justify-content:space-between; align-items:center; gap:14px; padding:7px 12px; }
+          .topband.running .org, .topband.running .org-hy{ margin:0; text-align:left; font-size:10.5px; }
+          .topband.running .doc-title, .topband.running .doc-title-hy{ margin:0; text-align:right; font-size:10.5px; }
+
+          @page{ size:A4 portrait; margin:0; }
           @media print{
-            body{ background:#fff; }
-            .page{ margin:0; border:none; box-shadow:none; width:auto; min-height:auto; }
-            .content{ padding:0.5in; }
+            body{ background:#fff; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+            .page.sheet{ margin:0; border:none; box-shadow:none; height:1122px; break-after:page; break-inside:avoid; }
+            .page.sheet:last-child{ break-after:auto; }
           }
         </style>
       `;
@@ -4790,6 +4869,7 @@
       
       printWindow.focus();
       setTimeout(() => {
+        buildQuestionnaireSheets(printWindow.document);
         printWindow.print();
         // Don't auto-close - let user close manually or print closes it
       }, 500);
@@ -10499,22 +10579,60 @@
       return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }
 
+    // Moves the printed record onto A4 sheets: first page with the full letterhead, then a running header; frame, watermark and
+    // page number on every page
+    function buildPrintSheets(printPage, info) {
+      const source = printPage.querySelector('.print-document');
+      const shell = source.querySelector('.print-shell');
+      const watermark = source.querySelector('.print-watermark');
+      const letterhead = shell.querySelector('.gov-header');
+      const signatures = shell.querySelector('.gov-signatures');
+      const footer = shell.querySelector('.gov-footer');
+      [letterhead, signatures, footer].forEach(el => el.remove());
+      const blocks = [...shell.children];
+      const host = document.createElement('div');
+      host.style.width = `${ACNHS_PAGES.A4.w}px`;
+      printPage.appendChild(host);
+      source.remove();
+
+      const sheets = ACNHS_PAGES.paginate({
+        host,
+        blocks,
+        rules: { atomic: 'img,svg,canvas,.doc-classification,.doc-title,.security-strip,.gov-signatures' },
+        createPage(index) {
+          const sheet = document.createElement('div');
+          sheet.className = 'print-document a4-sheet';
+          sheet.innerHTML = `
+            <div class="print-shell">
+              <div class="page-body"></div>
+              <div class="page-number"><span>Armenian College of Nursing &amp; Health Sciences · Ref. ${escapeHtml(info.reference)}</span><strong></strong></div>
+            </div>`;
+          const body = sheet.querySelector('.page-body');
+          if (index === 0) {
+            body.before(letterhead);
+          } else {
+            const head = document.createElement('div');
+            head.className = 'running-header';
+            head.innerHTML = `
+              <div><strong>Armenian College of Nursing &amp; Health Sciences</strong>Office of Admissions &amp; Records</div>
+              <div>${escapeHtml(info.applicant)}<br>${escapeHtml(info.control)}</div>`;
+            body.before(head);
+          }
+          sheet.prepend(watermark.cloneNode(true));
+          return { sheet, body };
+        },
+        closing: { block: signatures, pinned: footer, carry: '.security-strip' },
+        finishPage({ sheet }, number, total) {
+          sheet.querySelector('.page-number strong').textContent = `Page ${number} of ${total}`;
+        }
+      });
+      return sheets;
+    }
+
     async function printApplication() {
       if (!currentApplicationId) {
         showModal('Open an application to print its summary.', 'warning');
         return;
-      }
-
-      // ===== PERFORMANCE: Lazy-load html2pdf only when needed =====
-      if (typeof html2pdf === 'undefined') {
-        try {
-          showNotification('Loading PDF Library...', 'Please wait while we prepare the PDF generator.', 'info');
-          await loadScript('js/html2pdf.bundle.min.js');
-          console.log('✅ html2pdf library loaded on demand');
-        } catch (error) {
-          showModal('Failed to load PDF library. Please refresh and try again.', 'error');
-          return;
-        }
       }
 
       const app = applicationsData.find(a => a.id === currentApplicationId);
@@ -10574,7 +10692,7 @@
         <div class="gov-section">
           <div class="gov-section__header">PERSONAL STATEMENT</div>
           <div class="gov-section__content">
-            <p style="font-size: 10pt; line-height: 1.6; text-align: justify; margin: 0;">${escapeHtml(payload.statement || 'Statement on file.')}</p>
+            <p style="font-size: 10pt; line-height: 1.6; text-align: justify; margin: 0; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere;">${escapeHtml(payload.statement || 'Statement on file.')}</p>
           </div>
         </div>
       `;
@@ -11088,15 +11206,42 @@
           margin: 6px 0;
         }
 
-        /* Page numbering */
+        /* A4 sheets (js/document-pages.js): running header, page body and footer */
+        .a4-sheet, .a4-sheet .print-shell { width: 794px; height: 1123px; min-height: 0; overflow: hidden; }
+        .a4-sheet .print-shell { display: flex; flex-direction: column; }
+        .a4-sheet .print-shell > * { flex: none; }
+        .a4-sheet .page-body { flex: 1 1 0; min-height: 0; display: flow-root; position: relative; z-index: 2; }
+        .a4-sheet .page-body > :first-child { margin-top: 0; }
+        .a4-sheet .page-body > :last-child { margin-bottom: 0; }
+        .a4-sheet .gov-header { margin: 0 0 22px; }
+        .a4-sheet .doc-classification { padding: 11px 12px; letter-spacing: 0.06em; font-size: 8pt; }
+        .a4-sheet .doc-classification__separator { margin: 0 6px; }
+        .running-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-end;
+          gap: 16px;
+          margin-bottom: 18px;
+          padding-bottom: 7px;
+          border-bottom: 2px solid #000;
+          position: relative;
+          z-index: 2;
+          font-size: 8pt;
+          color: #444;
+        }
+        .running-header strong { display: block; font-size: 9.5pt; letter-spacing: 0.08em; text-transform: uppercase; color: #000; }
+        .running-header > div:last-child { text-align: right; }
         .page-number {
           position: absolute;
-          bottom: 0.4in;
+          bottom: 0.27in;
+          left: 0.75in;
           right: 0.75in;
-          font-size: 9pt;
-          font-weight: 700;
-          color: #000;
+          display: flex;
+          justify-content: space-between;
+          font-size: 8pt;
+          color: #444;
         }
+        .page-number strong { font-size: 9pt; color: #000; }
 
         /* Anti-fraud elements */
         .microprint {
@@ -11297,19 +11442,6 @@
         });
       }
 
-      const options = {
-        filename: `${app.reference_number || 'ACNHS-Application'}.pdf`,
-        margin: 0,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { 
-          scale: 2, 
-          useCORS: true, 
-          allowTaint: false,
-          backgroundColor: '#ffffff',
-          logging: false
-        },
-        jsPDF: { unit: 'pt', format: 'letter', orientation: 'portrait' }
-      };
       // If the page is opened using file:// protocol, html2pdf/html2canvas often
       // can't load local images due to browser security restrictions. The
       // repository includes `start-server.py` which starts a simple HTTP server
@@ -11326,9 +11458,19 @@
       }
 
       try {
+        showNotification('Preparing PDF...', 'Laying the application out on A4 pages...', 'info');
         await waitForPrintLayout();
-        const worker = html2pdf().set(options).from(printPage);
-        await worker.save();
+        await Promise.all([...printPage.querySelectorAll('img')].map(img => (img.complete ? null : new Promise(resolve => { img.onload = img.onerror = resolve; }))));
+        const sheets = buildPrintSheets(printPage, {
+          applicant: applicantName || '—',
+          reference: app.reference_number || payload.referenceNumber || '—',
+          control: controlId
+        });
+        const blob = await ACNHS_PAGES.toPdf({
+          sheets,
+          properties: { title: 'Official Admission Application Record', subject: `${applicantName} · ${app.reference_number || ''}` }
+        });
+        ACNHS_PAGES.save(blob, `${app.reference_number || 'ACNHS-Application'}.pdf`);
         
         // ===== LOG ACTIVITY =====
         await logActivity(
