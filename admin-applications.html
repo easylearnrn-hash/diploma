@@ -3838,6 +3838,20 @@
       };
     }
 
+    // The document storage is private and pdf.html has no session, so it receives signed links instead of the stored public ones
+    async function signPreviewFiles(previewData) {
+      const documents = previewData.documents || [];
+      const signed = await acnhsSignUrls([...new Set([previewData.applicantPhoto, ...documents.map(doc => doc?.url)].filter(url => acnhsPrivateRef(url)))]);
+      const link = url => signed.get(url) || url;
+      const signedDocuments = documents.map(doc => (doc?.url ? { ...doc, url: link(doc.url) } : doc));
+      return {
+        ...previewData,
+        applicantPhoto: link(previewData.applicantPhoto),
+        documents: signedDocuments,
+        documentPreviews: signedDocuments
+      };
+    }
+
     function buildApplicationPdfFilename(app) {
       // Get student name from app data or payload
       const studentName = app?.applicant_name || currentApplicationPayload?.applicantName || 'Student';
@@ -3871,7 +3885,7 @@
       }
 
       const payload = currentApplicationPayload || app.payload || {};
-      const previewData = buildApplicationPreviewData(app);
+      const previewData = await signPreviewFiles(buildApplicationPreviewData(app));
       
       // Open modal
       const modal = document.getElementById('previewModal');
@@ -3931,7 +3945,7 @@
       isPdfGenerationInProgress = true;
       try {
         await ensureApplicationPayloadLoaded(app);
-        const previewData = buildApplicationPreviewData(app);
+        const previewData = await signPreviewFiles(buildApplicationPreviewData(app));
         const iframe = ensurePdfGeneratorIframe();
         const { readyPromise, completePromise } = beginPdfGenerationSession(iframe);
         const cacheBuster = `ts=${Date.now()}`;

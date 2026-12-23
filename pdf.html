@@ -1830,25 +1830,18 @@
     }
 
     async function hydrateDocumentPreviews(documents = []) {
-      const hydrated = [];
-      for (const doc of documents) {
-        if (!doc || typeof doc !== 'object') continue;
-        if (doc.data && typeof doc.data === 'string' && doc.data.startsWith('data:')) {
-          hydrated.push(doc);
-          continue;
+      return Promise.all(documents.filter(doc => doc && typeof doc === 'object').map(async doc => {
+        if (typeof doc.data === 'string' && doc.data.startsWith('data:')) return doc;
+        if (!doc.url || !/^https?:/i.test(doc.url)) return doc;
+        // A PDF is only shown as an icon: no need to download it
+        if (doc.contentType === 'application/pdf' || /\.pdf$/i.test(doc.fileName || '')) return { ...doc, data: 'data:application/pdf' };
+        try {
+          return { ...doc, data: await convertUrlToDataUrl(doc.url) };
+        } catch (error) {
+          console.warn('Unable to hydrate document preview:', { doc, error });
+          return doc;
         }
-        if (doc.url && /^https?:/i.test(doc.url)) {
-          try {
-            const dataUrl = await convertUrlToDataUrl(doc.url);
-            hydrated.push({ ...doc, data: dataUrl });
-            continue;
-          } catch (error) {
-            console.warn('Unable to hydrate document preview:', { doc, error });
-          }
-        }
-        hydrated.push(doc);
-      }
-      return hydrated;
+      }));
     }
 
     async function convertUrlToDataUrl(url) {
