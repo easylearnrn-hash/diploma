@@ -406,11 +406,12 @@
       var h = img.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom);
       var vector = /^data:image\/svg/.test(img.src);
       if ((fit !== 'cover' && fit !== 'contain' && !gray && !vector) || !img.naturalWidth || w <= 0 || h <= 0) return;
-      var key = vector && [w, h, fit, gray, img.src].join('|');
+      var key = vector && [w, h, fit, c.objectPosition, gray, img.src].join('|');
       if (key && drawn[key]) { img.src = drawn[key]; return; }
       var k = fit === 'cover' ? Math.max(w / img.naturalWidth, h / img.naturalHeight)
         : fit === 'contain' ? Math.min(w / img.naturalWidth, h / img.naturalHeight) : 0;
       var dw = k ? img.naturalWidth * k : w, dh = k ? img.naturalHeight * k : h;
+      var at = c.objectPosition.split(' ').map(function (v) { return /%$/.test(v) ? parseFloat(v) / 100 : 0.5; });
       var canvas = document.createElement('canvas');
       canvas.width = Math.round(w * scale);
       canvas.height = Math.round(h * scale);
@@ -419,7 +420,7 @@
       ctx.scale(scale, scale);
       if (gray && 'filter' in ctx) ctx.filter = 'grayscale(100%)';
       try {
-        ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        ctx.drawImage(img, (w - dw) * at[0], (h - dh) * at[1], dw, dh);
         var url = canvas.toDataURL('image/png');
         img.style.width = img.offsetWidth + 'px';
         img.style.height = img.offsetHeight + 'px';
