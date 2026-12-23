@@ -2813,7 +2813,7 @@
   </div><!-- /#appDrawerModal -->
 
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
-  <script src="js/document-pages.js?v=3"></script>
+  <script src="js/document-pages.js?v=4"></script>
   <!-- html2pdf now lazy-loaded on demand - see printApplication() -->
   <script src="js/residency.js"></script>
   <script src="js/supabase.min.js"></script>
@@ -3793,6 +3793,8 @@
         verificationHash: app.verification_hash || payload.verificationHash,
         barcode: app.barcode || payload.barcode,
         applicantName: payload.applicantName || app.applicant_name,
+        firstName: payload.firstName,
+        lastName: payload.lastName,
         fullNameArmenian: payload.fullNameArmenian || app.applicant_name_armenian,
         dob: dobInfo.display,
         dobIso: dobInfo.iso,
@@ -10632,7 +10634,7 @@
             head.className = 'running-header';
             head.innerHTML = `
               <div><strong>Armenian College of Nursing &amp; Health Sciences</strong>Office of Admissions &amp; Records</div>
-              <div>${escapeHtml(info.applicant)}<br>${escapeHtml(info.control)}</div>`;
+              <div><span class="running-header__name">${escapeHtml(info.applicant)}</span>${escapeHtml(info.control)}</div>`;
             body.before(head);
           }
           sheet.prepend(watermark.cloneNode(true));
@@ -10643,10 +10645,11 @@
           sheet.querySelector('.page-number strong').textContent = `Page ${number} of ${total}`;
         }
       });
-      // A long signature gets smaller instead of widening its column
-      const signature = signatures.querySelector('.gov-signature__handwritten');
-      const ratio = signature.parentElement.clientWidth * 0.94 / signature.getBoundingClientRect().width;
-      if (ratio < 1) signature.style.fontSize = `${parseFloat(getComputedStyle(signature).fontSize) * ratio}px`;
+      // A long signature or name gets smaller instead of taking more room
+      host.querySelectorAll('.gov-signature__handwritten, .running-header__name').forEach(el => {
+        const ratio = el.parentElement.clientWidth * (el.matches('.gov-signature__handwritten') ? 0.94 : 1) / el.getBoundingClientRect().width;
+        if (ratio < 1) el.style.cssText = `line-height:${getComputedStyle(el).lineHeight};font-size:${parseFloat(getComputedStyle(el).fontSize) * ratio}px`;
+      });
       return sheets;
     }
 
@@ -11256,7 +11259,9 @@
           color: #444;
         }
         .running-header strong { display: block; font-size: 9.5pt; letter-spacing: 0.08em; text-transform: uppercase; color: #000; }
-        .running-header > div:last-child { text-align: right; }
+        .running-header > div { flex: none; white-space: nowrap; }
+        .running-header > div:last-child { flex: 0 1 auto; min-width: 0; text-align: right; }
+        .running-header__name { display: block; width: max-content; margin-left: auto; }
         .page-number {
           position: absolute;
           bottom: 0.27in;
@@ -11488,7 +11493,7 @@
         await waitForPrintLayout();
         await Promise.all([...printPage.querySelectorAll('img')].map(img => (img.complete ? null : new Promise(resolve => { img.onload = img.onerror = resolve; }))));
         const sheets = buildPrintSheets(printPage, {
-          applicant: applicantName || '—',
+          applicant: ACNHS_PAGES.shortName({ ...payload, applicantName }) || '—',
           reference: app.reference_number || payload.referenceNumber || '—',
           control: controlId
         });

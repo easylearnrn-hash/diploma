@@ -473,5 +473,16 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
   }
 
-  root.ACNHS_PAGES = { A4: A4, paginate: paginate, toPdf: toPdf, save: save };
+  // First and last name of an applicant. The separate fields are only used while they match the full name: admins can edit
+  // the full name, and older applications do not have them
+  function shortName(data) {
+    var full = String(data.applicantName || '').trim().replace(/\s+/g, ' ');
+    var first = String(data.firstName || '').trim().replace(/\s+/g, ' ');
+    var last = String(data.lastName || '').trim().replace(/\s+/g, ' ');
+    if (first && last && full.indexOf(first + ' ') === 0 && full.slice(-last.length - 1) === ' ' + last) return first + ' ' + last;
+    var words = full.split(' ');
+    return words.length > 2 ? words[0] + ' ' + words[words.length - 1] : full;
+  }
+
+  root.ACNHS_PAGES = { A4: A4, paginate: paginate, toPdf: toPdf, save: save, shortName: shortName };
 })(window);

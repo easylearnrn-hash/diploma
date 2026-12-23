@@ -11,7 +11,7 @@
 <script src="js/acnhs-logo-base64.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600;700&family=Mrs+Saint+Delafield&family=Noto+Sans+Armenian:wght@400;600&family=Noto+Serif:wght@400;500;600;700&family=Noto+Serif+Armenian:wght@400;500;600;700&family=Pinyon+Script&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600;700&family=Noto+Sans+Armenian:wght@400;600&family=Noto+Serif:wght@400;500;600;700&family=Noto+Serif+Armenian:wght@400;500;600;700&family=Pinyon+Script&display=swap">
   <style>
     /* ─── DESIGN TOKENS — same family as the Ministry Review transcript ─── */
     :root {
@@ -148,13 +148,14 @@
     /* Fixed block: columns and lines never grow with the text, long names are made smaller instead (fitSignatures) */
     .gov-signatures__row { display: grid; grid-template-columns: minmax(0, 1fr) 124px minmax(0, 1fr); gap: 22px; align-items: end; margin-top: 10px; }
     .gov-signature { min-width: 0; text-align: center; white-space: nowrap; }
-    .gov-signature__line { height: 54px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--ink); margin-bottom: 5px; }
-    .gov-signature__handwritten { font-family: 'Pinyon Script', cursive; font-size: 31px; line-height: 1.15; color: #1e3a8a; }
-    .gov-signature__handwritten--official { font-family: 'Mrs Saint Delafield', 'Pinyon Script', cursive; font-size: 36px; line-height: 1.5; }
+    .gov-signature__line { height: 54px; display: flex; align-items: baseline; justify-content: center; border-bottom: 1px solid var(--ink); margin-bottom: 5px; }
+    /* Every signature stands on the same baseline, 9px above the line, whatever its size */
+    .gov-signature__line::before { content: ''; width: 0; height: 44px; }
+    .gov-signature__handwritten { font-family: 'Pinyon Script', cursive; font-size: 28px; line-height: 1.15; color: #1e3a8a; }
     .gov-signature__name { height: 16.67px; font-size: 11.5px; line-height: 16.67px; font-weight: 700; color: var(--ink); }
     .gov-signature__title { font-family: var(--sans); font-size: 8.5px; line-height: 1.55; color: var(--muted); }
     .gov-signature__date { font-family: var(--sans); font-size: 8.5px; font-weight: 600; color: var(--navy); margin-top: 2px; }
-    .gov-signature__sign-btn { margin-bottom: 9px; padding: 10px 22px; border: 0; border-radius: 6px; background: var(--navy); color: #fff; font: 600 12px var(--sans); letter-spacing: 0.3px; cursor: pointer; }
+    .gov-signature__sign-btn { align-self: flex-end; margin-bottom: 9px; padding: 10px 22px; border: 0; border-radius: 6px; background: var(--navy); color: #fff; font: 600 12px var(--sans); letter-spacing: 0.3px; cursor: pointer; }
     .gov-signature__sign-btn:hover { background: #1b406d; }
     .gov-signature__sign-btn:focus-visible { outline: 3px solid #d4b56a; outline-offset: 2px; }
     .gov-seal { text-align: center; }
@@ -447,7 +448,7 @@
               </div>
               <div class="gov-signature">
                 <div class="gov-signature__line" id="directorSignatureLine">
-                  <span class="gov-signature__handwritten gov-signature__handwritten--official">Hrachya Vardanyan</span>
+                  <span class="gov-signature__handwritten">Hrachya Vardanyan</span>
                 </div>
                 <div class="gov-signature__name">Dr. Hrachya Vardanyan</div>
                 <div class="gov-signature__title">Ընդունելության տնօրեն / Director of Admissions</div>
@@ -484,7 +485,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
-  <script src="js/document-pages.js?v=3"></script>
+  <script src="js/document-pages.js?v=4"></script>
   <script src="js/residency.js"></script>
   <script src="js/qrcode.min.js"></script>
   <script src="js/qr-local.js"></script>
@@ -532,7 +533,7 @@
     // ==========================================
     async function documentReady() {
       const fonts = ['400', '500', '600', '700'].flatMap(w => [`${w} 12px 'Noto Serif'`, `${w} 12px 'Noto Serif Armenian'`, `${w} 12px Inter`])
-        .concat("400 12px 'Noto Sans Armenian'", "600 12px 'Noto Sans Armenian'", "500 12px 'IBM Plex Mono'", "600 12px 'IBM Plex Mono'", "400 32px 'Pinyon Script'", "400 32px 'Mrs Saint Delafield'");
+        .concat("400 12px 'Noto Sans Armenian'", "600 12px 'Noto Sans Armenian'", "500 12px 'IBM Plex Mono'", "600 12px 'IBM Plex Mono'", "400 32px 'Pinyon Script'");
       const images = [...document.querySelectorAll('#pdfContent img')].map(img => (img.complete ? null : new Promise(resolve => { img.onload = img.onerror = resolve; })));
       // Page breaks are measured, so the final fonts and pictures have to be there first
       await Promise.race([
@@ -545,6 +546,9 @@
       const host = document.getElementById('a4Pages');
       if (host) host.remove();
     }
+
+    // First and last name: the signature and the page headings; the full legal name stays in the applicant table
+    let applicantShortName = '';
 
     // Signatures and names always stay on one line inside their column: long ones get a smaller size
     function fitSignatures(root) {
@@ -578,7 +582,6 @@
       const verification = take('.gov-footer');
       const signatures = take('.gov-signatures');
       const seal = letterhead.querySelector('img').src;
-      const applicant = document.querySelector('#fullName strong').textContent.trim();
       const { reference, control } = documentCodes;
       const paper = ACNHS_SECURITY.paper(ACNHS_PAGES.A4.w, ACNHS_PAGES.A4.h, { ...securityOptions(), scale: 3 });
 
@@ -594,7 +597,7 @@
           </div>
           <div class="a4-head__applicant"><strong></strong><span></span></div>`;
         head.querySelector('img').src = seal;
-        head.querySelector('strong').textContent = applicant;
+        head.querySelector('strong').textContent = applicantShortName;
         head.querySelector('span').textContent = reference;
         return head;
       }
@@ -749,7 +752,7 @@
               showError();
             }
           } else if (event.data.type === 'SIGNATURE_ACCEPTED') {
-            if (formData) showApplicantSignature(formData.applicantName);
+            if (formData) showApplicantSignature();
           } else if (event.data.type === 'GENERATE_PDF') {
             generatePDF(event.data.options || {});
           }
@@ -791,10 +794,10 @@
     }
     
     // The name comes from the applicant and admins open this page too: always insert it as text, never as HTML
-    function showApplicantSignature(name) {
+    function showApplicantSignature() {
       const signature = document.createElement('span');
       signature.className = 'gov-signature__handwritten';
-      signature.textContent = name;
+      signature.textContent = applicantShortName;
       document.getElementById('registrarSignatureLine').replaceChildren(signature);
       fitScreenSignatures();
     }
@@ -849,6 +852,7 @@
       setField('securityCode', data.verificationHash || '—');
       setField('issuedDate', now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }));
       setField('footerCodes', [data.referenceNumber, data.controlNumber].filter(Boolean).join(' · '));
+      applicantShortName = ACNHS_PAGES.shortName(data);
       setField('machineLines', ACNHS_SECURITY.machineLines({ name: data.applicantName, reference: data.referenceNumber, control: data.controlNumber, hash: data.verificationHash }).join('\n'));
       drawSecurityPatterns();
       drawScreenPaper();
@@ -968,12 +972,12 @@
       setField('personalStatement', data.statement);
 
       // Applicant name under the signature, with gender prefix
-      let registrarNameText = data.applicantName;
+      let registrarNameText = applicantShortName;
       if (data.gender) {
         if (data.gender.toLowerCase() === 'male') {
-          registrarNameText = 'Mr. ' + data.applicantName;
+          registrarNameText = 'Mr. ' + applicantShortName;
         } else if (data.gender.toLowerCase() === 'female') {
-          registrarNameText = 'Ms. ' + data.applicantName;
+          registrarNameText = 'Ms. ' + applicantShortName;
         }
       }
       setField('registrarName', registrarNameText);
@@ -1084,7 +1088,7 @@
 
       // Handle signature if present (for submitted applications)
       if (data.signature) {
-        showApplicantSignature(data.signature);
+        showApplicantSignature();
       }
 
       console.log('Preview data populated:', data);
