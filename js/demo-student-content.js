@@ -151,18 +151,6 @@
     video(6, 'The Cardiac Cycle Explained', 'Heart anatomy, conduction and the cardiac cycle for nursing students.', 'Anatomy & Physiology', '19:45', 30, '#c9a84c')
   ];
 
-  // ── Announcements / alerts (toast, shown once) ──
-  function alertRow(n, title, html, severity, daysAgo) {
-    return { id: uid('0f', n), title: title, message_html: html, severity: severity, is_active: true, created_at: ts(addDays(NOW, -daysAgo)),
-      target_type: 'all', lifecycle_status: 'published', display_surface: 'portal', display_position: 'toast_br', display_mode: 'once_ever',
-      date_rule_type: 'always', priority: 'normal', dismiss_behavior: 'dismissible', requires_response: false };
-  }
-  T.portal_alerts = [
-    alertRow(1, 'Welcome to the ACNHS Student Portal', '<p>This is a demonstration account with sample data. Explore every tab to see how the portal works.</p>', 'info', 1),
-    alertRow(2, 'Open Skills Laboratory — Thursdays', '<p>Open skills laboratory hours are available every Thursday afternoon for check-off practice.</p>', 'success', 4),
-    alertRow(3, 'Midterm Examination Reminder', '<p>Review the exam rules before your proctored midterm. Make sure your camera and microphone work.</p>', 'warning', 6)
-  ];
-
   // ── Live class (Join Class button, in the portal and the hub) ──
   T.class_join_links = [{
     id: uid('10', 1), group_id: 'all', url: 'videocall-student.html?session=ACNHS-DEMO01',
