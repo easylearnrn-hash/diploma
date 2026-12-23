@@ -3510,16 +3510,16 @@ function showStudentPhoto(profile) {
     </div>
 
     <!-- SUMMARY -->
-    <div style="display:flex;flex-wrap:wrap;gap:20px;margin-bottom:32px">
-      <div style="flex:1 1 200px;border:1px solid #d7dbe8;padding:14px">
+    <div data-tx-summary style="display:flex;flex-wrap:wrap;gap:20px;margin-bottom:32px">
+      <div style="flex:1 1 180px;border:1px solid #d7dbe8;padding:14px">
         <p style="margin:0;color:#475569;font-size:10px;letter-spacing:1px">CUMULATIVE CREDITS</p>
         <p style="margin:6px 0 0 0;font-size:22px;font-weight:700">42.0</p>
       </div>
-      <div style="flex:1 1 200px;border:1px solid #d7dbe8;padding:14px">
+      <div style="flex:1 1 180px;border:1px solid #d7dbe8;padding:14px">
         <p style="margin:0;color:#475569;font-size:10px;letter-spacing:1px">CUMULATIVE GPA</p>
         <p style="margin:6px 0 0 0;font-size:22px;font-weight:700;color:#14532d">3.55</p>
       </div>
-      <div style="flex:1 1 200px;border:1px solid #d7dbe8;padding:14px">
+      <div style="flex:1 1 180px;border:1px solid #d7dbe8;padding:14px">
         <p style="margin:0;color:#475569;font-size:10px;letter-spacing:1px">PROGRAM CREDITS REQUIRED</p>
         <p style="margin:6px 0 0 0;font-size:22px;font-weight:700">60.0</p>
       </div>
@@ -3656,7 +3656,7 @@ function showStudentPhoto(profile) {
     </div>
 
     <!-- III. SUMMARY -->
-    <div class="sec keep">
+    <div class="sec keep" data-tx-summary>
       <div class="sec-title"><span>III. Summary of Studies</span><span class="hy">Ամփոփ տվյալներ</span></div>
       <table class="mt" id="minTxSummary"></table>
     </div>
@@ -3901,7 +3901,7 @@ function generateQRCode(text, imageId, size = 100) {
 // the Transcript or Documents tab is opened, so Download does not wait for them
 function preloadPdfLibrary() {
   if (document.querySelector('link[data-pdf-prefetch]')) return;
-  ['js/html2pdf.bundle.min.js', 'js/transcript-pages.js'].forEach(href => {
+  ['js/html2pdf.bundle.min.js', 'js/transcript-pages.js?v=2'].forEach(href => {
     const l = document.createElement('link');
     l.rel = 'prefetch'; l.as = 'script'; l.href = href; l.dataset.pdfPrefetch = '1';
     document.head.appendChild(l);
@@ -6902,7 +6902,7 @@ function resolveTranscriptTemplate(version = 'standard') {
 // Ministry layout), each page with the security frame, a continuation header and "Page X of Y". View, Print and the PDF all
 // show exactly these pages.
 const TRANSCRIPT_PAGE_SETUP = {
-  standard: { size: 'letter', margins: { top: 72, right: 70, bottom: 88, left: 70 }, footerBottom: 52, bilingual: false },
+  standard: { size: 'letter', margins: { top: 72, right: 70, bottom: 88, left: 70 }, footerBottom: 52, bilingual: false, compact: true },
   ministry: { size: 'a4', margins: { top: 64, right: 64, bottom: 88, left: 64 }, footerBottom: 54, bilingual: true },
   useval:   { size: 'letter', margins: { top: 60, right: 60, bottom: 72, left: 60 }, footerBottom: 42, bilingual: false }
 };
@@ -6944,16 +6944,25 @@ function writeTranscriptWindow(win, version, { download = false } = {}) {
   #txStatus { color: #e7cf8a; font-weight: 500; }
   #txPages { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 64px 12px 36px; }
   #txPages [data-tx-sheet] { box-shadow: 0 10px 30px rgba(0,0,0,.45); flex-shrink: 0; }
+  [data-tx-sheet][data-tx-density="compact"] :is(th, td) { padding-top: 6px !important; padding-bottom: 6px !important; }
+  @media screen { #txPages { zoom: var(--tx-zoom, 1); } }
+  @media screen and (max-width: 860px) {
+    #txPages { padding-left: 0; padding-right: 0; }
+    .tx-bar { padding: 8px 10px; } .tx-bar small, .tx-bar button { margin-left: 0; } .tx-bar small { display: block; }
+    .tx-bar > span:last-child { display: flex; gap: 6px; flex-shrink: 0; } .tx-bar button { white-space: nowrap; padding: 7px 12px; }
+  }
   @media print {
     html, body { background: #fff; }
     .tx-bar { display: none !important; }
     #txPages { display: block; padding: 0; }
     #txPages [data-tx-sheet] { box-shadow: none; break-after: page; page-break-after: always; }
     #txPages [data-tx-sheet]:last-child { break-after: auto; page-break-after: auto; }
+    ${setup.size === 'a4' ? `/* Safari ignores the paper size above. On US Letter paper the A4 page is reduced to fit instead of running onto a second sheet. */
+    @supports (font: -apple-system-body) { @media (min-aspect-ratio: 74/100) { #txPages { width: 880px; } #txPages [data-tx-sheet] { margin: 0 auto !important; } } }` : ''}
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
 </style>
-<script src="js/transcript-pages.js"><\/script>
+<script src="js/transcript-pages.js?v=2"><\/script>
 </head><body oncontextmenu="return false" oncopy="return false" oncut="return false" ondragstart="return false">
 <div class="tx-bar"><span>${safeTitle}<small>${paperLabel} · <span id="txCount">…</span></small></span><span id="txStatus"></span>
 <span><button type="button" class="secondary" onclick="window.print()">Print</button><button type="button" onclick="ACNHS_TX.downloadPdf()">Download PDF</button></span></div>
@@ -7339,7 +7348,7 @@ function renderUSTranscript(template, record) {
   }
 
   html += `
-    <div class="sec"><div class="sec-title">Transcript Totals</div>
+    <div class="sec" data-tx-summary><div class="sec-title">Transcript Totals</div>
       <table class="sum" style="margin-top:4px">${sumHead}
         ${totalsRow('Total Institution', institution)}
         ${totalsRow('Total Transfer', transferTotal)}

@@ -10,14 +10,15 @@
  *   <div id="txSource">…template…</div> <div id="txPages"></div>   +   ACNHS_TX.run(config)
  *
  * config: { size: 'letter'|'a4', margins: {top,right,bottom,left}, footerBottom, bilingual, student: {name,id}, code,
- *           fingerprint, title, filename, download, scale }
+ *           fingerprint, title, filename, download, scale, compact }
  */
 (function (root) {
   'use strict';
 
   var PAPER = {
     letter: { w: 816, h: 1056, name: 'letter', label: 'US Letter (8.5 × 11 in)' },
-    a4: { w: 794, h: 1123, name: 'a4', label: 'A4 (210 × 297 mm)' }
+    // 297 mm is 1122.5 px: rounded up, Safari prints every page on two sheets
+    a4: { w: 794, h: 1122, name: 'a4', label: 'A4 (210 × 297 mm)' }
   };
   var ATOMIC = 'tr,thead,tfoot,img,svg,canvas,p,h1,h2,h3,h4,h5,h6,li,.keep,[data-keep]';
   var UNSPLITTABLE_CONTENT = '.tx-signature,img[id^="qrcode"],img[data-acnhs-logo]';
@@ -170,6 +171,8 @@
       var sheet = docRoot.cloneNode(false);
       sheet.removeAttribute('id');
       sheet.setAttribute('data-tx-sheet', '');
+      // On the sheet itself: the PDF renderer takes the sheets out of their host
+      if (pagesHost.hasAttribute('data-tx-density')) sheet.setAttribute('data-tx-density', pagesHost.getAttribute('data-tx-density'));
       var st = sheet.style;
       st.width = paper.w + 'px'; st.maxWidth = paper.w + 'px';
       st.height = paper.h + 'px'; st.minHeight = paper.h + 'px'; st.maxHeight = paper.h + 'px';
@@ -218,9 +221,11 @@
 
     // Places node into target on the current page; returns what did not fit (null when everything fitted)
     function place(node, target, force) {
+      if (node.nodeType === 1 && node.hasAttribute('data-tx-break')) { node.removeAttribute('data-tx-break'); return node; }
       target.appendChild(node);
       var canSplit = splittable(node, force);
-      if (fits()) return null;
+      // A block that fits is still opened when it holds a requested break
+      if (fits() && !(canSplit && node.querySelector('[data-tx-break]'))) return null;
       target.removeChild(node);
       if (!canSplit) return node;
 
@@ -347,6 +352,14 @@
           box.style.opacity = String(parseFloat(box.style.opacity) * own); img.style.opacity = '1';
         }
       });
+      // Text in a framed inline-block box is lost by the renderer (the registration number)
+      Array.prototype.forEach.call(sheet.querySelectorAll('div'), function (box) {
+        if (!/^inline-block$/.test(getComputedStyle(box).display) || !box.querySelector('p')) return;
+        var align = getComputedStyle(box.parentElement).textAlign, width = box.getBoundingClientRect().width;
+        box.style.display = 'block'; box.style.boxSizing = 'border-box'; box.style.width = Math.ceil(width) + 'px';
+        box.style.marginLeft = align === 'right' || align === 'center' ? 'auto' : '0';
+        box.style.marginRight = align === 'center' ? 'auto' : '0';
+      });
       // Script-font glyphs are placed off their baseline by the renderer: the signature is drawn at its measured baseline
       Array.prototype.forEach.call(sheet.querySelectorAll('.tx-signature'), function (el) {
         var box = el.getBoundingClientRect(), cs = getComputedStyle(el), text = el.textContent.trim();
@@ -380,6 +393,7 @@
     if (typeof html2pdf === 'undefined') await loadScript('js/html2pdf.bundle.min.js');
     var paper = PAPER[cfg.size] || PAPER.letter;
     var scale = cfg.scale || 3;
+    fitToWindow(1);
     window.scrollTo(0, 0);
     prepareForCanvas(sheets, scale);
     await Promise.all(Array.prototype.map.call(document.images, function (img) {
@@ -445,7 +459,33 @@
       status('The PDF could not be created. Use Print → Save as PDF instead.');
     } finally {
       state.busy = false;
+      fitToWindow();
     }
+  }
+
+  // Phones and narrow windows: the pages are scaled down to the window instead of being cut off at the left
+  function fitToWindow(zoom) {
+    var host = document.getElementById('txPages');
+    if (!host || !state.sheets) return;
+    var paper = PAPER[state.cfg.size] || PAPER.letter;
+    host.style.setProperty('--tx-zoom', zoom || Math.min(1, (document.documentElement.clientWidth - 16) / paper.w));
+  }
+
+  // The last page always carries part of the record. When only closing matter (certification, fine print) is left for it, the
+  // rows are set slightly tighter to bring it back (cfg.compact); if that is not enough the totals go over with it.
+  function layOut(source, host, cfg) {
+    var original = source.innerHTML;
+    var sheets = paginate(source, host, cfg);
+    var attempts = [cfg.compact && 'compact', 'totals'].filter(Boolean);
+    while (sheets.length > 1 && !sheets[sheets.length - 1].querySelector('table,[data-tx-summary]') && attempts.length) {
+      var attempt = attempts.shift();
+      host.innerHTML = '';
+      source.innerHTML = original;
+      host.setAttribute('data-tx-density', attempt);
+      if (attempt === 'totals') Array.prototype.forEach.call(source.querySelectorAll('[data-tx-summary]'), function (el) { el.setAttribute('data-tx-break', ''); });
+      sheets = paginate(source, host, cfg);
+    }
+    return sheets;
   }
 
   async function run(cfg) {
@@ -454,8 +494,10 @@
     await fontsReady();
     var source = document.getElementById('txSource');
     var host = document.getElementById('txPages');
-    state.sheets = paginate(source, host, cfg);
+    state.sheets = layOut(source, host, cfg);
     source.style.display = 'none';
+    fitToWindow();
+    window.addEventListener('resize', function () { if (!state.busy) fitToWindow(); });
     document.documentElement.setAttribute('data-pages', String(state.sheets.length));
     status('');
     if (cfg.download) await downloadPdf();
