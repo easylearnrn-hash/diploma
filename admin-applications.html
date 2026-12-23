@@ -2602,8 +2602,12 @@
                 <option value="no">No</option>
               </select>
             </div>
+            <div class="info-card" id="drawerApplyingFromCard">
+              <div class="label">Applying From</div>
+              <div class="value" id="drawerApplyingFrom">—</div>
+            </div>
             <div class="info-card">
-              <div class="label">US Immigration Status</div>
+              <div class="label" id="drawerResidencyLabel">US Immigration Status</div>
               <div class="value" id="drawerUsImmigrationStatus">—</div>
               <select id="drawerUsImmigrationStatusEdit" class="edit-input" style="display:none;">
                 <option value="">Not specified</option>
@@ -2811,6 +2815,7 @@
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
   <script src="js/document-pages.js?v=3"></script>
   <!-- html2pdf now lazy-loaded on demand - see printApplication() -->
+  <script src="js/residency.js"></script>
   <script src="js/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/bcryptjs@2.4.3/dist/bcrypt.min.js"></script>
   <script src="js/supabase-config.js"></script>
@@ -3796,6 +3801,8 @@
         nationality: payload.nationality,
         birthLocation: payload.birthLocation,
         armenianCitizen: payload.armenianCitizen,
+        applyingFrom: payload.applyingFrom,
+        residencyStatus: payload.residencyStatus,
         usImmigrationStatus: payload.usImmigrationStatus,
         travelToArmeniaForClinicals: payload.travelToArmeniaForClinicals,
         lastTimeInArmenia: payload.lastTimeInArmenia,
@@ -7749,7 +7756,11 @@
       setDrawerValue('drawerNationality', payload.nationality || '—');
       setDrawerValue('drawerBirthLocation', payload.birthLocation || '—');
       setDrawerValue('drawerArmenianCitizen', payload.armenianCitizen || '—');
-      setDrawerValue('drawerUsImmigrationStatus', payload.usImmigrationStatus || 'Not provided');
+      const residency = window.ACNHS_RESIDENCY.residencyInfo(payload);
+      document.getElementById('drawerApplyingFromCard').style.display = residency.country ? '' : 'none';
+      setDrawerValue('drawerApplyingFrom', residency.country);
+      setDrawerValue('drawerResidencyLabel', residency.label);
+      setDrawerValue('drawerUsImmigrationStatus', residency.value || 'Not provided');
       setDrawerValue('drawerLastTimeInArmenia', payload.lastTimeInArmenia || 'Not provided');
       setDrawerValue('drawerArmeniaExitDate', payload.armeniaExitDate || 'Not provided');
       setDrawerValue('drawerEmergencyName', payload.emergencyName || '—');
@@ -7797,8 +7808,10 @@
       setInputValue('drawerBirthLocationEdit', getCleanValue(payload.birthLocation));
       setInputValue('drawerArmenianCitizenEdit', getCleanValue(payload.armenianCitizen));
       
-      // Handle US Immigration Status - check if it starts with "Other:"
-      const usStatusValue = getCleanValue(payload.usImmigrationStatus);
+      // Legal status: the choices depend on the country; "Other: ..." is split over two inputs
+      document.getElementById('drawerUsImmigrationStatusEdit').innerHTML = ['', ...(residency.isUS ? ['US Citizen', 'LPR (Green Card)'] : ['Citizen', 'Permanent resident'])]
+        .map(value => `<option value="${value}">${value || 'Not specified'}</option>`).join('');
+      const usStatusValue = getCleanValue(residency.value);
       if (usStatusValue && usStatusValue.startsWith('Other:')) {
         setInputValue('drawerUsImmigrationStatusEdit', 'Other');
         setInputValue('drawerUsImmigrationStatusEditOther', usStatusValue.replace('Other:', '').trim());
@@ -10198,12 +10211,14 @@
       const birthLocation = document.getElementById('drawerBirthLocationEdit')?.value.trim() || '';
       const armenianCitizen = document.getElementById('drawerArmenianCitizenEdit')?.value.trim() || '';
       
-      // Handle US Immigration Status - could be dropdown or "Other" text field
-      let usImmigrationStatus = document.getElementById('drawerUsImmigrationStatusEdit')?.value.trim() || '';
+      // Legal status - could be dropdown or "Other" text field
+      let editedStatus = document.getElementById('drawerUsImmigrationStatusEdit')?.value.trim() || '';
       const usImmigrationStatusOther = document.getElementById('drawerUsImmigrationStatusEditOther')?.value.trim() || '';
-      if (usImmigrationStatusOther) {
-        usImmigrationStatus = `Other: ${usImmigrationStatusOther}`;
+      if (editedStatus === 'Other' && usImmigrationStatusOther) {
+        editedStatus = `Other: ${usImmigrationStatusOther}`;
       }
+      const residency = window.ACNHS_RESIDENCY.residencyInfo(currentApplicationPayload);
+      const statusField = residency.isUS ? 'usImmigrationStatus' : 'residencyStatus';
       
       const lastTimeInArmenia = document.getElementById('drawerLastTimeInArmeniaEdit')?.value.trim() || '';
       const armeniaExitDate = document.getElementById('drawerArmeniaExitDateEdit')?.value.trim() || '';
@@ -10288,7 +10303,7 @@
         nationality: nationality || currentApplicationPayload?.nationality || '',
         birthLocation: birthLocation || currentApplicationPayload?.birthLocation || '',
         armenianCitizen: armenianCitizen || currentApplicationPayload?.armenianCitizen || '',
-        usImmigrationStatus: usImmigrationStatus || currentApplicationPayload?.usImmigrationStatus || '',
+        [statusField]: editedStatus || residency.value,
         lastTimeInArmenia: lastTimeInArmenia || currentApplicationPayload?.lastTimeInArmenia || '',
         armeniaExitDate: armeniaExitDate || currentApplicationPayload?.armeniaExitDate || '',
         emergencyName: emergencyName || currentApplicationPayload?.emergencyName || '',
@@ -10642,6 +10657,7 @@
       const payload = currentApplicationPayload || clonePayload(app.payload || {});
       const dobInfo = getDobInfo(app, payload);
 
+      const residency = window.ACNHS_RESIDENCY.residencyInfo(payload);
       const personalRows = [
         { label: 'Full Name', value: payload.applicantName || app.applicant_name || '—' },
         { label: 'Date of Birth', value: dobInfo.display || '—' },
@@ -10649,7 +10665,8 @@
         { label: 'Nationality', value: payload.nationality || '—' },
         { label: 'Birth Location', value: payload.birthLocation || '—' },
         { label: 'Armenian Citizen', value: payload.armenianCitizen || '—' },
-        { label: 'US Immigration Status', value: payload.usImmigrationStatus || 'Not provided' },
+        ...(residency.country ? [{ label: 'Applying From', value: residency.country }] : []),
+        { label: residency.label, value: residency.value || 'Not provided' },
         { label: 'Last Time in Armenia', value: payload.lastTimeInArmenia || 'Not provided' },
         { label: 'Date Left Armenia', value: payload.armeniaExitDate || 'Not provided' }
       ];
