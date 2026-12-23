@@ -1859,7 +1859,7 @@ footer{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;background:tra
 .pr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;}
 .pr-grid > legend{margin-bottom:12px;}
 .pr-wide{grid-column:1/-1;}
-.pr-field label:not(.pr-title):not(.pr-type):not(.pr-drop){display:block;margin-bottom:7px;font-size:13.5px;font-weight:500;color:var(--text-secondary);}
+.pr-field label:not(.pr-title):not(.pr-type):not(.pr-drop):not(.pr-doc){display:block;margin-bottom:7px;font-size:13.5px;font-weight:500;color:var(--text-secondary);}
 .pr-hint{margin:7px 0 0;padding:0;font-size:13px;line-height:1.45;color:var(--text-secondary);}
 .pr-modal legend.pr-hint{margin:0 0 10px;}
 .pr-modal :is(input[type="text"],input[type="email"],input[type="tel"],input[type="date"],textarea){display:block;width:100%;min-height:46px;padding:11px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);background:rgba(2,8,22,0.4);font-size:15px;line-height:1.5;color:var(--text-primary);transition:border-color .15s,box-shadow .15s;}
@@ -1885,6 +1885,7 @@ footer{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;background:tra
 .pr-docs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;margin-bottom:14px;}
 .pr-doc{display:flex;align-items:center;gap:10px;min-height:40px;border-radius:8px;font-size:14px;line-height:1.4;color:var(--text-primary);cursor:pointer;}
 .pr-doc input{flex-shrink:0;width:18px;height:18px;margin:0;accent-color:var(--gold-400);cursor:pointer;}
+.pr-doc.locked,.pr-doc.locked input{cursor:default;}
 .pr-doc em{font-style:normal;font-size:12.5px;color:var(--gold-300);}
 .pr-drop{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:2px 14px;padding:16px 18px;border-radius:12px;border:1.5px dashed rgba(255,255,255,0.22);background:rgba(2,8,22,0.25);cursor:pointer;font-size:14px;color:var(--text-secondary);transition:border-color .15s,background .15s;}
 .pr-drop input{position:absolute;opacity:0;width:1px;height:1px;}
@@ -1901,6 +1902,7 @@ footer{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;background:tra
 .pr-files button:hover{background:rgba(239,68,68,0.12);}
 
 .pr-error{margin:8px 0 0;font-size:13px;font-weight:500;line-height:1.45;color:#fca5a5;}
+.pr-docs + .pr-error{margin:-4px 0 14px;}
 .pr-field.has-error :is(input[type="text"],input[type="email"],input[type="tel"],input[type="date"],textarea){border-color:#f87171;}
 
 .pr-modal .am-foot{flex-wrap:wrap;}
@@ -3292,8 +3294,8 @@ document.addEventListener('click', (e) => {
 
           <div class="pr-section">
             <h3 class="pr-title">Supporting documents</h3>
-            <fieldset>
-              <legend class="pr-hint">Select the documents you can provide.</legend>
+            <fieldset class="pr-field">
+              <legend class="pr-hint" id="supportingDocsHint">Select the documents you can provide.</legend>
               <div class="pr-docs" id="supportingDocs"></div>
             </fieldset>
             <div class="pr-field" data-field="files">
@@ -7697,6 +7699,11 @@ function openProfileRequestModal() {
   document.getElementById('currentName').value = portalState.profile?.full_name || '';
   document.getElementById('currentDOB').value = String(portalState.profile?.date_of_birth || '').slice(0, 10);
   document.getElementById('newDOB').max = TODAY_ISO;
+  // Only what our records really contain has to be there
+  [['currentName', 'Enter your name as it is in our records.'], ['currentDOB', 'Enter the date of birth in our records.']].forEach(([id, message]) => {
+    const input = document.getElementById(id);
+    if (input.value) input.dataset.required = message; else delete input.dataset.required;
+  });
 
   backdrop.classList.add('active');
   backdrop.setAttribute('aria-hidden', 'false');
@@ -8080,9 +8087,10 @@ window.uploadedFiles = [];
 // Supporting documents mapping by update type - Make it global
 window.SUPPORTING_DOCS_MAP = {
   'name_change': [
-    { value: 'marriage_cert', label: 'Marriage Certificate (required)' },
-    { value: 'divorce_decree', label: 'Divorce Decree' },
-    { value: 'court_order', label: 'Court Order for Name Change' },
+    // Which proof applies depends on the reason, so at least one of these three is required
+    { value: 'marriage_cert', label: 'Marriage Certificate', proof: true },
+    { value: 'divorce_decree', label: 'Divorce Decree', proof: true },
+    { value: 'court_order', label: 'Court Order for Name Change', proof: true },
     { value: 'passport', label: 'Passport with New Name' },
     { value: 'id_card', label: 'ID Card with New Name' }
   ],
@@ -8155,10 +8163,14 @@ function handleUpdateTypeChange() {
   document.getElementById('updateReasonLabel').textContent = label;
   document.getElementById('updateReason').placeholder = example;
 
-  document.getElementById('supportingDocs').innerHTML = window.SUPPORTING_DOCS_MAP[updateType].map(doc => {
-    const required = / \(required\)$/.test(doc.label);
-    return `<label class="pr-doc"><input type="checkbox" value="${doc.value}"><span>${doc.label.replace(/ \(required\)$/, '')}${required ? ' <em>Required</em>' : ''}</span></label>`;
-  }).join('');
+  const docs = window.SUPPORTING_DOCS_MAP[updateType].map(doc => ({ ...doc, required: / \(required\)$/.test(doc.label), label: doc.label.replace(/ \(required\)$/, '') }));
+  document.getElementById('supportingDocsHint').textContent = docs.some(doc => doc.proof) ? 'Select at least one proof of the change, and any other documents you can provide.'
+    : docs.some(doc => doc.required) ? 'Required documents are already selected. Add any others you can provide.'
+    : 'Select the documents you can provide.';
+  // Required documents stay selected (not "disabled", so they keep their colour and screen readers still announce them)
+  document.getElementById('supportingDocs').innerHTML = docs.map(doc => `
+    <label class="pr-doc${doc.required ? ' locked' : ''}"><input type="checkbox" value="${doc.value}"${doc.required ? ' checked data-locked aria-disabled="true" onclick="return false"' : ''}${doc.proof ? ' data-proof' : ''}><span>${doc.label}${doc.required ? ' <em>Required</em>' : doc.proof ? ' <em>One required</em>' : ''}</span></label>`).join('');
+  setProfileFieldError(document.getElementById('supportingDocs').closest('.pr-field'), '');
 }
 
 // Handle file selection
@@ -8249,7 +8261,12 @@ function checkProfileRequest(updateType) {
     if (phone.value.trim() && !/^\+[\d\s().-]{8,20}$/.test(phone.value.trim())) report(phone, 'Start with + and the country code, for example +374 93 123 456.');
     if (email.value.trim() && !email.validity.valid) report(email, 'Enter a complete email address, for example name@example.com.');
   }
-  return problems[0];
+  const documents = [...form.querySelectorAll('#supportingDocs input')], proofs = documents.filter(input => input.matches('[data-proof]'));
+  const missing = documents.find(input => input.matches('[data-locked]') && !input.checked);
+  if (missing) report(missing, 'The required documents must be selected.');
+  else if (proofs.length && !proofs.some(input => input.checked)) report(proofs[0], 'Select the marriage certificate, divorce decree or court order.');
+  // The first problem on the page, not the first one checked
+  return problems.sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)[0];
 }
 
 async function submitProfileRequest() {
