@@ -8,6 +8,8 @@
 <script>
   // Embedded in the Student Hub: the hub supplies its own header and navigation
   try { if (window.self !== window.top) document.documentElement.classList.add('embedded'); } catch (e) { document.documentElement.classList.add('embedded'); }
+  // A tab of the student portal: the page takes its full height there and scrolls together with the portal
+  if (document.documentElement.classList.contains('embedded') && /[?&]in=portal\b/.test(location.search)) document.documentElement.classList.add('in-portal');
 </script>
 
 <!-- Favicon -->
@@ -183,6 +185,9 @@ body {
 }
 .embedded .topnav, .embedded #cookie-consent-banner { display: none; }
 .embedded .page-wrap { padding-top: 24px; }
+.in-portal body.acnhs-watermarked { min-height: 0; background: none; }
+.in-portal body.acnhs-watermarked::before { content: none; }
+.in-portal .page-wrap { max-width: none; padding: 0; }
 
 /* ============================================================ */
 /* PORTAL HERO */
@@ -850,6 +855,9 @@ body {
 .modal-overlay.open {
   display: flex;
 }
+/* The frame is as tall as the whole page, so dialogs are placed in the part that is on the screen (sent by the portal) */
+.in-portal .modal-overlay { top: var(--view-top, 0px); bottom: auto; height: var(--view-height, 100vh); padding: 12px; border-radius: 16px; }
+.in-portal .modal-box { max-height: 100%; }
 
 .modal-box {
   background: linear-gradient(160deg, rgba(9,22,44,0.99) 0%, rgba(4,12,26,0.99) 100%);
@@ -2052,6 +2060,26 @@ body {
     if(el) el.src = ACNHS_LOGO_DATA_URL;
   }
 })();
+
+/* ============================================================
+   INSIDE THE STUDENT PORTAL (Student-page.html, Student Services tab)
+   ============================================================ */
+if (document.documentElement.classList.contains('in-portal')) {
+  const page = document.querySelector('.page-wrap');
+  const tellPortal = message => window.parent.postMessage(message, '*');
+  new ResizeObserver(() => tellPortal({ type: 'SERVICES_HEIGHT', height: Math.ceil(page.getBoundingClientRect().height) })).observe(page);
+
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.data?.type !== 'SERVICES_VIEW') return;
+    document.documentElement.style.setProperty('--view-top', `${event.data.top}px`);
+    document.documentElement.style.setProperty('--view-height', `${event.data.height}px`);
+  });
+
+  document.querySelectorAll('.modal-overlay').forEach(overlay => {
+    new MutationObserver(() => { if (overlay.classList.contains('open')) tellPortal({ type: 'SERVICES_DIALOG' }); })
+      .observe(overlay, { attributes: true, attributeFilter: ['class'] });
+  });
+}
 
 /* ============================================================
    STUDENT DATA — unified loader from session / localStorage
