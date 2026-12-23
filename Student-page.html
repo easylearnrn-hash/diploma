@@ -2465,7 +2465,7 @@ document.addEventListener('click', (e) => {
       <div style="position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0">
         <!-- Animated seal, same height as the student photo so the two line up, plays once and stays on its last frame: silent H.264 on black, blended with "screen" so the black disappears into the card (MP4 has no
              transparency; the wrapper must not create its own layer, e.g. opacity, or the black box shows) -->
-        <video class="student-card-seal" src="assets/VIDEO/acnhs-seal.mp4" autoplay muted playsinline disablepictureinpicture preload="auto" aria-hidden="true" tabindex="-1" style="width:120px;height:120px;object-fit:contain;mix-blend-mode:screen;opacity:0.9;pointer-events:none"></video>
+        <video class="student-card-seal" data-src="assets/VIDEO/acnhs-seal.mp4" muted playsinline disablepictureinpicture preload="none" aria-hidden="true" tabindex="-1" style="width:120px;height:120px;object-fit:contain;mix-blend-mode:screen;opacity:0.9;pointer-events:none"></video>
         <script>
           (function () {
             var v = document.currentScript.previousElementSibling, triedBlob = false;
@@ -2494,7 +2494,15 @@ document.addEventListener('click', (e) => {
                 .then(function (b) { v.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' })); reduce ? showEnd() : tryPlay(); })
                 .catch(useImage);
             });
-            if (reduce) { v.removeAttribute('autoplay'); showEnd(); } else tryPlay();
+            // Load only where the seal is shown (it is hidden on phones, which then download nothing)
+            var phone = window.matchMedia ? matchMedia('(max-width:600px)') : null;
+            function start() {
+              if (v.getAttribute('src') || (phone && phone.matches)) return;
+              v.preload = 'auto'; v.src = v.dataset.src;
+              reduce ? showEnd() : tryPlay();
+            }
+            start();
+            if (phone) (phone.addEventListener ? phone.addEventListener('change', start) : phone.addListener(start));
 
             // Centre the seal under the Student Hub button (the button's width depends on its text and font)
             var wrap = v.parentElement;
