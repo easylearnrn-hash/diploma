@@ -659,7 +659,7 @@ let sealPlayer = null;
 function loadSealPlayer() {
   sealPlayer = sealPlayer || new Promise((resolve, reject) => {
     const player = document.createElement('script');
-    player.src = 'js/seal-video.js?v=8';
+    player.src = 'js/seal-video.js?v=9';
     player.onload = resolve;
     player.onerror = reject;
     document.head.appendChild(player);

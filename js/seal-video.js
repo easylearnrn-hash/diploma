@@ -53,11 +53,27 @@
     v.preload = 'none';
     v.tabIndex = -1;
     v.setAttribute('aria-hidden', 'true');
-    v.style.cssText = 'width:48px;height:48px;object-fit:contain;mix-blend-mode:screen;pointer-events:none';
+    v.style.cssText = 'display:block;width:100%;height:100%;object-fit:contain;mix-blend-mode:screen;pointer-events:none';
     link.appendChild(v);
     brand.appendChild(link);
     brand.appendChild(text);
     brand.classList.add('has-seal');
+    // The visible seal reaches from the top of the capitals in the name to the bottom of the last line. Below each other on phones and
+    // tablets the text can be five lines high, so the logo keeps its one-line-name size there.
+    function fit() {
+      var size = 62, shift = 0;
+      if (getComputedStyle(brand.parentNode).flexDirection !== 'column') {
+        var above = (text.firstElementChild.offsetHeight - 20) / 2 + 5.25, below = 3.5;   // empty space inside the first and last line
+        size = Math.round((text.offsetHeight - above - below) / 0.922);                    // the seal fills 92.2% of the clip
+        shift = (above - below) / 2 - 0.5;
+      }
+      link.style.width = link.style.height = size + 'px';
+      link.style.top = shift + 'px';   // not transform: it would break the blending of the video
+    }
+    fit();
+    window.addEventListener('resize', fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    window.addEventListener('load', fit);
     resume(v, 'acnhs-seal-footer');
   }
 
