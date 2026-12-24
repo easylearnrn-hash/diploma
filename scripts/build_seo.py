@@ -52,6 +52,10 @@ def icon_tags(file):
     return ['<link rel="%s"%s href="%s%s">' % (rel, attrs, base, path) for rel, attrs, path in ICONS]
 
 
+# Statements the college has withdrawn because they are not true. An old file copy once brought them back.
+FALSE_CLAIMS = re.compile(r'Structurally, yes|accredited B\.?S\.?N|\bis accredited by the Ministry|\(ACNHS\),? (?:is )?(?:an )?accredited|engineered to satisfy', re.I)
+
+
 BLOCK = re.compile(r'<!-- SEO-BLOCK-v2 -->.*?<!-- /SEO-BLOCK-v2 -->', re.S)
 RELATED = re.compile(r'[ \t]*<!-- PROFILE-RELATED -->.*?<!-- /PROFILE-RELATED -->\n*', re.S)
 PAGE_IMAGES = {
@@ -602,6 +606,8 @@ def validate(files):
     linked = {urlsplit(r).path for r in pages['staff.html'].refs}
     errors += ['staff.html: no card links to ' + p['page'] for p in PEOPLE if p['page'] not in linked]
     for f in sorted(have):
+        if f.endswith(('.html', '.js')) and not f.startswith('node_modules/') and os.path.exists(f) and FALSE_CLAIMS.search(files.get(f) or read(f)):
+            errors.append(f + ': contains a withdrawn accreditation or licensing claim (FALSE_CLAIMS)')
         if not f.endswith('.html') or f in indexable or re.match(r'(google[0-9a-f]+\.html$|partials/|node_modules/|seo/)', f) or not os.path.exists(f):
             continue
         s = files.get(f) or read(f)
