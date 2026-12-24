@@ -4,8 +4,8 @@
 const ACNHS_HEADER_HTML = `
 <header class="site-header">
   <div class="nav">
-    <a href="index.html" class="acn-logo" aria-label="Armenian College of Nursing &amp; Health Sciences">
-      <video class="acn-logo-seal" muted playsinline disablepictureinpicture preload="none" aria-hidden="true" tabindex="-1" style="object-fit:contain;mix-blend-mode:screen;pointer-events:none"></video>
+    <a href="index.html" class="acn-logo" onclick="try{sessionStorage.removeItem('acnhs-seal-played')}catch(e){}" aria-label="Armenian College of Nursing &amp; Health Sciences">
+      <img class="acn-logo-seal" src="assets/VIDEO/acnhs-seal-gold-small.png" alt="" aria-hidden="true" width="48" height="48" style="object-fit:contain;pointer-events:none">
       <div class="acn-logo-text">
         <span class="line-1">Armenian College of Nursing</span>
         <span class="line-2">&amp; Health Sciences</span>
@@ -631,15 +631,6 @@ if (!catalogPickerWired) {
   catalogPickerWired = true;
 }
 
-// Animated seal in the header (js/seal-video.js); a plain picture if the player cannot be loaded
-function startHeaderSeal(video) {
-  const player = document.createElement('script');
-  player.src = 'js/seal-video.js?v=4';
-  player.onload = function () { ACNHS_SEAL.start(video, 'small'); };
-  player.onerror = function () { video.poster = 'assets/acnhs-seal.png'; video.style.mixBlendMode = 'normal'; };
-  document.head.appendChild(player);
-}
-
 const injectSiteChrome = once(async function injectSiteChrome() {
   const headerMount = document.querySelector('[data-acnhs-header]');
   const footerMount = document.querySelector('[data-acnhs-footer]');
@@ -657,7 +648,6 @@ const injectSiteChrome = once(async function injectSiteChrome() {
     // Direct injection - No fetch needed
     headerMount.innerHTML = ACNHS_HEADER_HTML;
     wireHeaderInteractions(headerMount);
-    startHeaderSeal(headerMount.querySelector('.acn-logo-seal'));
     
     // Re-apply logo if it was inside the injected header
     if (typeof window.applyAcnshLogo === 'function') {

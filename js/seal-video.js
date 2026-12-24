@@ -1,5 +1,5 @@
 // Animated ACNHS seal: plays once and stays on its last frame. Used on login.html, admission-form.html, Student-page.html,
-// hub.html (menu) and in the site header (index.html, and js/site-chrome.js for the other public pages):
+// hub.html (menu) and in the homepage header (index.html):
 //   <video muted playsinline …></video><script src="js/seal-video.js"></script><script>ACNHS_SEAL.start(video)</script>
 // Order of preference:
 //   1. assets/VIDEO/acnhs-seal-gold.mp4  silent H.264 on black, blended with "screen" so the black disappears into the page
@@ -7,10 +7,12 @@
 //      "Never Auto-Play", iPhone Low Power Mode): those rules do not apply to images. About 1 MB, so only loaded when needed.
 //   3. the still seal, when motion is reduced or neither can be loaded
 // start(video, 'small') uses a lighter copy (144 px instead of 288) for logos shown at up to 48 px.
+// startOnVisit(video, 'small') is for the homepage header: it plays on the first homepage view of a visit and when the homepage is refreshed;
+// coming back to the homepage through a link shows the still seal. A click on the header logo clears the flag, so it opens the homepage and plays. The header of every other page is always still (js/site-chrome.js).
 // It starts when the seal comes into view (the hub's menu is off screen on phones until it is opened).
 // The clip is gold and white only (no navy inside). To replace it, make all four files again in both sizes: .mp4, .webp, -first.jpg and .png.
 (function () {
-  function start(v, size) {
+  function start(v, size, stillOnly) {
     var base = 'assets/VIDEO/acnhs-seal-gold' + (size === 'small' ? '-small' : '');
     var MP4 = base + '.mp4', WEBP = base + '.webp', FIRST = base + '-first.jpg', STILL = base + '.png';
     var triedBlob = false, replaced = false;
@@ -52,7 +54,7 @@
       }, 5000);
     }
 
-    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) { still(); return; }
+    if (stillOnly || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { still(); return; }
     // Some viewers (VS Code's built-in browser on local files) cannot stream a video file; load it whole instead
     v.addEventListener('error', function () {
       if (replaced) return;
@@ -79,5 +81,12 @@
     seen.observe(v);
   }
 
-  window.ACNHS_SEAL = { start: start };
+  function startOnVisit(v, size) {
+    var KEY = 'acnhs-seal-played', played = false;
+    try { played = sessionStorage.getItem(KEY) === '1'; sessionStorage.setItem(KEY, '1'); } catch (e) { /* storage blocked: plays each time */ }
+    var nav = window.performance && performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+    start(v, size, played && !(nav && nav.type === 'reload'));
+  }
+
+  window.ACNHS_SEAL = { start: start, startOnVisit: startOnVisit };
 })();

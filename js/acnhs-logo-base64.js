@@ -35,9 +35,6 @@ function applyAcnshLogo() {
 		img.src = ACNHS_LOGO_DATA_URL;
 	});
 
-	document.querySelectorAll('link[rel~="icon"]').forEach((link) => {
-		link.href = ACNHS_LOGO_DATA_URL;
-	});
 }
 
 window.applyAcnshLogo = applyAcnshLogo;
