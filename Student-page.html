@@ -2468,47 +2468,22 @@ document.addEventListener('click', (e) => {
       <div style="position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0">
         <!-- Animated seal, same height as the student photo so the two line up, plays once and stays on its last frame: silent H.264 on black, blended with "screen" so the black disappears into the card (MP4 has no
              transparency; the wrapper must not create its own layer, e.g. opacity, or the black box shows) -->
-        <video class="student-card-seal" data-src="assets/VIDEO/acnhs-seal.mp4" muted playsinline disablepictureinpicture preload="none" aria-hidden="true" tabindex="-1" style="width:120px;height:120px;object-fit:contain;mix-blend-mode:screen;opacity:0.9;pointer-events:none"></video>
+        <video class="student-card-seal" muted playsinline disablepictureinpicture preload="none" aria-hidden="true" tabindex="-1" style="width:120px;height:120px;object-fit:contain;mix-blend-mode:screen;opacity:0.9;pointer-events:none"></video>
+        <script src="js/seal-video.js"></script>
         <script>
           (function () {
-            var v = document.currentScript.previousElementSibling, triedBlob = false;
-            var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-            v.muted = true;
-            // Still picture (finished seal) when motion is reduced or autoplay is refused, e.g. iPhone Low Power Mode
-            function showEnd() {
-              v.pause();
-              var go = function () { try { v.currentTime = Math.max(0, v.duration - 0.05); } catch (_) {} };
-              v.readyState >= 1 ? go() : v.addEventListener('loadedmetadata', go, { once: true });
-            }
-            function tryPlay() { var p = v.play(); if (p && p.catch) p.catch(function (e) { if (e && e.name === 'NotAllowedError') showEnd(); }); }
-            // Last resort: the static seal image
-            function useImage() {
-              var img = document.createElement('img');
-              img.className = 'student-card-seal'; img.alt = 'ACNHS Official Seal'; img.setAttribute('aria-hidden', 'true');
-              img.style.cssText = 'width:120px;height:120px;opacity:0.9';
-              img.src = window.ACNHS_LOGO_DATA_URL || 'assets/acnhs-seal.png';
-              if (v.parentNode) v.parentNode.replaceChild(img, v);
-            }
-            // Some viewers (VS Code's built-in browser on local files) cannot stream a video file; load it whole instead
-            v.addEventListener('error', function () {
-              if (triedBlob || !window.fetch || !window.URL || !URL.createObjectURL) { useImage(); return; }
-              triedBlob = true;
-              fetch('assets/VIDEO/acnhs-seal.mp4').then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); })
-                .then(function (b) { v.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' })); reduce ? showEnd() : tryPlay(); })
-                .catch(useImage);
-            });
+            var v = document.querySelector('video.student-card-seal'), wrap = v.parentElement, started = false;
             // Load only where the seal is shown (it is hidden on phones, which then download nothing)
             var phone = window.matchMedia ? matchMedia('(max-width:600px)') : null;
             function start() {
-              if (v.getAttribute('src') || (phone && phone.matches)) return;
-              v.preload = 'auto'; v.src = v.dataset.src;
-              reduce ? showEnd() : tryPlay();
+              if (started || (phone && phone.matches)) return;
+              started = true;
+              ACNHS_SEAL.start(v);
             }
             start();
             if (phone) (phone.addEventListener ? phone.addEventListener('change', start) : phone.addListener(start));
 
             // Centre the seal under the Student Hub button (the button's width depends on its text and font)
-            var wrap = v.parentElement;
             function align() {
               var hub = document.querySelector('.student-card .card-hub-btn'), seal = wrap.querySelector('.student-card-seal');
               if (!hub || !seal || !hub.offsetWidth || !seal.offsetWidth) return;
