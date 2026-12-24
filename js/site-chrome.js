@@ -4,7 +4,7 @@
 const ACNHS_HEADER_HTML = `
 <header class="site-header">
   <div class="nav">
-    <a href="index.html" class="acn-logo" onclick="try{sessionStorage.removeItem('acnhs-seal-played')}catch(e){}" aria-label="Armenian College of Nursing &amp; Health Sciences">
+    <a href="index.html" class="acn-logo" onclick="try{if(!event.metaKey&&!event.ctrlKey)sessionStorage.setItem('acnhs-seal','replay')}catch(e){}" aria-label="Armenian College of Nursing &amp; Health Sciences">
       <img class="acn-logo-seal" src="assets/VIDEO/acnhs-seal-gold-small.png" alt="" aria-hidden="true" width="48" height="48" style="object-fit:contain;pointer-events:none">
       <div class="acn-logo-text">
         <span class="line-1">Armenian College of Nursing</span>
@@ -631,6 +631,35 @@ if (!catalogPickerWired) {
   catalogPickerWired = true;
 }
 
+// The header shows the still seal, unless the animation is unfinished from the previous page or this page was refreshed (js/seal-video.js)
+function continueHeaderSeal(still) {
+  let state = null;
+  try { state = sessionStorage.getItem('acnhs-seal'); } catch (e) { return; }
+  const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+  const refreshed = nav && nav.type === 'reload';
+  if (!still || (!refreshed && (!state || state === 'done'))) return;
+
+  const video = document.createElement('video');
+  video.className = still.className;
+  video.muted = true;
+  video.playsInline = true;
+  video.disablePictureInPicture = true;
+  video.preload = 'none';
+  video.tabIndex = -1;
+  video.setAttribute('aria-hidden', 'true');
+  video.style.cssText = 'object-fit:contain;mix-blend-mode:screen;pointer-events:none';
+  if (!refreshed) {
+    try { video.poster = sessionStorage.getItem('acnhs-seal-frame') || ''; } catch (e) { /* no picture saved */ }
+  }
+  still.replaceWith(video);
+
+  const player = document.createElement('script');
+  player.src = 'js/seal-video.js?v=6';
+  player.onload = () => ACNHS_SEAL.start(video, 'small');
+  player.onerror = () => video.replaceWith(still);
+  document.head.appendChild(player);
+}
+
 const injectSiteChrome = once(async function injectSiteChrome() {
   const headerMount = document.querySelector('[data-acnhs-header]');
   const footerMount = document.querySelector('[data-acnhs-footer]');
@@ -647,6 +676,7 @@ const injectSiteChrome = once(async function injectSiteChrome() {
   if (headerMount) {
     // Direct injection - No fetch needed
     headerMount.innerHTML = ACNHS_HEADER_HTML;
+    continueHeaderSeal(headerMount.querySelector('.acn-logo-seal'));
     wireHeaderInteractions(headerMount);
     
     // Re-apply logo if it was inside the injected header
