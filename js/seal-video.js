@@ -7,11 +7,13 @@
 //      "Never Auto-Play", iPhone Low Power Mode): those rules do not apply to images. About 1 MB, so only loaded when needed.
 //   3. the still seal, when motion is reduced or neither can be loaded
 // start(video, 'small') uses a lighter copy (144 px instead of 288) for logos shown at up to 48 px.
-// One animation per visit (browser tab), shared by all pages. sessionStorage 'acnhs-seal' holds:
-//   nothing   not played yet: the homepage header, or a page with its own seal, starts it
+// start(video, size) plays each time its page opens (login, admission form, student portal, hub), independent of the header logo.
+// startHeader(video) is for the header logo: one animation per visit (browser tab), continued from page to page.
+// sessionStorage 'acnhs-seal' holds its state:
+//   nothing   not played yet: the homepage starts it
 //   '3.25'    the visitor left a page at this second: the next page continues from there ('acnhs-seal-frame' is the picture at that moment,
 //             shown while the video loads, so nothing jumps)
-//   'done'    finished: every page shows the still seal
+//   'done'    finished: every header shows the still seal
 //   'replay'  the header logo was clicked: play from the start
 // Refreshing a page also plays it from the start. js/site-chrome.js reads the same key to decide whether a header needs the player.
 // The animated image (2.) cannot be continued from the middle, so after it the next pages show the still seal.
@@ -23,10 +25,16 @@
   function set(k, value) { try { sessionStorage.setItem(k, value); } catch (e) { /* storage blocked: each page plays on its own */ } }
 
   var nav = window.performance && performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
-  if (nav && nav.type === 'reload') set(KEY, 'replay');
 
-  function start(v, size) {
-    var state = get(KEY), from = parseFloat(state) || 0, playing = false;
+  function start(v, size) { run(v, size, false); }
+  function startHeader(v) {
+    if (nav && nav.type === 'reload') set(KEY, 'replay');
+    run(v, 'small', true);
+  }
+
+  function run(v, size, header) {
+    function mark(value) { if (header) set(KEY, value); }
+    var state = header ? get(KEY) : null, from = parseFloat(state) || 0, playing = false;
     var base = 'assets/VIDEO/acnhs-seal-gold' + (size === 'small' ? '-small' : '');
     var MP4 = base + '.mp4', WEBP = base + '.webp', FIRST = base + '-first.jpg', STILL = base + '.png';
     var triedBlob = false, replaced = false, at = from ? '#t=' + from : '';   // start position inside the clip
@@ -48,9 +56,9 @@
     }
     function animatedImage() {
       if (replaced) return;
-      if (from) { set(KEY, 'done'); still(); return; }
+      if (from) { mark('done'); still(); return; }
       replaced = true;
-      set(KEY, 'done');
+      mark('done');
       var img = new Image();
       img.onload = function () { img.onload = null; replace(img, 'screen'); };
       img.onerror = function () { replaced = false; still(); };
@@ -72,8 +80,8 @@
 
     // Remember the position and the picture when the visitor leaves
     function save() {
-      if (!playing || replaced || get(KEY) === 'replay') return;
-      if (v.ended || v.currentTime >= v.duration - 0.05) { set(KEY, 'done'); return; }
+      if (!header || !playing || replaced || get(KEY) === 'replay') return;
+      if (v.ended || v.currentTime >= v.duration - 0.05) { mark('done'); return; }
       set(KEY, String(v.currentTime));
       try {
         var c = document.createElement('canvas');
@@ -84,17 +92,17 @@
     }
 
     if (state === 'done' || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { still(); return; }
-    if (!from) {   // a visitor who leaves before the first frame still gets the animation on the next page
+    if (header && !from) {   // a visitor who leaves before the first frame still gets the animation on the next page
       set(KEY, '0.01');
       try { sessionStorage.removeItem(FRAME); } catch (e) { /* ignore */ }
     }
-    v.addEventListener('playing', function () { if (!playing) { playing = true; set(KEY, String(v.currentTime)); } });
-    v.addEventListener('ended', function () { set(KEY, 'done'); });
+    v.addEventListener('playing', function () { if (!playing) { playing = true; mark(String(v.currentTime)); } });
+    v.addEventListener('ended', function () { mark('done'); });
     v.addEventListener('loadedmetadata', function () { if (from && Math.abs(v.currentTime - from) > 0.3) v.currentTime = from; });
     window.addEventListener('pagehide', save);
     // Back button to a page the browser kept in memory: follow what happened on the other pages meanwhile
     window.addEventListener('pageshow', function (e) {
-      if (!e.persisted || replaced) return;
+      if (!header || !e.persisted || replaced) return;
       var now = get(KEY);
       if (now === 'done') { still(); return; }
       if (parseFloat(now)) v.currentTime = parseFloat(now);
@@ -126,5 +134,5 @@
     seen.observe(v);
   }
 
-  window.ACNHS_SEAL = { start: start };
+  window.ACNHS_SEAL = { start: start, startHeader: startHeader };
 })();

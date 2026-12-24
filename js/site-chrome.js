@@ -654,8 +654,8 @@ function continueHeaderSeal(still) {
   still.replaceWith(video);
 
   const player = document.createElement('script');
-  player.src = 'js/seal-video.js?v=6';
-  player.onload = () => ACNHS_SEAL.start(video, 'small');
+  player.src = 'js/seal-video.js?v=7';
+  player.onload = () => ACNHS_SEAL.startHeader(video);
   player.onerror = () => video.replaceWith(still);
   document.head.appendChild(player);
 }
