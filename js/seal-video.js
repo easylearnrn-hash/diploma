@@ -1,16 +1,18 @@
-// Animated ACNHS seal: plays once and stays on its last frame. Used on login.html, admission-form.html and Student-page.html:
+// Animated ACNHS seal: plays once and stays on its last frame. Used on login.html, admission-form.html, Student-page.html,
+// hub.html (menu) and in the site header (index.html, and js/site-chrome.js for the other public pages):
 //   <video muted playsinline …></video><script src="js/seal-video.js"></script><script>ACNHS_SEAL.start(video)</script>
 // Order of preference:
 //   1. assets/VIDEO/acnhs-seal-gold.mp4  silent H.264 on black, blended with "screen" so the black disappears into the page
 //   2. assets/VIDEO/acnhs-seal-gold.webp the same clip as an animated image, where the browser refuses to autoplay any video (Safari set to
 //      "Never Auto-Play", iPhone Low Power Mode): those rules do not apply to images. About 1 MB, so only loaded when needed.
 //   3. the still seal, when motion is reduced or neither can be loaded
-// The clip is gold and white only (no navy inside). To replace it, make all four files again: .mp4, .webp, -first.jpg and .png.
+// start(video, 'small') uses a lighter copy (144 px instead of 288) for logos shown at up to 48 px.
+// It starts when the seal comes into view (the hub's menu is off screen on phones until it is opened).
+// The clip is gold and white only (no navy inside). To replace it, make all four files again in both sizes: .mp4, .webp, -first.jpg and .png.
 (function () {
-  var BASE = 'assets/VIDEO/acnhs-seal-gold';
-  var MP4 = BASE + '.mp4', WEBP = BASE + '.webp', FIRST = BASE + '-first.jpg', STILL = BASE + '.png';
-
-  function start(v) {
+  function start(v, size) {
+    var base = 'assets/VIDEO/acnhs-seal-gold' + (size === 'small' ? '-small' : '');
+    var MP4 = base + '.mp4', WEBP = base + '.webp', FIRST = base + '-first.jpg', STILL = base + '.png';
     var triedBlob = false, replaced = false;
 
     function replace(img, blend) {
@@ -62,10 +64,19 @@
     });
     v.muted = true;
     v.poster = FIRST;   // the clip's own first frame, so the place is not empty while it loads
-    v.preload = 'auto';
-    v.src = MP4;
-    play();
-    watch();
+    function begin() {
+      v.preload = 'auto';
+      v.src = MP4;
+      play();
+      watch();
+    }
+    if (!window.IntersectionObserver) { begin(); return; }
+    var seen = new IntersectionObserver(function (entries) {
+      if (!entries.some(function (e) { return e.isIntersecting; })) return;
+      seen.disconnect();
+      begin();
+    });
+    seen.observe(v);
   }
 
   window.ACNHS_SEAL = { start: start };
