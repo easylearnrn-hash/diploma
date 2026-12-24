@@ -5,10 +5,12 @@
 //   2. assets/VIDEO/acnhs-seal.webp the same clip as an animated image, where the browser refuses to autoplay any video (Safari set to
 //      "Never Auto-Play", iPhone Low Power Mode): those rules do not apply to images. About 1 MB, so only loaded when needed.
 //   3. the still seal, when motion is reduced or neither can be loaded
+// start(video, 'acnhs-seal-clear') plays the version without the navy inside (gold and white only, the page shows through).
+// A named version has its own four files: .mp4, .webp, -first.jpg and .png (still).
 (function () {
-  var MP4 = 'assets/VIDEO/acnhs-seal.mp4', WEBP = 'assets/VIDEO/acnhs-seal.webp', FIRST = 'assets/VIDEO/acnhs-seal-first.jpg';
-
-  function start(v) {
+  function start(v, version) {
+    var base = 'assets/VIDEO/' + (version || 'acnhs-seal');
+    var MP4 = base + '.mp4', WEBP = base + '.webp', FIRST = base + '-first.jpg';
     var triedBlob = false, replaced = false;
 
     function replace(img, blend) {
@@ -23,7 +25,7 @@
       if (replaced) return;
       replaced = true;
       var img = new Image();
-      img.src = window.ACNHS_LOGO_DATA_URL || 'assets/acnhs-seal.png';
+      img.src = version ? base + '.png' : window.ACNHS_LOGO_DATA_URL || 'assets/acnhs-seal.png';
       replace(img, 'normal');
     }
     function animatedImage() {
