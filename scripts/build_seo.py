@@ -38,6 +38,20 @@ ORG_ID = ORIGIN + '/#organization'
 SITE_ID = ORIGIN + '/#website'
 ORG_TYPE = ['CollegeOrUniversity', 'EducationalOrganization']
 
+# The only icon tags allowed on any page. No SVG (Google does not support it) and nothing smaller than needed:
+# one large PNG for Google and high-density screens, 32 px for browser tabs. Files come from scripts/build_favicons.py.
+ICONS = [('icon', ' type="image/png" sizes="192x192"', 'assets/favicon-192.png'),
+         ('icon', ' type="image/png" sizes="32x32"', 'assets/favicon-32.png'),
+         ('apple-touch-icon', ' sizes="180x180"', 'apple-touch-icon.png'),
+         ('manifest', '', 'site.webmanifest')]
+ICON_TAG = re.compile(r'<link\b[^>]*\brel="(?:icon|shortcut icon|apple-touch-icon(?:-precomposed)?|mask-icon|manifest)"[^>]*>', re.I)
+
+
+def icon_tags(file):
+    base = '/' if file == '404.html' else '../' * file.count('/')
+    return ['<link rel="%s"%s href="%s%s">' % (rel, attrs, base, path) for rel, attrs, path in ICONS]
+
+
 BLOCK = re.compile(r'<!-- SEO-BLOCK-v2 -->.*?<!-- /SEO-BLOCK-v2 -->', re.S)
 RELATED = re.compile(r'[ \t]*<!-- PROFILE-RELATED -->.*?<!-- /PROFILE-RELATED -->\n*', re.S)
 PAGE_IMAGES = {
@@ -120,7 +134,7 @@ def all_courses():
 
 def org_node(full):
     n = {'@type': ORG_TYPE, '@id': ORG_ID, 'name': ORG['name'], 'alternateName': ORG['alternateName'], 'url': ORIGIN + '/',
-         'logo': {'@type': 'ImageObject', '@id': ORIGIN + '/#logo', 'url': ORIGIN + '/assets/favicon-512.png', 'width': 512, 'height': 512}}
+         'logo': {'@type': 'ImageObject', '@id': ORIGIN + '/#logo', 'url': ORIGIN + '/assets/acnhs-seal.png', 'width': 640, 'height': 640}}
     if full:
         n.update({
             'description': ORG['description'], 'image': ORIGIN + '/' + PAGE_IMAGES['home'][0],
@@ -319,8 +333,7 @@ def apply_head(src, file, title, block_args):
     m = BLOCK.search(src)
     if not m:
         sys.exit(file + ': add "<!-- SEO-BLOCK-v2 --><!-- /SEO-BLOCK-v2 -->" to its <head>')
-    icons = re.findall(r'<link rel="(?:icon|shortcut icon|apple-touch-icon|manifest)"[^>]*>', m[0])
-    block = head_block(file, title, *block_args[:-1], icons=icons, person=block_args[-1])
+    block = head_block(file, title, *block_args[:-1], icons=icon_tags(file), person=block_args[-1])
     src = src[:m.start()] + block + src[m.end():]
     return re.sub(r'<title>.*?</title>', lambda _: '<title>%s</title>' % esc(title), src, count=1, flags=re.S)
 
@@ -568,6 +581,7 @@ def validate(files):
         if pg.h1 != 1: err('%d <h1> elements' % pg.h1)
         if len(pg.meta.get('robots', [])) != 1 or 'noindex' in pg.meta['robots'][0]: err('robots meta tag')
         if src.count('rel="canonical"') != 1: err('canonical link count')
+        if [t for t in ICON_TAG.findall(src) if '${' not in t] != icon_tags(f): err('icon tags differ from ICONS')
         if pg.no_alt: err('images without alt: %s' % pg.no_alt)
         blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', src, re.S)
         if len(blocks) != 1: err('%d JSON-LD blocks' % len(blocks))
@@ -648,7 +662,7 @@ def make_images():
         d.text((x, 540), 'WWW.ACNHS.AM', font=font('Inter-600', 18), fill=gold)
         im.save(path, quality=86, optimize=True, progressive=True)
 
-    seal = Image.open('assets/favicon-512.png').convert('RGBA')
+    seal = Image.open('assets/acnhs-seal.png').convert('RGBA')
     card(PAGE_IMAGES['home'][0], 'Nursing College in Yerevan, Armenia', 'BSN and ASN nursing programs taught in English', seal, True)
     def portrait(key, source):
         src = Image.open(source).convert('RGB')

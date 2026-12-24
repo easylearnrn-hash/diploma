@@ -33,6 +33,12 @@ other sites that describe them; `works` needs a DOI or URL and the complete auth
 - **Private or internal:** add `<meta name="robots" content="noindex, nofollow">`. The check fails if a page has neither.
   Do not block such pages in `robots.txt`: search engines must be able to read the tag.
 
+## Favicon
+
+`python3 scripts/build_favicons.py` makes all icon files from `assets/Logo REAL ACNHS.png`. The icon tags are defined once, in `ICONS` in
+`scripts/build_seo.py`, and the check rejects pages with other icon tags. Do not add an SVG icon (Google does not support it) or a small icon
+as the first choice: Google may then keep a low-resolution copy. `assets/acnhs-seal.png` is the website logo, not a favicon.
+
 ## Rules
 
 - Do not write "accredited" or "licensed" in metadata unless a document issued to ACNHS supports it.
