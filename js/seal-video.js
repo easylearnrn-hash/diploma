@@ -1,16 +1,16 @@
 // Animated ACNHS seal: plays once and stays on its last frame. Used on login.html, admission-form.html and Student-page.html:
 //   <video muted playsinline …></video><script src="js/seal-video.js"></script><script>ACNHS_SEAL.start(video)</script>
 // Order of preference:
-//   1. assets/VIDEO/acnhs-seal.mp4  silent H.264 on black, blended with "screen" so the black disappears into the page
-//   2. assets/VIDEO/acnhs-seal.webp the same clip as an animated image, where the browser refuses to autoplay any video (Safari set to
+//   1. assets/VIDEO/acnhs-seal-gold.mp4  silent H.264 on black, blended with "screen" so the black disappears into the page
+//   2. assets/VIDEO/acnhs-seal-gold.webp the same clip as an animated image, where the browser refuses to autoplay any video (Safari set to
 //      "Never Auto-Play", iPhone Low Power Mode): those rules do not apply to images. About 1 MB, so only loaded when needed.
 //   3. the still seal, when motion is reduced or neither can be loaded
-// start(video, 'acnhs-seal-clear') plays the version without the navy inside (gold and white only, the page shows through).
-// A named version has its own four files: .mp4, .webp, -first.jpg and .png (still).
+// The clip is gold and white only (no navy inside). To replace it, make all four files again: .mp4, .webp, -first.jpg and .png.
 (function () {
-  function start(v, version) {
-    var base = 'assets/VIDEO/' + (version || 'acnhs-seal');
-    var MP4 = base + '.mp4', WEBP = base + '.webp', FIRST = base + '-first.jpg';
+  var BASE = 'assets/VIDEO/acnhs-seal-gold';
+  var MP4 = BASE + '.mp4', WEBP = BASE + '.webp', FIRST = BASE + '-first.jpg', STILL = BASE + '.png';
+
+  function start(v) {
     var triedBlob = false, replaced = false;
 
     function replace(img, blend) {
@@ -25,7 +25,7 @@
       if (replaced) return;
       replaced = true;
       var img = new Image();
-      img.src = version ? base + '.png' : window.ACNHS_LOGO_DATA_URL || 'assets/acnhs-seal.png';
+      img.src = STILL;
       replace(img, 'normal');
     }
     function animatedImage() {
