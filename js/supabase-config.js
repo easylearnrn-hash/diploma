@@ -219,8 +219,12 @@ function acnhsSessionExpired(message) {
   location.href = 'login.html';
 }
 
+// A tab signed in as a student, applicant or viewer never uses the admin session of another tab (localStorage is shared by all tabs)
 function acnhsAdminToken() {
-  try { return sessionStorage.getItem('adminToken') || localStorage.getItem('adminToken') || ''; } catch (_) { return ''; }
+  try {
+    if (sessionStorage.getItem('isLoggedIn') === 'true' && sessionStorage.getItem('isAdmin') === 'false') return '';
+    return sessionStorage.getItem('adminToken') || localStorage.getItem('adminToken') || '';
+  } catch (_) { return ''; }
 }
 
 // Storage calls made with supabase-js: signing a private file or removing files goes through the gateway; uploads go straight to Storage
@@ -314,7 +318,7 @@ SUPABASE_CONFIG.options.global = Object.assign({}, SUPABASE_CONFIG.options.globa
       // send-email and the video-call token function decide by who is asking: attach the session tokens
       if (url.indexOf('/functions/v1/send-email') !== -1 || url.indexOf('/functions/v1/generate-livekit-token') !== -1) {
         const headers = new Headers((init && init.headers) || (typeof input !== 'string' && input && input.headers) || undefined);
-        const adminToken = stored('adminToken');
+        const adminToken = acnhsAdminToken();
         const portalToken = stored('portalToken');
         if (adminToken && !headers.has('x-admin-token')) headers.set('x-admin-token', adminToken);
         if (portalToken && !headers.has('x-portal-token')) headers.set('x-portal-token', portalToken);
