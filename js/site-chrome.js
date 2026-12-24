@@ -67,7 +67,7 @@ const ACNHS_HEADER_HTML = `
 </header>
 
 <!-- Mobile drawer -->
-<div class="mobile-drawer" id="mobileDrawer" aria-hidden="true">
+<div class="mobile-drawer" id="mobileDrawer" aria-hidden="true" inert>
   <div class="mobile-drawer-header">
     <span class="mobile-drawer-title">Menu</span>
     <button class="mobile-drawer-close" type="button" aria-label="Close menu" data-action="close-mobile-menu">✕</button>
@@ -125,14 +125,17 @@ const ACNHS_FOOTER_HTML = `
     </div>
     <div class="footer-links">
       <div class="footer-link-group">
-        <h4>Academic</h4>
+        <p class="footer-link-title">Academic</p>
+        <a href="nursing-programs.html">Nursing Programs</a>
+        <a href="international-students.html">International Students</a>
         <a href="help-handbook.html">Student Handbook</a>
         <a href="help-grading.html">Grading Policy</a>
         <a href="help-appeals.html">Appeals &amp; Remediation</a>
       </div>
       <div class="footer-link-group">
-        <h4>Institution</h4>
+        <p class="footer-link-title">Institution</p>
         <a href="about.html">About the College</a>
+        <a href="staff.html">Faculty &amp; Staff</a>
         <a href="contact.html">Contact Us</a>
         <a href="academic-catalog.html">Academic Catalog</a>
       </div>
@@ -283,14 +286,14 @@ function wireHeaderInteractions(root) {
   function openMobileDrawer() {
     const drawer = document.getElementById('mobileDrawer');
     const overlay = document.getElementById('mobileDrawerOverlay');
-    if (drawer) { drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); }
+    if (drawer) { drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); drawer.inert = false; }
     if (overlay) overlay.classList.add('open');
     document.body.style.overflow = 'hidden';
   }
   function closeMobileDrawer() {
     const drawer = document.getElementById('mobileDrawer');
     const overlay = document.getElementById('mobileDrawerOverlay');
-    if (drawer) { drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); }
+    if (drawer) { drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); drawer.inert = true; }
     if (overlay) overlay.classList.remove('open');
     document.body.style.overflow = '';
   }
