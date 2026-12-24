@@ -652,12 +652,19 @@ function continueHeaderSeal(still) {
     try { video.poster = sessionStorage.getItem('acnhs-seal-frame') || ''; } catch (e) { /* no picture saved */ }
   }
   still.replaceWith(video);
+  loadSealPlayer().then(() => ACNHS_SEAL.startHeader(video), () => video.replaceWith(still));
+}
 
-  const player = document.createElement('script');
-  player.src = 'js/seal-video.js?v=7';
-  player.onload = () => ACNHS_SEAL.startHeader(video);
-  player.onerror = () => video.replaceWith(still);
-  document.head.appendChild(player);
+let sealPlayer = null;
+function loadSealPlayer() {
+  sealPlayer = sealPlayer || new Promise((resolve, reject) => {
+    const player = document.createElement('script');
+    player.src = 'js/seal-video.js?v=8';
+    player.onload = resolve;
+    player.onerror = reject;
+    document.head.appendChild(player);
+  });
+  return sealPlayer;
 }
 
 const injectSiteChrome = once(async function injectSiteChrome() {
@@ -671,7 +678,6 @@ const injectSiteChrome = once(async function injectSiteChrome() {
     applyAcnshLogo();
   }
 
-  if (!headerMount && !footerMount) return;
 
   if (headerMount) {
     // Direct injection - No fetch needed
@@ -689,6 +695,7 @@ const injectSiteChrome = once(async function injectSiteChrome() {
     // Direct injection - No fetch needed
     footerMount.innerHTML = ACNHS_FOOTER_HTML;
   }
+  if (document.querySelector('.site-footer .footer-brand')) loadSealPlayer().then(() => ACNHS_SEAL.addFooter(), () => {});
 });
 
 if (document.readyState === 'loading') {

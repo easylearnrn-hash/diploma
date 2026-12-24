@@ -10,6 +10,8 @@
 // start(video, size) plays each time its page opens (login, admission form, student portal, hub), independent of the header logo.
 // startHeader(video) is for the header logo: one animation per visit (browser tab), continued from page to page.
 // sessionStorage 'acnhs-seal' holds its state:
+// addFooter() puts the same logo beside the college name in the page footer. It works like the header logo but has its own state
+// ('acnhs-seal-footer'): it starts on the first page where the footer is seen and waits while the footer is out of view.
 //   nothing   not played yet: the homepage starts it
 //   '3.25'    the visitor left a page at this second: the next page continues from there ('acnhs-seal-frame' is the picture at that moment,
 //             shown while the video loads, so nothing jumps)
@@ -20,21 +22,55 @@
 // It starts when the seal comes into view (the hub's menu is off screen on phones until it is opened).
 // The clip is gold and white only (no navy inside). To replace it, make all four files again in both sizes: .mp4, .webp, -first.jpg and .png.
 (function () {
-  var KEY = 'acnhs-seal', FRAME = 'acnhs-seal-frame';
   function get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
   function set(k, value) { try { sessionStorage.setItem(k, value); } catch (e) { /* storage blocked: each page plays on its own */ } }
 
   var nav = window.performance && performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
 
-  function start(v, size) { run(v, size, false); }
-  function startHeader(v) {
-    if (nav && nav.type === 'reload') set(KEY, 'replay');
-    run(v, 'small', true);
+  function start(v, size) { run(v, size, null); }
+  function startHeader(v) { resume(v, 'acnhs-seal'); }
+  function resume(v, key) {
+    if (nav && nav.type === 'reload') set(key, 'replay');
+    run(v, 'small', key);
   }
 
-  function run(v, size, header) {
-    function mark(value) { if (header) set(KEY, value); }
-    var state = header ? get(KEY) : null, from = parseFloat(state) || 0, playing = false;
+  function addFooter() {
+    var brand = document.querySelector('.site-footer .footer-brand');
+    if (!brand || brand.querySelector('.footer-logo')) return;
+    var text = document.createElement('div');
+    while (brand.firstChild) text.appendChild(brand.firstChild);
+    var link = document.createElement('a');
+    link.href = 'index.html';
+    link.className = 'footer-logo';
+    link.setAttribute('aria-label', 'ACNHS homepage');
+    // Like the header logo: opens the homepage and plays again (there and in the footer)
+    link.addEventListener('click', function (e) {
+      if (!e.metaKey && !e.ctrlKey) { set('acnhs-seal', 'replay'); set('acnhs-seal-footer', 'replay'); }
+    });
+    var v = document.createElement('video');
+    v.className = 'footer-logo-seal';
+    v.muted = v.playsInline = v.disablePictureInPicture = true;
+    v.preload = 'none';
+    v.tabIndex = -1;
+    v.setAttribute('aria-hidden', 'true');
+    v.style.cssText = 'width:48px;height:48px;object-fit:contain;mix-blend-mode:screen;pointer-events:none';
+    link.appendChild(v);
+    brand.appendChild(link);
+    brand.appendChild(text);
+    brand.classList.add('has-seal');
+    resume(v, 'acnhs-seal-footer');
+  }
+
+  // key: where the state is kept; null = plays each time the page opens
+  function run(v, size, key) {
+    var frame = key + '-frame', footer = key === 'acnhs-seal-footer';
+    function mark(value) { if (key) set(key, value); }
+    function started() {   // a visitor who leaves before the first frame still gets the animation on the next page
+      if (!key || from) return;
+      mark('0.01');
+      try { sessionStorage.removeItem(frame); } catch (e) { /* ignore */ }
+    }
+    var state = key ? get(key) : null, from = parseFloat(state) || 0, playing = false;
     var base = 'assets/VIDEO/acnhs-seal-gold' + (size === 'small' ? '-small' : '');
     var MP4 = base + '.mp4', WEBP = base + '.webp', FIRST = base + '-first.jpg', STILL = base + '.png';
     var triedBlob = false, replaced = false, at = from ? '#t=' + from : '';   // start position inside the clip
@@ -80,33 +116,30 @@
 
     // Remember the position and the picture when the visitor leaves
     function save() {
-      if (!header || !playing || replaced || get(KEY) === 'replay') return;
+      if (!key || !playing || replaced || get(key) === 'replay') return;
       if (v.ended || v.currentTime >= v.duration - 0.05) { mark('done'); return; }
-      set(KEY, String(v.currentTime));
+      mark(String(v.currentTime));
       try {
         var c = document.createElement('canvas');
         c.width = v.videoWidth; c.height = v.videoHeight;
         c.getContext('2d').drawImage(v, 0, 0);
-        set(FRAME, c.toDataURL('image/jpeg', 0.92));
-      } catch (e) { try { sessionStorage.removeItem(FRAME); } catch (x) { /* ignore */ } }
+        set(frame, c.toDataURL('image/jpeg', 0.92));
+      } catch (e) { try { sessionStorage.removeItem(frame); } catch (x) { /* ignore */ } }
     }
 
     if (state === 'done' || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { still(); return; }
-    if (header && !from) {   // a visitor who leaves before the first frame still gets the animation on the next page
-      set(KEY, '0.01');
-      try { sessionStorage.removeItem(FRAME); } catch (e) { /* ignore */ }
-    }
+    if (!footer) started();
     v.addEventListener('playing', function () { if (!playing) { playing = true; mark(String(v.currentTime)); } });
     v.addEventListener('ended', function () { mark('done'); });
     v.addEventListener('loadedmetadata', function () { if (from && Math.abs(v.currentTime - from) > 0.3) v.currentTime = from; });
     window.addEventListener('pagehide', save);
     // Back button to a page the browser kept in memory: follow what happened on the other pages meanwhile
     window.addEventListener('pageshow', function (e) {
-      if (!header || !e.persisted || replaced) return;
-      var now = get(KEY);
+      if (!key || !e.persisted || replaced) return;
+      var now = get(key);
       if (now === 'done') { still(); return; }
       if (parseFloat(now)) v.currentTime = parseFloat(now);
-      play();
+      if (!footer) play();   // the footer continues when it is in view
     });
     // Some viewers (VS Code's built-in browser on local files) cannot stream a video file; load it whole instead
     v.addEventListener('error', function () {
@@ -118,21 +151,31 @@
         .catch(animatedImage);
     });
     v.muted = true;
-    v.poster = (from && get(FRAME)) || FIRST;   // the picture where it continues, so the place is not empty while it loads
+    v.poster = (from && get(frame)) || FIRST;   // the picture where it continues, so the place is not empty while it loads
     function begin() {
+      if (footer) started();
       v.preload = 'auto';
       v.src = MP4 + at;
       play();
       watch();
     }
     if (!window.IntersectionObserver) { begin(); return; }
+    var begun = false;
     var seen = new IntersectionObserver(function (entries) {
-      if (!entries.some(function (e) { return e.isIntersecting; })) return;
-      seen.disconnect();
+      var visible = entries[entries.length - 1].isIntersecting;
+      if (footer && begun) {
+        if (v.ended || replaced) seen.disconnect();
+        else if (visible) { v.currentTime = v.currentTime; play(); }   // Safari's engine may lose the position without this
+        else v.pause();
+        return;
+      }
+      if (!visible) return;
+      begun = true;
+      if (!footer) seen.disconnect();
       begin();
-    });
+    }, { threshold: footer ? 0.6 : 0 });
     seen.observe(v);
   }
 
-  window.ACNHS_SEAL = { start: start, startHeader: startHeader };
+  window.ACNHS_SEAL = { start: start, startHeader: startHeader, addFooter: addFooter };
 })();
