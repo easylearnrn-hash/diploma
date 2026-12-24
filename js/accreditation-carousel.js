@@ -329,6 +329,7 @@
   var WORD_PATTERN     = /\baccredit\w*/gi;
   var SKIP_TAGS        = {SCRIPT:1,STYLE:1,NOSCRIPT:1,TEXTAREA:1,INPUT:1,A:1,BUTTON:1,SELECT:1,OPTION:1};
 
+  // Text inside [data-no-certificates] stays plain, e.g. an answer saying that an accreditation is not held
   function attachTriggers() {
     /* 1. Whole .accreditation-cell if it mentions Ministry */
     document.querySelectorAll('.accreditation-cell').forEach(function(cell) {
@@ -340,7 +341,7 @@
 
     /* 2. Paragraphs / headings containing Ministry/accreditation sentences */
     document.querySelectorAll('p, h2, h3, h4, li, td').forEach(function(el) {
-      if (el.closest('.accred-clickable')) return;
+      if (el.closest('.accred-clickable, [data-no-certificates]')) return;
       if (SENTENCE_PATTERN.test(el.textContent)) {
         el.classList.add('accred-clickable');
         el.addEventListener('click', function(e) { e.stopPropagation(); openCarousel(); });
@@ -353,7 +354,7 @@
     var n;
     while ((n = walker.nextNode())) {
       if (SKIP_TAGS[n.parentElement && n.parentElement.tagName]) continue;
-      if (n.parentElement && n.parentElement.closest('.accred-clickable')) continue;
+      if (n.parentElement && n.parentElement.closest('.accred-clickable, [data-no-certificates]')) continue;
       if (n.parentElement && n.parentElement.closest('#accred-overlay')) continue;
       WORD_PATTERN.lastIndex = 0;
       if (WORD_PATTERN.test(n.textContent)) nodes.push(n);
