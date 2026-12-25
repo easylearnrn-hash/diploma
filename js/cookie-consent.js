@@ -40,37 +40,10 @@ const CookieConsent = {
   applyPreferences: function() {
     const prefs = this.getPreferences();
     
-    // Analytics cookies (Google Analytics)
-    if (prefs.analytics) {
-      this.enableAnalytics();
-    } else {
-      this.disableAnalytics();
-    }
-    
-    // Trigger custom event for other scripts
+    // Google Analytics listens for this (js/google-analytics.js) and starts only when analytics cookies are accepted
     window.dispatchEvent(new CustomEvent('cookieConsentUpdated', {
       detail: prefs
     }));
-  },
-  
-  // Enable Google Analytics
-  enableAnalytics: function() {
-    if (typeof gtag !== 'undefined') {
-      gtag('consent', 'update', {
-        'analytics_storage': 'granted'
-      });
-      console.log('Analytics cookies enabled');
-    }
-  },
-  
-  // Disable Google Analytics
-  disableAnalytics: function() {
-    if (typeof gtag !== 'undefined') {
-      gtag('consent', 'update', {
-        'analytics_storage': 'denied'
-      });
-      console.log('Analytics cookies disabled');
-    }
   },
   
   // Accept all cookies

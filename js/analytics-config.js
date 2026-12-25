@@ -1,13 +1,7 @@
 /**
- * ACNHS Analytics Configuration
- * Google Analytics 4 + Custom Event Tracking
- * 
- * SETUP INSTRUCTIONS:
- * 1. Replace 'G-XXXXXXXXXX' with your actual GA4 Measurement ID
- * 2. Create GA4 property at: https://analytics.google.com/
- * 3. Add this measurement ID to all HTML pages
- * 4. Enable IP anonymization (already configured below)
- * 5. Set up custom reports in GA4 dashboard
+ * Extra events for Google Analytics (scroll depth, time on page, clicks). Google is loaded by js/google-analytics.js, and only after the
+ * visitor has accepted analytics cookies; until then these calls do nothing. The numbers in admin-analytics.html do not come from
+ * Google but from the college's own counter (js/site-visits.js).
  */
 
 const ACNHS_ANALYTICS = {
@@ -97,7 +91,7 @@ const ACNHS_ANALYTICS = {
   
   // Track user engagement (time on page)
   trackEngagement: function(timeSpent, scrollDepth) {
-    this.trackEvent('user_engagement', {
+    this.trackEvent('time_on_page', {
       time_spent_seconds: timeSpent,
       scroll_depth_percent: scrollDepth
     });
@@ -129,14 +123,6 @@ const ACNHS_ANALYTICS = {
   // Initialize analytics tracking
   init: function() {
     console.log('ACNHS Analytics initialized');
-    
-    // Track initial page load
-    this.trackPageView({
-      referrer: document.referrer,
-      user_agent: navigator.userAgent,
-      screen_resolution: `${screen.width}x${screen.height}`,
-      viewport: `${window.innerWidth}x${window.innerHeight}`
-    });
     
     // Track scroll depth
     this.initScrollTracking();
@@ -204,12 +190,6 @@ const ACNHS_ANALYTICS = {
         const { timeSpent, scrollPercent } = getEngagementSnapshot();
         this.trackEngagement(timeSpent, scrollPercent);
       }
-    });
-
-    // Track engagement on page unload
-    window.addEventListener('beforeunload', () => {
-      const { timeSpent, scrollPercent } = getEngagementSnapshot();
-      this.trackEngagement(timeSpent, scrollPercent);
     });
   },
   
