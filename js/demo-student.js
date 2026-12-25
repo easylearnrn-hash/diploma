@@ -303,6 +303,7 @@
     control_number: 'ACNHS-CTRL-9000001',
     reference_number: 'ACNHS-ADM-DEMO-9000001',
     document_id: 'ACNHS-DOC-9000001',
+    questionnaire_invited_at: ts(addDays(ENROLLED, -10)),
     program: 'Bachelor of Science in Nursing (BSN)',
     start_term: termLabel(T2),
     submission_date: ts(addDays(ENROLLED, -45)),
@@ -562,6 +563,13 @@
         // Real records in public.transcripts (student ACNHS-9000001), so scanning the demo transcript's QR verifies
         return respond({ ok: true, demo: true, issueDate: DEMO_TRANSCRIPT.issueDate, codes: DEMO_TRANSCRIPT.codes, fingerprints: DEMO_TRANSCRIPT.fingerprints });
       }
+      // The enrollment questionnaire (final-form.html) works with the demo application only; no session token is issued
+      if (req.action === 'applicant-open' && req.form === 'questionnaire') {
+        if (req.control !== application.control_number || req.dateOfBirth !== application.date_of_birth) {
+          return respond({ ok: false, code: 'not_found', error: 'No application matches this control number and date of birth.' }, 404);
+        }
+        return respond({ ok: true, demo: true, application: { id: application.id, control_number: application.control_number, applicant_name: application.applicant_name } });
+      }
     }
     if (name === 'create-payment-intent') return respond({ error: 'Payments are disabled in the demo account. No charge was made.' }, 403);
     return respond({ ok: false, error: DISABLED }, 403);
@@ -629,6 +637,7 @@
 
   root.ACNHS_DEMO = {
     active: active,
+    application: { control: application.control_number, dateOfBirth: application.date_of_birth },
     startSession: startSession,
     handle: handle,
     rpc: RPC,

@@ -242,6 +242,7 @@
             <input type="date" id="verifyDob" autocomplete="bday">
             <p class="hint">To confirm that this is your application.</p>
           </div>
+          <p class="note field is-full" id="demoNote" hidden><strong>Demo account.</strong> The details are filled in for you. You can try the whole form: nothing is saved and no email is sent.</p>
           <p class="note field is-full"><strong>Dates must be exact.</strong> Even one day of difference can affect your eligibility and your records.</p>
           <details class="field is-full">
             <summary>Why we ask for this information</summary>
@@ -436,6 +437,9 @@
     const STEPS = ['Your application', 'About you', 'Education', 'Time in Armenia', 'Emergency contact', 'Check and sign'];
     const LAST_STEP = STEPS.length;
     const CONTROL_PATTERN = /^ACN-\d{4}-\d{6}$/;
+    // test@acnhs.am: requests are answered in the browser by js/demo-student.js, never by the real database
+    const demo = acnhsDemoActive() && window.ACNHS_DEMO ? window.ACNHS_DEMO.application : null;
+    const isControlNumber = value => CONTROL_PATTERN.test(value) || Boolean(demo) && value === demo.control;
     const APPLICANT_SESSION_MS = 110 * 60 * 1000;   // server sessions last 2 hours; renew a little early
     const DRAFT_KEY = 'questionnaireDraft';         // this tab only, removed when the form is sent
     const DRAFT_FIELDS = ['fullName', 'dateOfBirth', 'hsGradDate', 'armenianInstitution', 'applicationDate', 'graduationDate', 'departureDate',
@@ -482,7 +486,7 @@
     // ----- applicant session: the server opens one application for control number + date of birth (js/portal-auth.js) -----
     function hasApplicantSession(control) {
       try {
-        return Boolean(control) && Boolean(sessionStorage.getItem('portalToken')) &&
+        return Boolean(control) && Boolean(demo || sessionStorage.getItem('portalToken')) &&
           sessionStorage.getItem('applicantControl') === control &&
           Number(sessionStorage.getItem('applicantSessionExpires') || 0) > Date.now();
       } catch (_) { return false; }
@@ -682,7 +686,7 @@
       const beforeBirth = { after: born, afterMessage: 'This date is before you were born.' };
 
       if (number === 1) {
-        add($('controlNumber'), CONTROL_PATTERN.test(valueOf('controlNumber')) ? '' : 'Please write it like this: ACN-2026-123456');
+        add($('controlNumber'), isControlNumber(valueOf('controlNumber')) ? '' : 'Please write it like this: ACN-2026-123456');
         if (!hasApplicantSession(valueOf('controlNumber'))) pastDate($('verifyDob'), 'Please choose your date of birth.');
       }
       if (number === 2) {
@@ -1004,12 +1008,18 @@ ${sections.map(section => `<h2 style="margin:22px 0 6px;font-family:Georgia,seri
         try { control = sessionStorage.getItem('applicantControl') || ''; } catch (_) { /* storage blocked */ }
         if (!hasApplicantSession(control)) control = '';
       }
+      if (demo) {
+        $('demoNote').hidden = false;
+        control = demo.control;
+        $('verifyDob').value = demo.dateOfBirth;
+        $('verifyDob').dispatchEvent(new Event('refresh'));
+      }
       $('controlNumber').value = control;
       history.replaceState({ step: 1 }, '');
       showStep(1, { fromHistory: true });
-      if (CONTROL_PATTERN.test(control)) {
+      if (isControlNumber(control)) {
         if (hasApplicantSession(control)) findApplication();
-        else $('verifyDob').focus({ preventScroll: true });
+        else if (!demo) $('verifyDob').focus({ preventScroll: true });
       }
     })();
   </script>
