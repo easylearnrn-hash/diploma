@@ -38,6 +38,7 @@
   // Define page permissions
   const pagePermissions = {
     'admin-applications.html': 'view_applications',
+    'admin-students.html': 'view_applications',
     'email-system.html': 'send_emails',
     'admin-users.html': 'manage_users',
     'help-grading.html': 'view_reports',

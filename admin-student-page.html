@@ -1675,6 +1675,8 @@
       // Remove all non-digit characters
       const digits = phone.replace(/\D/g, '');
       if (digits.length === 0) return '—';
+      if (digits.length === 11 && digits.startsWith('374')) return `+374 ${digits.slice(3, 5)} ${digits.slice(5)}`;
+      if (String(phone).trim().startsWith('+') && !digits.startsWith('1')) return String(phone).trim();
       
       // Format as +1 XXX XXX XX XX
       if (digits.length >= 10) {
@@ -1706,7 +1708,7 @@
       const courseCode = entry.course_code || entry.courseCode || entry.code || entry.course || entry.subject || '';
       const courseName = entry.course_name || entry.courseName || entry.name || entry.title || courseCode || 'Course';
       const creditsRaw = entry.credits ?? entry.credit_hours ?? entry.creditHours ?? entry.units ?? entry.credit ?? 0;
-      const gradeValue = (entry.grade || entry.letter_grade || entry.letterGrade || entry.score || '').toString().trim().toUpperCase();
+      const gradeValue = (entry.letter_grade || entry.grade || entry.letterGrade || entry.score || '').toString().trim().toUpperCase();
       const gradePointsRaw = entry.grade_points ?? entry.gradePoints ?? entry.points ?? null;
       const normalizedPoints = Number(gradePointsRaw);
       const computedPoints = Number.isFinite(normalizedPoints) ? normalizedPoints : (letterToPoints(gradeValue) ?? 0);
@@ -1846,6 +1848,8 @@
           loadEmails(student),
           loadApplication(student.application_id)
         ]);
+        const tab = new URLSearchParams(window.location.search).get('tab');
+        if (tab) document.querySelector(`.tab-btn[onclick="switchTab('${CSS.escape(tab)}')"]`)?.click();
       } catch (error) {
         console.error('Error loading student:', error);
         showCustomAlert('Failed to load student data', 'error');
@@ -1856,7 +1860,10 @@
       // Header
       document.getElementById('studentName').textContent = student.full_name || 'Unknown Student';
       document.getElementById('studentId').textContent = student.student_id || 'N/A';
-      document.getElementById('statusText').textContent = deriveStatus(student).toUpperCase();
+      const status = deriveStatus(student);
+      document.getElementById('statusText').textContent = status.toUpperCase();
+      const statusTone = { withdrawn: '#fca5a5', inactive: '#fcd34d' }[status];
+      if (statusTone) Object.assign(document.getElementById('statusText').parentElement.style, { color: statusTone, borderColor: `${statusTone}66`, background: `${statusTone}1f` });
       document.getElementById('programText').textContent = student.program || 'N/A';
       
       // Initials for avatar
@@ -1866,7 +1873,7 @@
       hydrateOverviewDetails({ student });
 
       // GPA
-      document.getElementById('gpaValue').textContent = (student.current_gpa || 0).toFixed(2);
+      document.getElementById('gpaValue').textContent = '—';
       
       // Invoice URL (if exists)
       if (student.invoice_url) {
@@ -1897,7 +1904,7 @@
     const EDITABLE_FIELDS = {
       // field_id: { studentTable: 'column_name', applicationsTable: 'column_name', type: 'text|select|date' }
       fullName: { student: 'full_name', application: 'applicant_name', type: 'text' },
-      dob: { student: 'date_of_birth', application: null, type: 'date' },
+      dob: { student: 'date_of_birth', application: 'date_of_birth', type: 'date' },
       gender: { student: 'gender', application: null, type: 'text' },
       nationality: { student: 'nationality', application: null, type: 'text' },
       email: { student: 'email', application: 'email', type: 'email' },
@@ -1974,11 +1981,13 @@
         const select = document.createElement('select');
   select.style.cssText = 'width:100%; padding:6px; background:#04111f; color:#f0ece3; border:1.5px solid rgba(201,168,76,0.5); border-radius:6px; font-size:13px; cursor:pointer;';
         
-        config.options.forEach(opt => {
+        const term = value => /(spring|summer|fall|winter)\D*(\d{4})/i.exec(value || '')?.slice(1).join(' ').toLowerCase();
+        const isListed = config.options.some(opt => opt === currentValue || (term(opt) && term(opt) === term(currentValue)));
+        (isListed || !currentValue ? config.options : [currentValue, ...config.options]).forEach(opt => {
           const option = document.createElement('option');
           option.value = opt;
           option.textContent = opt.replace('Semester ', '').replace('Associate Degree in Nursing (ADN)', 'ADN').replace('Bachelor of Science in Nursing (BSN)', 'BSN');
-          if (currentValue.includes(opt) || opt.includes(currentValue)) {
+          if (currentValue && (opt === currentValue || (term(opt) && term(opt) === term(currentValue)))) {
             option.selected = true;
           }
           select.appendChild(option);
@@ -2012,7 +2021,8 @@
       } else {
         const input = document.createElement('input');
         input.type = config.type;
-        input.value = currentValue;
+        // A date field only takes 2004-07-14: with the written date it would be empty, and leaving it would erase the date
+        input.value = config.type === 'date' ? currentStudent?.[config.student] || '' : currentValue;
   input.style.cssText = 'width:100%; padding:6px; background:#04111f; color:#f0ece3; border:1.5px solid rgba(201,168,76,0.5); border-radius:6px; font-size:13px;';
         
         el.textContent = '';
@@ -2077,7 +2087,8 @@
       const trimmedNew = (newValue || '').trim();
       const trimmedOriginal = (originalValue || '').trim();
       
-      if (trimmedNew === trimmedOriginal || (trimmedNew === '' && trimmedOriginal === '—')) {
+      const isSameDate = config.type === 'date' && (!trimmedNew || trimmedNew === (currentStudent[config.student] || ''));
+      if (trimmedNew === trimmedOriginal || isSameDate || (trimmedNew === '' && trimmedOriginal === '—')) {
         cancelEdit(fieldId, originalValue, el);
         return;
       }
@@ -2105,7 +2116,8 @@
         }
         
         // Update applications table if field exists there
-        if (config.application && currentStudent.application_id) {
+        // (a campus address belongs to the student record only; the application keeps the personal one)
+        if (config.application && currentStudent.application_id && !(fieldId === 'email' && /@acnhs\.am$/i.test(trimmedNew))) {
           const appUpdates = {
             [config.application]: trimmedNew || null
           };
@@ -2133,6 +2145,8 @@
         // Format phone numbers for display
         if (fieldId === 'phone' || fieldId === 'emergencyPhone') {
           el.textContent = formatPhoneNumber(trimmedNew);
+        } else if (config.type === 'date') {
+          el.textContent = longDate(trimmedNew);
         } else {
           el.textContent = trimmedNew || '—';
         }
@@ -2162,6 +2176,10 @@
       return value;
     }
 
+    function longDate(iso) {
+      return new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+    }
+
     function hydrateOverviewDetails({ student = currentStudent, application = currentApplication } = {}) {
       if (!student && !application) return;
       const payload = application?.payload || {};
@@ -2172,7 +2190,7 @@
       const program = student?.program || application?.program || payload.programChoice;
 
       setOverviewValue('fullName', student?.full_name || payload.applicantName || '—');
-      setOverviewValue('dob', dobInfo.display && dobInfo.display !== 'N/A' ? dobInfo.display : (student?.date_of_birth || payload.dob || '—'));
+      setOverviewValue('dob', /^\d{4}-\d{2}-\d{2}$/.test(student?.date_of_birth || '') ? longDate(student.date_of_birth) : dobInfo.display && dobInfo.display !== 'N/A' ? dobInfo.display : (student?.date_of_birth || payload.dob || '—'));
       setOverviewValue('gender', student?.gender || payload.gender || metadata?.gender || '—');
       setOverviewValue('nationality', student?.nationality || payload.nationality || metadata?.nationality || '—');
       setOverviewValue('armenianCitizen', formatYesNo(payload.armenianCitizen ?? student?.armenian_citizen ?? metadata?.armenianCitizen));
@@ -2189,7 +2207,7 @@
       setOverviewValue('startTerm', startTerm || '—');
       setOverviewValue('expectedGrad', student?.expected_graduation || payload.expectedGraduation || '—');
       setOverviewValue('credits', student?.total_credits_earned ?? payload.creditsEarned ?? '0');
-      setOverviewValue('finalExamDate', student?.final_exam_date ? new Date(student.final_exam_date).toLocaleDateString('en-US', { year:'numeric', month:'long', day:'numeric' }) : 'Set Date');
+      setOverviewValue('finalExamDate', student?.final_exam_date ? new Date(`${student.final_exam_date}T00:00:00`).toLocaleDateString('en-US', { year:'numeric', month:'long', day:'numeric' }) : 'Set Date');
       setOverviewValue('emergencyName', student?.emergency_contact_name || payload.emergencyName || '—');
       setOverviewValue('emergencyRelation', student?.emergency_contact_relation || payload.emergencyRelation || '—');
       setOverviewValue('emergencyPhone', formatPhoneNumber(student?.emergency_contact_phone || payload.emergencyPhone));
@@ -2655,47 +2673,51 @@
             <td>${courseName}</td>
             <td>${credits}</td>
             <td>${gradeCell}</td>
-            <td>${gradePoints.toFixed(2)}</td>
+            <td>${isGradeInProgress(grade) ? '—' : gradePoints.toFixed(2)}</td>
             <td>${term}</td>
           </tr>
         `;
       }).join('');
     }
 
+    // The transcript's rule (js/transcript-pages.js, portal-auth): courses in progress (IP or no letter yet) do not count,
+    // approved transfer credit does. Computed once both lists are loaded.
+    const gpaSource = { grades: null, transfers: null, isComplete: true };
+
+    function isGradeInProgress(grade) {
+      return ['', 'IP', 'IN PROGRESS'].includes(String(grade.letter_grade || grade.grade || '').trim().toUpperCase());
+    }
+
     function calculateGPA(grades) {
-      const list = Array.isArray(grades) ? grades : [];
-      if (list.length === 0) {
-        document.getElementById('gpaValue').textContent = '0.00';
-        return;
-      }
+      gpaSource.grades = Array.isArray(grades) ? grades : [];
+      updateGPA();
+    }
 
-      let totalPoints = 0;
-      let totalCredits = 0;
-
-      list.forEach(grade => {
-        const creditsRaw = Number(grade.credits ?? grade.credit_hours ?? grade.units);
-        const normalizedCredits = Number.isFinite(creditsRaw) ? creditsRaw : 0;
-        const pointsRaw = Number(grade.grade_points);
-        const normalizedPoints = Number.isFinite(pointsRaw) ? pointsRaw : (letterToPoints(grade.grade) ?? 0);
-
-        if (normalizedCredits > 0) {
-          totalPoints += normalizedPoints * normalizedCredits;
-          totalCredits += normalizedCredits;
-        }
+    function updateGPA() {
+      if (!gpaSource.grades || !gpaSource.transfers) return;
+      const counted = [
+        ...gpaSource.grades.filter(grade => !isGradeInProgress(grade)),
+        ...gpaSource.transfers.filter(credit => credit.status === 'approved')
+      ];
+      let points = 0;
+      let credits = 0;
+      counted.forEach(entry => {
+        const value = Number(entry.credits ?? entry.credit_hours ?? entry.units) || 0;
+        points += value * (Number(entry.grade_points) || 0);
+        credits += value;
       });
+      const gpa = credits ? points / credits : null;
+      document.getElementById('gpaValue').textContent = gpa === null ? '—' : gpa.toFixed(2);
+      if (gpa === null || !gpaSource.isComplete || gradeDataSource !== 'table' || !currentStudent) return;
 
-      const gpa = totalCredits > 0 ? totalPoints / totalCredits : 0;
-      document.getElementById('gpaValue').textContent = gpa.toFixed(2);
-      
-      // Also update the student's GPA in the database
-      if (currentStudent && gpa > 0 && gradeDataSource === 'table') {
-        sbClient
-          .from(studentTableName)
-          .update({ current_gpa: gpa, total_credits_earned: totalCredits })
-          .eq('id', currentStudent.id)
-          .then(() => console.log('GPA updated successfully'))
-          .catch(err => console.warn('Failed to update GPA:', err));
-      }
+      setOverviewValue('credits', credits);
+      const isSaved = Math.abs((Number(currentStudent.current_gpa) || 0) - gpa) < 0.005 && Number(currentStudent.total_credits_earned) === Math.round(credits);
+      if (isSaved) return;
+      sbClient
+        .from(studentTableName)
+        .update({ current_gpa: Number(gpa.toFixed(2)), total_credits_earned: Math.round(credits) })
+        .eq('id', currentStudent.id)
+        .then(({ error }) => { if (error) console.warn('Failed to update GPA:', error); });
     }
 
     async function loadEmails(student) {
@@ -3895,7 +3917,12 @@
           .from(studentTableName)
           .update(updates)
           .eq('id', currentStudent.id)
-          .then(() => {
+          .then(({ error }) => {
+            if (error) {
+              console.error('Student not withdrawn:', error);
+              showCustomAlert('The student was not withdrawn. Please try again.', 'error');
+              return;
+            }
             showCustomAlert('Student withdrawn successfully', 'success');
             safePostMessage('reloadStudents');
           });
@@ -5034,6 +5061,8 @@
       
       if (!studentIdText) {
         console.error('❌ No student_id found on currentStudent object');
+        gpaSource.transfers = [];
+        updateGPA();
         return;
       }
       
@@ -5051,11 +5080,17 @@
         
         if (error) {
           console.error('❌ Error loading transfer credits:', error);
+          gpaSource.transfers = [];
+          gpaSource.isComplete = false;
+          updateGPA();
           return;
         }
         
         console.log(`✅ Found ${data?.length || 0} transfer credits`);
         renderTransferCredits(data || []);
+        gpaSource.transfers = data || [];
+        gpaSource.isComplete = true;
+        updateGPA();
       } catch (err) {
         console.error('💥 Failed to load transfer credits:', err);
       }
