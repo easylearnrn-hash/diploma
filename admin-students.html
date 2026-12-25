@@ -169,6 +169,9 @@
     .tabs button:hover { color: #fff; }
     .tabs button[aria-current] { color: var(--gold-light); border-color: var(--gold); }
     .tabs button:focus-visible { outline-offset: -3px; }
+    #pageWindow .window-top { padding: 10px 16px 10px 28px; }
+    #pageWindow h2 { margin-right: auto; font-family: 'Playfair Display', Georgia, serif; font-size: 22px; color: #fff; }
+    #pageWindow iframe { flex: 1; width: 100%; border: 0; background: #0a1529; }
     #applicationWindow { padding: 0; background: none; }
     #applicationWindow.is-waiting { background: rgba(2,6,23,0.6); }
     #applicationWindow iframe { display: block; width: 100%; height: 100%; border: 0; }
@@ -355,6 +358,13 @@
   <!-- The full record (documents, grades, letters, emails, settings) is its own page -->
   <div class="window" id="recordWindow" hidden><iframe title="Full student record"></iframe></div>
   <!-- The application window of admin-applications.html, over the student -->
+  <!-- The ID card or an invoice. A new browser tab would not have this tab's sign-in, so these pages open here -->
+  <div class="window" id="pageWindow" hidden>
+    <div class="window-card" role="dialog" aria-modal="true" aria-labelledby="pageTitle" tabindex="-1">
+      <div class="window-top window-bar"><h2 id="pageTitle"></h2><button type="button" class="icon-button" data-close aria-label="Close"><svg class="icon"><use href="#aw-close"/></svg></button></div>
+      <iframe title=""></iframe>
+    </div>
+  </div>
   <div class="window" id="applicationWindow" hidden><iframe title="Application"></iframe></div>
 
   <script src="js/supabase.min.js"></script>
@@ -678,7 +688,7 @@
     const copyable = value => value ? `${esc(value)}<button type="button" class="copy" data-copy="${esc(value)}" aria-label="Copy ${esc(value)}">${icon('copy')}</button>` : '';
     const mail = value => value ? `<a href="mailto:${esc(value)}">${esc(value)}</a>` : '';
     const card = (name, title, content, action = '') => `<section class="card"><h3>${icon(name)}${title}${action}</h3>${content}</section>`;
-    const openLink = (href, label) => `<a class="link" href="${esc(href)}">${label}</a>`;
+    const openLink = (href, label, popup = '') => `<a class="link"${popup ? ` data-page="${popup}"` : ''} href="${esc(href)}">${label}</a>`;
     const current = () => students.find(entry => entry.id === openId);
 
     function openStudent(id) {
@@ -706,7 +716,7 @@
         <button type="button" class="button is-main" data-edit>${icon('edit')}Edit</button>
         ${email ? `<a class="button" href="email-system.html?to=${encodeURIComponent(email)}&name=${encodeURIComponent(entry.name)}">${icon('mail')}Email</a>` : ''}
         ${entry.applicationId ? `<a class="button" data-application href="admin-applications.html?id=${encodeURIComponent(entry.applicationId)}">${icon('list')}Application</a>` : ''}
-        ${entry.code ? `<a class="button" target="_blank" rel="noopener" href="student-card.html?studentId=${encodeURIComponent(entry.code)}${entry.applicationId ? `&app=${encodeURIComponent(entry.applicationId)}` : ''}">${icon('id')}ID card</a>` : ''}`;
+        ${entry.code ? `<a class="button" data-page="Student ID card" href="student-card.html?studentId=${encodeURIComponent(entry.code)}${entry.applicationId ? `&app=${encodeURIComponent(entry.applicationId)}` : ''}">${icon('id')}ID card</a>` : ''}`;
       if ($('studentPhoto').dataset.id !== entry.id) { $('studentPhoto').textContent = initials(entry.name); $('studentPhoto').dataset.id = ''; }
 
       const fact = (label, value, note, tone = '') => `<div class="fact"><span>${label}</span><strong${tone ? ` class="tone" data-tone="${tone}"` : ''}>${value}</strong><small>${note}</small></div>`;
@@ -744,7 +754,7 @@
         : `<p>${failed.includes('Attendance') ? 'Attendance is not available right now.' : 'No attendance is recorded yet.'}</p>`;
 
       const payments = finance.invoices.length ? finance.invoices.map(invoice => `
-        <ul class="items"><li><div>${openLink(`invoice-view.html?id=${encodeURIComponent(invoice.number)}`, `Invoice ${esc(invoice.number)}`)}<small>${esc([invoice.date && showDate(invoice.date), invoice.receipts && plural(invoice.receipts, 'receipt')].filter(Boolean).join(' · '))}</small></div>${badge(invoice.isCancelled ? ['Cancelled', ''] : invoice.left > 0 ? [`${money(invoice.left)} left`, 'wait'] : ['Paid', 'good'])}</li>
+        <ul class="items"><li><div>${openLink(`invoice-view.html?id=${encodeURIComponent(invoice.number)}`, `Invoice ${esc(invoice.number)}`, 'Invoice')}<small>${esc([invoice.date && showDate(invoice.date), invoice.receipts && plural(invoice.receipts, 'receipt')].filter(Boolean).join(' · '))}</small></div>${badge(invoice.isCancelled ? ['Cancelled', ''] : invoice.left > 0 ? [`${money(invoice.left)} left`, 'wait'] : ['Paid', 'good'])}</li>
         ${invoice.open.map(item => `<li><span>${esc(item.label)}</span><span>${money(item.left)} unpaid</span></li>`).join('')}</ul>
         ${invoice.hasNew ? '<p class="hint">The student uploaded a receipt that has not been opened yet.</p>' : ''}`).join('')
         : `<p>${failed.includes('Invoices') ? 'Invoices are not available right now.' : 'This student has no invoice.'}</p>`;
@@ -866,7 +876,7 @@
     }
 
     // ----- windows -----
-    const WINDOWS = ['applicationWindow', 'recordWindow', 'editWindow', 'studentWindow'];   // the topmost first
+    const WINDOWS = ['pageWindow', 'applicationWindow', 'recordWindow', 'editWindow', 'studentWindow'];   // the topmost first
     const returnFocus = {};
     function openWindow(id) {
       if ($(id).hidden) returnFocus[id] = document.activeElement;
@@ -878,6 +888,7 @@
       if ($(id).hidden) return;
       $(id).hidden = true;
       if (id === 'studentWindow') openId = null;
+      if (id === 'pageWindow') $(id).querySelector('iframe').contentWindow.location.replace('about:blank');
       if (id === 'recordWindow' && record.isChanged) { record.isChanged = false; load(); }
       document.body.classList.toggle('has-window', WINDOWS.some(name => !$(name).hidden));
       const back = returnFocus[id];
@@ -936,6 +947,13 @@
       if (!$('recordWindow').hidden) recordFrame.contentWindow.postMessage({ action: 'reload' }, location.protocol === 'file:' ? '*' : location.origin);
       else { record.id = null; prepareRecord(); }
     }
+    function openPage(address, title) {
+      if (!/^(student-card|invoice-view)\.html\?/.test(address)) return;
+      $('pageTitle').textContent = title;
+      $('pageWindow').querySelector('iframe').title = title;
+      $('pageWindow').querySelector('iframe').contentWindow.location.replace(new URL(address, location.href).href);
+      openWindow('pageWindow');
+    }
     function showRecordTab() {
       if (!record.tab) return;
       recordFrame.contentWindow.postMessage({ action: 'show', tab: record.tab }, location.protocol === 'file:' ? '*' : location.origin);
@@ -982,6 +1000,8 @@
       const record = event.target.closest('[data-record]'), copy = event.target.closest('[data-copy]');
       if (record) openRecord(record.dataset.record);
       if (event.target.closest('[data-edit]')) openEdit();
+      const page = event.target.closest('[data-page]');
+      if (page && !event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); openPage(page.getAttribute('href'), page.dataset.page); }
       // Ctrl, Cmd or the middle button still open the Applications page in a new tab
       if (event.target.closest('[data-application]') && !event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); openApplication(); }
       if (copy) navigator.clipboard.writeText(copy.dataset.copy).then(() => toast('Copied.'), () => toast('Could not copy.', true));
@@ -1008,8 +1028,10 @@
         else if (event.data?.action === 'applicationClosed') applicationClosed(event.data);
         return;
       }
+      if (event.source === $('pageWindow').querySelector('iframe').contentWindow && event.data === 'closePage') closeWindow('pageWindow');
       if (event.source !== recordFrame.contentWindow) return;
       if (event.data === 'openApplication') openApplication();
+      if (event.data?.action === 'openPage') openPage(String(event.data.address), String(event.data.title));
       if (event.data === 'recordReady') { prepareApplication(); record.isReady = true; if (!$('recordWindow').hidden) showRecordTab(); }
       if (event.data === 'recordChanged') record.isChanged = true;
       if (event.data === 'closeStudentModal') { closeWindow('recordWindow'); closeWindow('studentWindow'); }

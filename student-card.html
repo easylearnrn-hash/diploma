@@ -253,6 +253,9 @@ body{
 .btn-close:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.26)}
 .hint{font-size:11.5px;color:rgba(226,232,240,.45);margin-top:-12px}
 
+.is-framed body{padding-top:24px}
+.is-framed .controls{order:-1;margin:0}
+.controls button[disabled]{opacity:.5;cursor:default}
 .btn-print[disabled]{opacity:.7;cursor:progress;transform:none}
 .pdf-holder{position:fixed;left:-30000px;top:0;pointer-events:none}
 .pdf-stage{
@@ -381,7 +384,14 @@ body{
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
     Print
   </button>
-  <button class="btn-close" onclick="window.close()">Close</button>
+  <button class="btn-close" id="btnClose" onclick="window.close()">Close</button>
+  <script>
+  if (window.parent !== window) { // shown in a pop-up of the Students page, which has its own Close
+    document.getElementById('btnClose').remove();
+    document.documentElement.classList.add('is-framed');
+    addEventListener('keydown', event => { if (event.key === 'Escape') window.parent.postMessage('closePage', location.protocol === 'file:' ? '*' : location.origin); });
+  }
+  </script>
 </div>
 <p class="hint">Download PDF saves both sides in high resolution, exactly as shown. Print is sized for card printers (85.6 × 54 mm).</p>
 
@@ -460,7 +470,7 @@ async function loadStudentData() {
           const payload = {};
           cardKeys.forEach(k => { if (slim[k] != null && slim[k] !== '') payload[k] = slim[k]; });
           if (slim.photoMetaUrl) payload.applicantPhotoMeta = { url: slim.photoMetaUrl };
-          if (sharedPhoto && !payload.applicantPhotoUrl) payload.applicantPhoto = sharedPhoto;
+          if (sharedPhoto) payload.applicantPhoto = sharedPhoto;
           appData = { payload };
           // Old records kept the portrait only in the credentials screenshot column: fetched only when nothing else exists
           if (!payload.applicantPhotoUrl && !payload.applicantPhoto && !payload.photo && !payload.photoUpload && !payload.applicantPhotoMeta) {
@@ -512,6 +522,7 @@ async function loadStudentData() {
           phone: studentData.phone,
           email: studentData.email,
           date_of_birth: studentData.date_of_birth,
+          card_number: studentData.card_number,
           enrollment_date: studentData.enrollment_date || studentData.enrolled_date || studentData.created_at,
           group: studentData.group || studentData.metadata?.group || applicationData?.group,
           photo: photoFromApp,
@@ -528,7 +539,6 @@ async function loadStudentData() {
         applicationData: applicationData
       };
       
-      console.log('Populating card with data:', cardData);
       populateCard(cardData);
     } else {
       // Default fallback data
@@ -549,11 +559,19 @@ async function loadStudentData() {
       populateCard(window.opener.portalState);
     } else {
       // Show error in the card
-      document.getElementById('studentName').textContent = 'ERROR LOADING DATA';
-      document.getElementById('studentId').textContent = 'Please try again';
+      const isSignedIn = ['adminToken', 'portalToken'].some(key => sessionStorage.getItem(key) || localStorage.getItem(key));
+      document.getElementById('studentName').textContent = 'CARD NOT AVAILABLE';
+      document.getElementById('studentId').textContent = '—';
+      document.querySelector('.hint').textContent = isSignedIn
+        ? 'The card could not be loaded. Check your internet connection and open it again.'
+        : 'You are not signed in in this browser tab. Sign in, then open the card again.';
+      document.querySelectorAll('.controls .btn-print, .controls [onclick="window.print()"]').forEach(button => { button.disabled = true; });
     }
   }
 }
+
+// "2004-07-14" is that day everywhere; read as midnight in London it would be the day before in America
+const cardDate = value => new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
 
 function populateCard(state) {
   const profile = state.profile || {};
@@ -606,7 +624,7 @@ function populateCard(state) {
             metadata.date_of_birth;
   
   if (dob) {
-    const date = new Date(dob);
+    const date = cardDate(dob);
     if (!isNaN(date.getTime())) {
       const monthNames = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 
                           'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -628,7 +646,7 @@ function populateCard(state) {
                        profile.created_at;
   
   if (enrollmentDate) {
-    const date = new Date(enrollmentDate);
+    const date = cardDate(enrollmentDate);
     if (!isNaN(date.getTime())) {
       const month = String(date.getMonth() + 1).padStart(2, '0');
       const day = String(date.getDate()).padStart(2, '0');

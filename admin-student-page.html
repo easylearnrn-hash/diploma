@@ -564,7 +564,8 @@
       const zones = examZones(student.final_exam_date, student.final_exam_time);
       const [exam, tone] = examState();
       const edit = name => action('edit', 'Edit', name);
-      const invoice = /^(https:\/\/|[\w-]+\.html)/i.test(student.invoice_url || '') ? `<a target="_blank" rel="noopener" href="${esc(student.invoice_url)}">Open the invoice</a>` : '';
+      const invoiceUrl = String(student.invoice_url || '').replace(/^https:\/\/www\.acnhs\.am\//, '');
+      const invoice = /^(https:\/\/|[\w-]+\.html)/i.test(student.invoice_url || '') ? `<a ${/^invoice-view\.html\?/.test(invoiceUrl) ? 'data-page="Invoice" ' : 'rel="noopener" '}target="_blank" href="${esc(invoiceUrl)}">Open the invoice</a>` : '';
       $('panel-overview').innerHTML = `${isApplicationMissing ? '<p class="hint" style="margin:0 0 18px">The application could not be read right now, so some details below may be missing.</p>' : ''}<div class="cards">
         <div class="column">
           ${card('user', 'Personal details', rows([['Full legal name', esc(view.full_name)], ['Date of birth', esc(showDate(view.date_of_birth))], ['Gender', esc(sentence(view.gender))], ['Nationality', esc(view.nationality)]], true), edit('personal'))}
@@ -1384,6 +1385,8 @@
     document.addEventListener('click', event => {
       const source = event.target.closest('[data-action]'), copied = event.target.closest('[data-copy]'), tab = event.target.closest('[data-tab]');
       if (source) ACTIONS[source.dataset.action](source.dataset.value, source);
+      const page = event.target.closest('[data-page]');
+      if (page && window.parent !== window && !event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); window.parent.postMessage({ action: 'openPage', address: page.getAttribute('href'), title: page.dataset.page }, parentOrigin); }
       // Inside the Students page the application opens over the student
       if (event.target.closest('[data-application]') && window.parent !== window && !event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); window.parent.postMessage('openApplication', parentOrigin); }
       if (copied) copy(copied.dataset.copy);
