@@ -15,6 +15,7 @@
   <script src="js/supabase-config.js"></script>
   <script src="js/admin-auth.js"></script>
   <script src="js/acnhs-logo-base64.js"></script>
+  <script src="js/email-template.js?v=2"></script>
 
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800;900&display=swap" rel="stylesheet">
 
@@ -11328,178 +11329,14 @@
         const failures = [];
 
         for (const recipient of dedupedRecipients) {
-
-          const emailSubject = '🟢 Class Link Available - Join Now';
-          const emailTitle = 'Class Link Available';
-          const emailDate = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-
-          // Use ACNHS_LOGO_BASE64 specifically (requested) so the logo is embedded directly in the email.
-          // Sometimes the logo script may load slightly after this handler; wait briefly before giving up.
-          const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-          const getInlineLogo = () => {
-            // Prefer base64 (raw), but accept the data url if that's what is available.
-            if (typeof window !== 'undefined') {
-              if (window.ACNHS_LOGO_BASE64) return window.ACNHS_LOGO_BASE64;
-              if (window.ACNHS_LOGO_DATA_URL) return window.ACNHS_LOGO_DATA_URL;
-            }
-            if (typeof ACNHS_LOGO_BASE64 !== 'undefined' && ACNHS_LOGO_BASE64) return ACNHS_LOGO_BASE64;
-            return null;
-          };
-
-          let inlineLogo = getInlineLogo();
-          if (!inlineLogo) {
-            await sleep(150);
-            inlineLogo = getInlineLogo();
-          }
-
-          const toDataUrl = (value) => {
-            if (!value || typeof value !== 'string') return null;
-            if (value.startsWith('data:image')) return value;
-            const isJpeg = value.startsWith('/9j');
-            const mimeType = isJpeg ? 'image/jpeg' : 'image/png';
-            return `data:${mimeType};base64,${value}`;
-          };
-
-          // If no logo is available, we'll remove the <img> blocks entirely (some clients show broken-image icons).
-          const logoSource = toDataUrl(inlineLogo) || '';
-
-          const headerLogoHtml = logoSource
-            ? `<img src="${logoSource}" width="54" height="54" alt="ACNHS" style="border-radius:999px;background:rgba(255,255,255,0.10);padding:6px;">`
-            : '';
-
-          const signatureLogoHtml = logoSource
-            ? `<img src="${logoSource}" width="70" height="70" alt="ACNHS Seal" style="display:block;border:none;">`
-            : '';
-
-          const bodyContent = `
-Your instructor has posted a link for you to join the live class. Please use the button below to join now.
-
-<div style="text-align:center;margin:24px 0;">
-  <a href="${classUrl}" style="display:inline-block;background:linear-gradient(135deg,#c9a84c 0%,#a8863a 100%);color:#04111f;text-decoration:none;padding:12px 32px;border-radius:8px;font-family:Arial,sans-serif;font-weight:700;font-size:15px;box-shadow:0 4px 12px rgba(201,168,76,0.30);letter-spacing:0.2px;">
-    Join Class
-  </a>
-</div>
-
-<div style="background:#f8fafc;padding:14px;border-radius:8px;margin-top:20px;border:1px solid #e2e8f0;">
-  <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">IF THE BUTTON DOESN'T WORK</div>
-  <div style="font-size:13px;color:#475569;line-height:20px;">Copy and paste this link into your browser:</div>
-  <div style="margin-top:8px;"><a class="u-link" href="${classUrl}" style="color:#c9a84c;text-decoration:underline;word-break:break-all;">${classUrl}</a></div>
-</div>
-          `.trim();
-
-          // Real ACNHS email template (header + signature) with placeholders.
-          // Kept inline here so emails render consistently across clients.
-          const emailHtml = `<!doctype html>
-<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
-<head>
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/favicon-192.png">
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>{{SUBJECT}}</title>
-  <style>
-    html,body{margin:0!important;padding:0!important;height:100%!important;width:100%!important}
-    *{-ms-text-size-adjust:100%;-webkit-text-size-adjust:100%}
-    table,td{mso-table-lspace:0pt!important;mso-table-rspace:0pt!important;border-collapse:collapse!important}
-    img{-ms-interpolation-mode:bicubic;border:0;outline:none;text-decoration:none;display:block}
-    a{color:inherit;text-decoration:none}
-    .u-link{color:#c9a84c!important;text-decoration:underline!important}
-    @media (max-width: 620px){
-      .container{width:100%!important}
-      .px{padding-left:18px!important;padding-right:18px!important}
-    }
-  </style>
-</head>
-<body style="margin:0;padding:0;background:#f8fafc;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;">
-    <tr>
-      <td align="center" style="padding:24px 10px;">
-        <table role="presentation" width="600" class="container" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;">
-          <tr>
-            <td style="background:#0a2540;border-left:1px solid rgba(2,6,23,0.08);border-right:1px solid rgba(2,6,23,0.08);border-radius:14px 14px 0 0;padding:20px 26px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-                <tr>
-                  <td width="68" valign="middle">
-                    {{HEADER_LOGO}}
-                  </td>
-                  <td valign="middle" style="padding-left:14px;">
-                    <div style="font-family:Inter,Arial,sans-serif;font-size:16px;color:#ffffff;font-weight:800;">Armenian College of Nursing</div>
-                    <div style="font-family:Inter,Arial,sans-serif;font-size:15px;color:#ffffff;font-weight:700;opacity:0.96;">&amp; Health Sciences</div>
-                    <div style="font-family:Inter,Arial,sans-serif;font-size:12px;color:#cbd5e1;font-weight:600;margin-top:6px;">Yerevan, Armenia</div>
-                  </td>
-                  <td valign="top" align="right" style="padding-left:14px;">
-                    {{STUDENT_INFO}}
-                  </td>
-                </tr>
-              </table>
-              <div style="height:1px;background:rgba(255,255,255,0.10);margin:16px 0;"></div>
-              <div style="font-family:Inter,Arial,sans-serif;font-size:26px;color:#ffffff;font-weight:900;letter-spacing:-0.4px;">{{EMAIL_TITLE}}</div>
-              <div style="font-family:Inter,Arial,sans-serif;font-size:13px;color:#94a3b8;font-weight:600;margin-top:6px;">{{DATE}}</div>
-            </td>
-          </tr>
-          <tr>
-            <td style="background:#ffffff;border-left:1px solid rgba(2,6,23,0.08);border-right:1px solid rgba(2,6,23,0.08);padding:26px;">
-              <div style="font-family:Inter,Arial,sans-serif;font-size:17px;color:#0f172a;font-weight:800;">Dear {{APPLICANT_NAME}},</div>
-              <div style="font-family:Inter,Arial,sans-serif;font-size:15px;line-height:23px;color:#334155;margin-top:12px;">{{BODY_CONTENT}}</div>
-              <div style="font-family:Inter,Arial,sans-serif;font-size:15px;color:#0f172a;font-weight:800;margin-top:24px;">Respectfully,</div>
-              <div style="margin-top:12px;">
-                <table style="border:none;padding:0;margin:0;line-height:1.3;font-family:Arial,sans-serif;">
-                  <tr>
-                    <td style="padding:2px 8px 2px 2px;vertical-align:middle;">
-                      {{SIGNATURE_LOGO}}
-                    </td>
-                    <td style="padding:2px;vertical-align:middle;">
-                      <div style="font-size:15px;font-weight:900;color:#0f172a;margin-bottom:2px;">Student Hub Team</div>
-                      <div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:4px;">Student Portal / Hub</div>
-                      <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Armenian College of Nursing &amp; Health Sciences</div>
-                      <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">Yerevan, Armenia</div>
-                      <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0;padding:0;">
-                        <tr>
-                          <td style="font-size:11px;color:var(--text-muted);padding:0 6px 4px 0;white-space:nowrap;">📞</td>
-                          <td style="font-size:11px;color:var(--text-muted);padding:0 0 4px 0;white-space:nowrap;">+374 93 798879</td>
-                        </tr>
-                        <tr>
-                          <td style="font-size:11px;color:#2563eb;padding:0 6px 4px 0;white-space:nowrap;">📧</td>
-                          <td style="font-size:11px;color:#2563eb;padding:0 0 4px 0;white-space:nowrap;">hub@acnhs.am</td>
-                        </tr>
-                        <tr>
-                          <td style="font-size:11px;color:#2563eb;padding:0 6px 0 0;white-space:nowrap;">🌐</td>
-                          <td style="font-size:11px;color:#2563eb;padding:0;white-space:nowrap;">www.acnhs.am</td>
-                        </tr>
-                      </table>
-                    </td>
-                  </tr>
-                </table>
-              </div>
-            </td>
-          </tr>
-          <tr>
-            <td style="background:#020617;border-radius:0 0 14px 14px;padding:16px 26px;">
-              <div style="font-family:Inter,Arial,sans-serif;font-size:12px;color:var(--text-secondary);">© {{YEAR}} Armenian College of Nursing &amp; Health Sciences</div>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`
-            .replace(/{{SUBJECT}}/g, emailSubject)
-            .replace(/{{EMAIL_TITLE}}/g, emailTitle)
-            .replace(/{{DATE}}/g, emailDate)
-            .replace(/{{APPLICANT_NAME}}/g, recipient.full_name || 'Student')
-            .replace(/{{BODY_CONTENT}}/g, bodyContent)
-            .replace(/{{STUDENT_INFO}}/g, '')
-            .replace(/{{YEAR}}/g, String(new Date().getFullYear()))
-            .replace(/{{HEADER_LOGO}}/g, headerLogoHtml)
-            .replace(/{{SIGNATURE_LOGO}}/g, signatureLogoHtml);
+          const email = ACNHS_EMAIL.messages.classLink({ name: recipient.full_name || 'Student', url: classUrl });
 
           // Call Supabase Edge Function to send email
           const { error: emailError } = await db.functions.invoke('send-email', {
             body: {
               to: recipient.email,
               from: 'hub@acnhs.am',
-              subject: emailSubject,
-              html: emailHtml
+              ...email
             }
           });
 

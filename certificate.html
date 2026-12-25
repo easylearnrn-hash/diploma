@@ -18,6 +18,7 @@
 
 <!-- Logo base64 -->
 <script src="js/acnhs-logo-base64.js"></script>
+<script src="js/email-template.js?v=2"></script>
 <!-- QR code generator (local, no cross-origin canvas taint) -->
 <script src="js/qrcode.min.js"></script>
 <!-- Supabase -->
@@ -1731,28 +1732,12 @@ async function emailCertificatePdf({
   if (!db) throw new Error('Supabase client not initialized');
   if (!to) throw new Error('Student personal email is missing');
 
-  const html = `
-    <div style="font-family:Inter,Arial,sans-serif;background:#071b30;color:#f0ece3;padding:32px;line-height:1.7;">
-      <div style="max-width:680px;margin:0 auto;background:rgba(4,17,31,0.88);border:1px solid rgba(201,168,76,0.28);border-radius:18px;padding:32px;">
-        <div style="font-size:12px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:#d4b56a;margin-bottom:10px;">Certificate Issued</div>
-        <h1 style="font-family:'Playfair Display',Georgia,serif;font-size:34px;line-height:1.15;color:#f0e3bc;margin:0 0 14px;">Your ACNHS certificate is ready</h1>
-        <p style="margin:0 0 16px;color:#c8bfb2;">Dear ${studentName},</p>
-        <p style="margin:0 0 16px;color:#c8bfb2;">Attached is the official certificate image for your <strong style="color:#f0ece3;">${examTitle}</strong> certificate issued by the Armenian College of Nursing &amp; Health Sciences.</p>
-        <div style="background:rgba(201,168,76,0.08);border:1px solid rgba(201,168,76,0.2);border-radius:12px;padding:18px 20px;margin:20px 0;">
-          <div style="margin-bottom:8px;color:#f0ece3;"><strong>Certificate No.</strong> ${certNumber}</div>
-          <div style="color:#f0ece3;"><strong>Date Issued</strong> ${issueDate}</div>
-        </div>
-        <p style="margin:0;color:#8a8070;font-size:13px;">Please keep this document for your records. If you have any questions, contact the Registrar’s Office.</p>
-      </div>
-    </div>
-  `;
+  const email = ACNHS_EMAIL.messages.certificate({ name: studentName, certificateNumber: certNumber, exam: examTitle, issued: issueDate });
 
   const { data, error } = await db.functions.invoke('send-email', {
     body: {
       to,
-      subject: `Your ACNHS Certificate of Achievement — ${certNumber}`,
-      html,
-      text: `Dear ${studentName},\n\nAttached is your official ${examTitle} certificate image.\nCertificate No.: ${certNumber}\nDate Issued: ${issueDate}\n\nArmenian College of Nursing & Health Sciences`,
+      ...email,
       from: 'registrar@acnhs.am',
       fromName: 'Registrar Office - ACNHS',
       attachments: [attachment]
