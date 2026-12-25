@@ -158,15 +158,6 @@ body.viewer-mode #myAccountWrapper{
   top:140px;
 }
 
-/* Logout Modal Styles */
-#logoutConfirmModal .modal button:hover{
-  opacity:0.9;
-  transform:translateY(-1px);
-}
-#logoutConfirmModal .modal button:active{
-  transform:translateY(0);
-}
-
 /* ===================================================== */
 /* STUDENT VIEWER BANNER */
 /* ===================================================== */
@@ -1848,6 +1839,27 @@ footer{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;background:tra
 }
 
 /* ===================================================== */
+/* LOG OUT CONFIRMATION */
+/* ===================================================== */
+.lo-modal{
+  width:min(420px,calc(100vw - 32px));padding:0;overflow:hidden;border-radius:20px;
+  background:linear-gradient(180deg,#111f3b 0%,#0a1429 100%);
+  border:1px solid var(--card-line);box-shadow:0 40px 90px rgba(0,0,0,0.6);backdrop-filter:none;
+}
+.lo-modal::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:var(--gold-line);}
+.modal-backdrop.active .lo-modal{animation:amIn .22s cubic-bezier(.2,.8,.2,1);}
+.lo-body{display:flex;align-items:flex-start;gap:16px;padding:26px 24px 24px;}
+.lo-body .am-head-icon{width:44px;height:44px;}
+.lo-body h2{margin:0;font-family:'Playfair Display',serif;font-size:22px;font-weight:700;line-height:1.25;color:var(--gold-100);}
+.lo-body p{margin:6px 0 0;font-size:14px;line-height:1.55;color:var(--text-secondary);}
+.lo-foot{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 24px;border-top:1px solid var(--hairline);background:rgba(4,10,24,0.55);}
+.lo-foot button{min-height:44px;padding:0 18px;font-size:14px;font-weight:600;}
+.lo-foot .am-btn{box-shadow:none;}
+.lo-foot button:focus-visible{outline:2px solid var(--gold-200);outline-offset:2px;}
+@media (prefers-reduced-motion: reduce){.modal-backdrop.active .lo-modal{animation:none}}
+@media (max-width:600px){.lo-body{padding:22px 20px 20px;}.lo-foot{padding:14px 20px;}.lo-foot .am-btn{width:auto;}}
+
+/* ===================================================== */
 /* PROFILE UPDATE REQUEST */
 /* ===================================================== */
 .pr-modal{width:min(760px,calc(100vw - 32px));color-scheme:dark;}
@@ -2397,22 +2409,19 @@ document.addEventListener('click', (e) => {
 </div>
 
 <div class="modal-backdrop" id="logoutConfirmModal" aria-hidden="true" onclick="if(event.target === this) closeLogoutModal()">
-  <div class="modal" style="max-width:440px">
-    <div style="text-align:center;margin-bottom:24px">
-      <div style="width:64px;height:64px;border-radius:50%;background:rgba(239,68,68,0.1);margin:0 auto 16px;display:flex;align-items:center;justify-content:center">
-        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-          <polyline points="16 17 21 12 16 7"></polyline>
-          <line x1="21" y1="12" x2="9" y2="12"></line>
-        </svg>
+  <div class="modal lo-modal" role="dialog" aria-modal="true" aria-labelledby="logoutTitle" aria-describedby="logoutText">
+    <div class="lo-body">
+      <span class="am-head-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+      </span>
+      <div>
+        <h2 id="logoutTitle">Log out?</h2>
+        <p id="logoutText">You will need to sign in again to return to your student portal.</p>
       </div>
-      <h2 style="margin:0 0 8px 0;font-size:22px;font-weight:800;color:var(--text-primary)">Log Out</h2>
-      <p style="margin:0;color:var(--text-muted);font-size:15px">Are you sure you want to log out?</p>
     </div>
-    
-    <div style="display:flex;gap:12px;margin-top:24px">
-      <button type="button" onclick="closeLogoutModal()" style="flex:1;padding:12px 24px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(30,41,59,0.8);color:var(--text-primary);font-weight:600;cursor:pointer;font-size:15px;transition:all 0.2s">Cancel</button>
-      <button type="button" onclick="confirmLogout()" style="flex:1;padding:12px 24px;border-radius:10px;border:none;background:#ef4444;color:white;font-weight:600;cursor:pointer;font-size:15px;transition:all 0.2s">Log Out</button>
+    <div class="lo-foot">
+      <button type="button" class="pr-btn" id="logoutCancel" onclick="closeLogoutModal()">Cancel</button>
+      <button type="button" class="am-btn" id="logoutConfirm" onclick="confirmLogout()">Log Out</button>
     </div>
   </div>
 </div>
@@ -6262,19 +6271,29 @@ document.addEventListener('keydown', (e) => {
 // Logout Modal Functions
 function openLogoutModal() {
   const modal = document.getElementById('logoutConfirmModal');
-  if (modal) {
-    modal.classList.add('active');
-    modal.setAttribute('aria-hidden', 'false');
-  }
+  if (!modal) return;
+  modal.classList.add('active');
+  modal.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+  document.getElementById('logoutCancel').focus({ preventScroll: true });
 }
 
 function closeLogoutModal() {
   const modal = document.getElementById('logoutConfirmModal');
-  if (modal) {
-    modal.classList.remove('active');
-    modal.setAttribute('aria-hidden', 'true');
-  }
+  if (!modal || !modal.classList.contains('active')) return;
+  modal.classList.remove('active');
+  modal.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+  document.getElementById('myAccountBtn')?.focus({ preventScroll: true });
 }
+
+// Tab moves between the two buttons only
+document.getElementById('logoutConfirmModal').addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  e.preventDefault();
+  const cancel = document.getElementById('logoutCancel');
+  (document.activeElement === cancel ? document.getElementById('logoutConfirm') : cancel).focus();
+});
 
 function confirmLogout() {
   // Clear all session data
