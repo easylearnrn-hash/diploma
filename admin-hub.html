@@ -3160,8 +3160,11 @@
       await loadDashboardData();
       setupNavigation();
       setupSearch();
-      // Set dashboard as default active view
-      switchView('dashboard');
+      // admin-hub.html?view=grades&student=<record id> opens that student's grades; otherwise the dashboard
+      const link = new URLSearchParams(location.search);
+      const linkedStudent = link.get('view') === 'grades' && link.get('student');
+      switchView(document.querySelector(`.nav a[data-view="${CSS.escape(link.get('view') || '')}"]`) ? link.get('view') : 'dashboard');
+      if (linkedStudent) gmOpenLinkedStudent(linkedStudent);
       // Load dark mode preference
       loadDarkModePreference();
     });
@@ -3696,9 +3699,14 @@
     let allGradeData = [];
     let filteredGradeData = [];
 
-    async function loadGradesView() {
+    let gmViewReady = Promise.resolve();
+    function loadGradesView() {
       gmRenderScale();
-      await gmLoadStudents();
+      return gmViewReady = gmLoadStudents();
+    }
+    async function gmOpenLinkedStudent(studentId) {
+      await gmViewReady;
+      if (gmState.students?.some(s => s.id === studentId)) gmSelectStudent(studentId);
     }
 
     // ─── Roles: admins see everything; an instructor sees the courses they teach and the students enrolled in them ───

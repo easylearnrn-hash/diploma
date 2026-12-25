@@ -1,5 +1,7 @@
 # ACNHS Grade Calculator Integration - Complete Setup Guide
 
+> **No longer linked.** The calculator looks for columns (`course_id`, `semester`, `is_finalized`) that `student_grades` does not have, so it can neither load nor save. Grades are entered in the Admin Hub gradebook; the student record opens it with `admin-hub.html?view=grades&student=<students.id>`.
+
 ## 📘 Overview
 
 The ACNHS Grade Calculator is a **centralized, deterministic, and auditable** system for calculating end-of-semester grades with hard gate enforcement. It follows the ACNHS Hard Grading Rules with **NO ROUNDING** and produces tamper-resistant audit trails.
