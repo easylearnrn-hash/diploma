@@ -194,11 +194,11 @@
   }
 
   // The application without its uploaded documents and photo (view public.application_light, supabase/application-light-view.sql);
-  // falls back to selecting the letter's fields from public.applications if the view is not there
+  // falls back to selecting the letter's fields from public.applications if the view is not there or not open to this visitor
   function fetchAcceptanceApplication(client, id) {
     if (!client || !id) return Promise.resolve(null);
     return client.from('application_light').select('*').eq('id', id).maybeSingle().then(function (res) {
-      if (!res.error) return normalizeAcceptanceApplication(res.data);
+      if (!res.error && res.data) return normalizeAcceptanceApplication(res.data);
       return client.from('applications').select(APP_COLUMNS).eq('id', id).maybeSingle().then(function (old) {
         if (old.error) throw old.error;
         return normalizeAcceptanceApplication(old.data);

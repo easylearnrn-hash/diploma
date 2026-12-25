@@ -10,7 +10,9 @@ type Row = Record<string, unknown>
 export type Rest = (path: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; data: unknown }>
 export type LoginMode = 'portal' | 'application' | 'videocall'
 
-export const APP_COLUMNS = 'id,reference_number,control_number,applicant_name,status,username,email,institutional_email,payload'
+// The status fields let application-status.html show the application at once, without a second request
+export const APP_COLUMNS = 'id,reference_number,control_number,applicant_name,status,username,email,institutional_email,payload,' +
+  'document_id,verification_hash,program,submission_date,status_message,status_updated_at,status_history,rfe_documents_requested,uploaded_documents,active_student_semester'
 export const STUDENT_COLUMNS = 'id,student_id,application_id,email,metadata,full_name'
 const INSTITUTIONAL_DOMAINS = ['@acnhs.am', '@student.acnhs.am', '@acnhs.edu', '@acnhs.edu.am']
 // What a typed identifier may contain (no PostgREST operators, wildcards or list separators)
@@ -41,6 +43,12 @@ export function loginFilters(identifier: string, mode: LoginMode): string[] {
     list.push(`username=eq.${q(prefix)}`, `username=ilike.${q(prefix.replace(/_/g, '\\_') + '.%')}`, `payload->>username=ilike.${q(prefix.replace(/_/g, '\\_') + '%')}`)
   }
   return list
+}
+
+// The record without the base64 files and photo (up to ~10 MB), which no sign-in page uses
+export function withoutFiles(app: Row): Row {
+  const { documents: _documents, applicantPhoto: _photo, ...payload } = obj(app.payload)
+  return { ...app, payload }
 }
 
 // The first application one of the lookups finds; undefined when the database could not be asked

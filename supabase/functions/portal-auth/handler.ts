@@ -35,7 +35,7 @@
 import { checkPrehashed, hashSecret, sha256Hex, verifyStoredPassword } from '../_shared/password.ts'
 import { signPortalToken, verifyPortalToken } from '../_shared/send-policy.ts'
 import { verifyAdminToken } from '../_shared/admin-token.ts'
-import { applicantSummary, findApplication, type LoginMode, linkedStudent, normalizeControl, normalizeDob, OPEN_COLUMNS, recordDobs } from './applicant-access.ts'
+import { applicantSummary, findApplication, type LoginMode, linkedStudent, normalizeControl, normalizeDob, OPEN_COLUMNS, recordDobs, withoutFiles } from './applicant-access.ts'
 
 export type Env = (name: string) => string | undefined
 
@@ -397,7 +397,7 @@ export async function handlePortalAuth(req: Request, deps: Deps): Promise<Respon
       if (!v.match) { noteFailure(keyWho, now); return reply({ ok: true, match: false }, 200, cors) }
       const student = await linkedStudent((path, init) => rest(deps, path, init), found)
       const token = !v.mustChange ? await sessionToken(applicationId, v.canSign, scope) : undefined
-      return reply({ ok: true, match: true, hasCredentials: true, mustChange: v.mustChange, application: found, student, ...(token ? { token } : {}) }, 200, cors)
+      return reply({ ok: true, match: true, hasCredentials: true, mustChange: v.mustChange, application: withoutFiles(found), student, ...(token ? { token } : {}) }, 200, cors)
     }
 
     case 'applicant-open': {

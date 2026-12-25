@@ -471,7 +471,9 @@ body{
 }
 
 /* ── LOADING ── */
+@keyframes appear{from{opacity:0;}}
 .loading{
+  animation:appear 0.2s 0.5s both; /* only seen when the answer is slow */
   text-align:center;
   padding:100px 20px;
 }
@@ -597,7 +599,7 @@ body{
   </div>
   <div class="header-actions">
     <div class="user-info">
-      Welcome, <strong id="applicantName">Loading...</strong>
+      Welcome, <strong id="applicantName"></strong><script>try{document.getElementById('applicantName').textContent=sessionStorage.getItem('applicantName')||''}catch(e){}</script>
     </div>
     <button id="statusRefreshBtn" class="refresh-btn" onclick="refreshStatus()" title="Refresh application status">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1088,9 +1090,15 @@ function persistStudentPortalSession(application = {}) {
   }
 }
 
-function redirectToStudentPortal(application = {}) {
+async function redirectToStudentPortal(application = {}) {
   if (hasRedirectedToStudentPortal) return;
   hasRedirectedToStudentPortal = true;
+  try {
+    const { data } = await initSupabase().from('applications').select('student_id:payload->>studentId').eq('id', application.id).single();
+    application = { ...application, student_id: data?.student_id || null };
+  } catch (error) {
+    console.warn('Student ID not loaded:', error);
+  }
   persistStudentPortalSession(application);
 
   showRefreshNotification('Enrollment complete! Redirecting to the student portal...', 'success');
@@ -1248,7 +1256,7 @@ window.addEventListener('DOMContentLoaded', function() {
   let hasSession = false;
   try { hasSession = !!(sessionStorage.getItem('portalToken') || localStorage.getItem('portalToken')); } catch (_) { hasSession = false; }
   if (!hasSession) {
-    ['isApplicationLogin', 'applicationUsername', 'applicationReference', 'applicantName', 'applicationId', 'qrCodeAccess'].forEach(function (k) { sessionStorage.removeItem(k); });
+    ['isApplicationLogin', 'applicationUsername', 'applicationReference', 'applicantName', 'applicationId', 'applicationStatusData', 'qrCodeAccess'].forEach(function (k) { sessionStorage.removeItem(k); });
     alert('Please sign in again to view your application status (security update).');
     window.location.href = 'login.html';
     return;
@@ -1324,59 +1332,77 @@ function showVerificationMessage() {
   }, 8000);
 }
 
-// Load application status from Supabase
+// Only what this page shows: the whole record also holds the photo, files and login card (up to 10 MB)
+const STATUS_COLUMNS = 'id,reference_number,control_number,document_id,verification_hash,applicant_name,program,email,submission_date,' +
+  'status,status_message,status_updated_at,status_history,rfe_documents_requested,uploaded_documents,active_student_semester';
+const STATUS_CACHE_KEY = 'applicationStatusData';   // written by login.html and after every load; removed on logout
+
+function readStatusCache() {
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(STATUS_CACHE_KEY) || 'null');
+    return cached && cached.id && cached.id === sessionStorage.getItem('applicationId') ? cached : null;
+  } catch (_) { return null; }
+}
+
+async function fetchApplication() {
+  const supabase = initSupabase();
+  if (!supabase) throw new Error('Supabase not configured');
+
+  const username = sessionStorage.getItem('applicationUsername');
+  const referenceNumber = sessionStorage.getItem('applicationReference');
+  if (!username || !referenceNumber) throw new Error('Session expired. Please log in again.');
+
+  const { data, error } = await supabase
+    .from('applications')
+    .select(STATUS_COLUMNS)
+    .eq('username', username)
+    .eq('reference_number', referenceNumber)
+    .single();
+  if (error) throw error;
+  if (!data) throw new Error('Application not found');
+  return data;
+}
+
+// Shows the application; the same data again changes nothing on screen
+let shownApplication = '';
+function showApplication(application) {
+  const data = {};
+  STATUS_COLUMNS.split(',').forEach(column => { data[column] = application[column] ?? null; });
+  currentApplication = data;
+  const json = JSON.stringify(data);
+  try { sessionStorage.setItem(STATUS_CACHE_KEY, json); } catch (_) { /* storage full */ }
+  if (json !== shownApplication) {
+    shownApplication = json;
+    displayApplicationStatus(data);
+  }
+  document.getElementById('loadingState').style.display = 'none';
+  document.getElementById('errorState').style.display = 'none';
+  document.getElementById('mainContent').style.display = 'block';
+}
+
+// Opens at once with what the sign-in page (or the last visit in this tab) left, then checks for news
 async function loadApplicationStatus() {
-  const loadingState = document.getElementById('loadingState');
-  const errorState = document.getElementById('errorState');
-  const mainContent = document.getElementById('mainContent');
-  
-  loadingState.style.display = 'block';
-  errorState.style.display = 'none';
-  mainContent.style.display = 'none';
+  const cached = readStatusCache();
+  if (cached) {
+    showApplication(cached);
+  } else {
+    document.getElementById('loadingState').style.display = 'block';
+    document.getElementById('errorState').style.display = 'none';
+    document.getElementById('mainContent').style.display = 'none';
+  }
   
   try {
-    const supabase = initSupabase();
-    if (!supabase) {
-      throw new Error('Supabase not configured');
-    }
-    
-    const username = sessionStorage.getItem('applicationUsername');
-    const referenceNumber = sessionStorage.getItem('applicationReference');
-    
-    if (!username || !referenceNumber) {
-      throw new Error('Session expired. Please log in again.');
-    }
-    
-    // Fetch application data
-    const { data: application, error } = await supabase
-      .from('applications')
-      .select('*')
-      .eq('username', username)
-      .eq('reference_number', referenceNumber)
-      .single();
-    
-    if (error) {
-      throw error;
-    }
-    
-    if (!application) {
-      throw new Error('Application not found');
-    }
-    
-  // Display application data
-  currentApplication = application;
-  displayApplicationStatus(application);
-    
-    // Start automatic status polling
+    showApplication(await fetchApplication());
     startStatusPolling();
-    
-    loadingState.style.display = 'none';
-    mainContent.style.display = 'block';
-    
   } catch (error) {
     console.error('Error loading application:', error);
-    loadingState.style.display = 'none';
-    errorState.style.display = 'block';
+    if (cached && error.message !== 'Application not found' && error.code !== 'PGRST116') {
+      showRefreshNotification('Could not check for updates. Showing your last known status.', 'error');
+      return;
+    }
+    document.getElementById('mainContent').style.display = 'none';
+    document.getElementById('loadingState').style.display = 'none';
+    document.getElementById('errorState').style.display = 'block';
     document.getElementById('errorMessage').textContent = error.message || 'Unable to load application. Please try again.';
   }
 }
@@ -1444,15 +1470,13 @@ function displayApplicationStatus(application) {
   const acceptanceLetterContainer = document.getElementById('acceptanceLetterContainer');
   if (status === 'APPROVED' || status === 'CONFIRMED') {
     acceptanceLetterContainer.style.display = 'block';
-    // Store application data for acceptance letter generation
-    window.currentApplicationData = application;
   } else {
     acceptanceLetterContainer.style.display = 'none';
   }
   
-  // Always store application data if any approval status for badge click functionality
+  // Get the letter ready, so it opens at once when it is clicked
   if (status === 'APPROVED' || status === 'CONFIRMED' || status === 'ACCEPTANCE LETTER SENT') {
-    window.currentApplicationData = application;
+    prepareAcceptanceLetter(application);
   }
   
   // Display requested documents if RFE
@@ -1558,7 +1582,7 @@ function displayRequestedDocuments(documents) {
   const uploadsEnabled = docs.length > 0 || ['RFE SENT', 'NOIR', 'ADDITIONAL DOCUMENTS REQUESTED', 'RFE PREPARING', 'DOCUMENTS RECEIVED', 'FINAL REVIEW'].includes(shownStatus);
 
   // Get already uploaded documents from application (if any)
-  const uploaded = (currentApplication && currentApplication.uploaded_documents) ? currentApplication.uploaded_documents : [];
+  const uploaded = listUploads(currentApplication?.uploaded_documents);
 
   const supabase = initSupabase();
 
@@ -1698,6 +1722,11 @@ async function saveUploadedDocumentToApplication({ docKey, docName, filename, pa
   }
 }
 
+function listUploads(raw) {
+  if (Array.isArray(raw)) return raw;
+  return raw && typeof raw === 'object' ? Object.entries(raw).filter(([key]) => /^\d+$/.test(key)).map(([, entry]) => entry) : [];
+}
+
 async function appendUploadedDocuments(entries = []) {
   if (!entries.length) return currentApplication;
 
@@ -1705,21 +1734,25 @@ async function appendUploadedDocuments(entries = []) {
   if (!supabase) throw new Error('Supabase not configured');
   if (!currentApplication) throw new Error('Application not loaded');
 
-  const existing = Array.isArray(currentApplication.uploaded_documents)
-    ? currentApplication.uploaded_documents
-    : [];
-
-  const filteredExisting = existing.filter(existingEntry => {
-    return !entries.some(newEntry => newEntry.key && existingEntry.key === newEntry.key);
-  });
-
-  const updated = [...filteredExisting, ...entries];
+  // Start from what is stored now, and keep everything else in the field (the enrollment questionnaire)
+  const { data: stored, error: readError } = await supabase.from('applications').select('uploaded_documents').eq('id', currentApplication.id).single();
+  if (readError) throw readError;
+  const raw = stored.uploaded_documents;
+  const isReplaced = existingEntry => entries.some(newEntry => newEntry.key && existingEntry?.key === newEntry.key);
+  let updated;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    updated = Object.fromEntries(Object.entries(raw).filter(([key, value]) => !/^\d+$/.test(key) || !isReplaced(value)));
+    let next = Math.max(-1, ...Object.keys(raw).filter(key => /^\d+$/.test(key)).map(Number)) + 1;
+    entries.forEach(entry => { updated[next++] = entry; });
+  } else {
+    updated = [...(raw || []).filter(entry => !isReplaced(entry)), ...entries];
+  }
 
   const { data, error } = await supabase
     .from('applications')
     .update({ uploaded_documents: updated })
     .eq('id', currentApplication.id)
-    .select()
+    .select(STATUS_COLUMNS)
     .single();
 
   if (error) throw error;
@@ -1986,6 +2019,7 @@ function logout() {
   sessionStorage.removeItem('applicationReference');
   sessionStorage.removeItem('applicantName');
   sessionStorage.removeItem('applicationId');
+  sessionStorage.removeItem('applicationStatusData');
   sessionStorage.removeItem('qrCodeAccess');
   
   // If QR access, redirect to home instead of login
@@ -2001,36 +2035,7 @@ async function refreshStatus() {
   }
   
   try {
-    const supabase = initSupabase();
-    if (!supabase) {
-      throw new Error('Supabase not configured');
-    }
-    
-    const username = sessionStorage.getItem('applicationUsername');
-    const referenceNumber = sessionStorage.getItem('applicationReference');
-    
-    if (!username || !referenceNumber) {
-      throw new Error('Session expired. Please log in again.');
-    }
-    
-    // Fetch latest application data
-    const { data: application, error } = await supabase
-      .from('applications')
-      .select('*')
-      .eq('username', username)
-      .eq('reference_number', referenceNumber)
-      .single();
-    
-    if (error) {
-      throw error;
-    }
-    
-    if (!application) {
-      throw new Error('Application not found');
-    }
-    
-    // Update display with fresh data
-    displayApplicationStatus(application);
+    showApplication(await fetchApplication());
     
     // Show success feedback
     showRefreshNotification('Status updated successfully!', 'success');
@@ -2099,6 +2104,7 @@ function showRefreshNotification(message, type = 'info') {
 let statusRealtimeChannel;
 
 function startStatusPolling() {
+  if (statusRealtimeChannel) return;
   const supabase = initSupabase();
   if (!supabase) return;
 
@@ -2448,32 +2454,38 @@ function showCustomAlert(message, type = 'info') {
   }, 5000);
 }
 
-// View Acceptance Letter function
-async function viewAcceptanceLetter() {
-  try {
-    const app = window.currentApplicationData;
-    
-    console.log('🔍 DEBUG: Opening acceptance letter');
-    console.log('📋 Application data:', app);
-    
-    if (!app) {
-      showCustomAlert('⚠️ Unable to load acceptance letter. Please refresh the page.', 'error');
-      return;
-    }
-    
-    // Same mapping as the student portal and the admin page (js/acceptance-letter-data.js); dates come from the record
-    const letterData = buildAcceptanceLetterData(app, {});
+// The letter needs a few more fields than this page (js/acceptance-letter-data.js)
+let letterApplication = null;   // { id, data, loading }
+function prepareAcceptanceLetter(application) {
+  if (letterApplication?.id === application.id && letterApplication.status === application.status) return letterApplication.loading;
+  const letter = letterApplication = { id: application.id, status: application.status, data: null };
+  letter.loading = fetchAcceptanceApplication(initSupabase(), application.id).then(data => {
+    if (!data) throw new Error('Letter data not found');
+    letter.data = data;
+    return data;
+  });
+  letter.loading.catch(error => {
+    console.warn('Acceptance letter data not loaded:', error);
+    if (letterApplication === letter) letterApplication = null;   // the next click tries again
+  });
+  return letter.loading;
+}
 
-    console.log('📬 Letter data prepared:', letterData);
-    
-    // Store data in localStorage (works across windows, unlike sessionStorage)
-    localStorage.setItem('ACCEPTANCE_LETTER_DATA', JSON.stringify(letterData));
-    console.log('💾 Stored in localStorage');
-    
-    // Open acceptance letter in a new window
-    window.open('acceptance-letter.html', '_blank');
-    
+// The window opens during the click (browsers block it later) and gets its page as soon as the letter is ready
+async function viewAcceptanceLetter() {
+  let letterWindow = null;
+  try {
+    if (!currentApplication) throw new Error('Application not loaded');
+    let data = letterApplication?.data;
+    if (!data) {
+      letterWindow = window.open('', '_blank');
+      data = await prepareAcceptanceLetter(currentApplication);
+    }
+    localStorage.setItem('ACCEPTANCE_LETTER_DATA', JSON.stringify(buildAcceptanceLetterData(data, {})));
+    if (letterWindow) letterWindow.location.href = new URL('acceptance-letter.html', window.location.href).href;
+    else window.open('acceptance-letter.html', '_blank');
   } catch (error) {
+    if (letterWindow) letterWindow.close();
     console.error('Error viewing acceptance letter:', error);
     showCustomAlert('⚠️ Unable to open acceptance letter. Please try again.', 'error');
   }

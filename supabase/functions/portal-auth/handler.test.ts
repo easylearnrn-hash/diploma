@@ -9,7 +9,7 @@ const SECRET = 'test-secret-test-secret-test-secret-0123456789'
 const APP = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1'
 const APP_ROW = {
   id: APP, reference_number: 'REF-1', control_number: 'ACN-2026-104155', applicant_name: 'Ani Test', status: 'ENROLLED',
-  username: 'a.test', email: 'ani@example.com', institutional_email: 'a.test@acnhs.am', payload: { dateOfBirth: 'February 12, 2003', passport: 'AN123' },
+  username: 'a.test', email: 'ani@example.com', institutional_email: 'a.test@acnhs.am', payload: { dateOfBirth: 'February 12, 2003', passport: 'AN123', documents: [{ data: 'base64' }], applicantPhoto: 'base64' },
   date_of_birth: null, verification_hash: 'SHA256-ABC123',
 }
 let pwHash = ''
@@ -51,6 +51,8 @@ Deno.test('student-login: the record comes back only with the right password; un
   assertEquals((await verifyPortalToken(SECRET, ok.json.token))?.role, 'student')
   const app = await call({ action: 'student-login', identifier: 'a.test', passwordHash: right, mode: 'application' })
   assertEquals(app.json.match, true)
+  // The files and photo stored in the payload stay on the server; the rest of it is still there
+  assertEquals(app.json.application.payload, { dateOfBirth: 'February 12, 2003', passport: 'AN123' })
 })
 
 Deno.test('applicant-open: control number + date of birth, or the e-mailed key, gives a limited applicant session', async () => {
