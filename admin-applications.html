@@ -1287,7 +1287,7 @@
                 <p id="questionnaireInfo" aria-live="polite"></p>
                 <div class="aw-row" style="margin-top:14px;">
                   <button type="button" class="aw-btn is-small" id="viewQuestionnaireBtn" hidden><svg class="aw-i"><use href="#aw-eye"/></svg>View answers</button>
-                  <button type="button" class="aw-btn is-small" id="requestQuestionnaireBtn" onclick="requestQuestionnaire()" hidden><svg class="aw-i"><use href="#aw-mail"/></svg>Email the questionnaire</button>
+                  <button type="button" class="aw-btn is-small" id="requestQuestionnaireBtn" onclick="requestQuestionnaire()" hidden><svg class="aw-i"><use href="#aw-mail"/></svg><span id="requestQuestionnaireLabel">Email the questionnaire</span></button>
                 </div>
               </div>
             </div>
@@ -3066,11 +3066,11 @@
                   <table>
                     <tr>
                       <th style="width:50%;"><span class="lang en">Date Permanently Left Armenia</span><span class="lang hy"> / ՀՀ-ից մշտապես հեռանալու ամսաթիվ</span></th>
-                      <td class="value">${langMode === 'two-col' ? formatDateDDMonYYYY(residency.permanent_departure_date).en : formatDateDDMonYYYY(residency.permanent_departure_date)}</td>
+                      <td class="value">${residency.still_lives_in_armenia === true ? '<strong><span class="lang en">Still lives in Armenia</span><span class="lang hy"> / Շարունակում է բնակվել Հայաստանում</span></strong>' : langMode === 'two-col' ? formatDateDDMonYYYY(residency.permanent_departure_date).en : formatDateDDMonYYYY(residency.permanent_departure_date)}</td>
                     </tr>
                     <tr>
                       <th style="width:50%;"><span class="lang en">Visited Armenia After Leaving</span><span class="lang hy"> / Այցելել է Հայաստան մեկնելուց հետո</span></th>
-                      <td class="value">${{ true: '<strong><span class="lang en">YES</span><span class="lang hy"> / ԱՅՈ</span></strong>', false: '<strong><span class="lang en">NO</span><span class="lang hy"> / ՈՉ</span></strong>' }[residency.visited_armenia_after_leaving] || '<span class="lang en">Not answered</span><span class="lang hy"> / Պատասխան չկա</span>'}</td>
+                      <td class="value">${residency.still_lives_in_armenia === true ? '<span class="lang en">Does not apply</span><span class="lang hy"> / Կիրառելի չէ</span>' : { true: '<strong><span class="lang en">YES</span><span class="lang hy"> / ԱՅՈ</span></strong>', false: '<strong><span class="lang en">NO</span><span class="lang hy"> / ՈՉ</span></strong>' }[residency.visited_armenia_after_leaving] || '<span class="lang en">Not answered</span><span class="lang hy"> / Պատասխան չկա</span>'}</td>
                     </tr>
                   </table>
                 </div>
@@ -3109,7 +3109,9 @@
                         </tr>
                       `).join('')}
                     </table>`;
-                  })() : residency.visited_armenia_after_leaving === false ? 
+                  })() : residency.still_lives_in_armenia === true ?
+                    `<p style="padding:10px;border:1px solid var(--line2);margin:0;background:#fcfcfc;"><span class="lang en">Does not apply: the applicant still lives in Armenia.</span><span class="lang hy"> / Կիրառելի չէ․ դիմորդը շարունակում է բնակվել Հայաստանում։</span></p>` :
+                    residency.visited_armenia_after_leaving === false ? 
                     `<p style="padding:10px;border:1px solid var(--line2);margin:0;background:#fcfcfc;"><span class="lang en">Student indicated they have NOT visited Armenia after leaving permanently.</span><span class="lang hy"> / Ուսանողը նշել է, որ չի այցելել Հայաստան մշտապես հեռանալուց հետո։</span></p>` :
                     `<p style="padding:10px;border:1px solid var(--line2);margin:0;background:#fcfcfc;"><span class="lang en">No travel history recorded.</span><span class="lang hy"> / Ճամփորդական պատմություն չկա։</span></p>`}
                 </div>
@@ -3215,7 +3217,8 @@
       const visited = yesNo(residency.visited_armenia_after_leaving);
       const studied = yesNo(education.armenian_edu);
 
-      const facts = [
+      const stillThere = residency.still_lives_in_armenia === true;
+      const facts = stillThere ? [] : [
         ['Left Armenia', day(residency.permanent_departure_date) || 'Not answered'],
         ['Visits since then', trips.length ? String(trips.length) : visited === 'No' ? 'None' : 'Not answered'],
         ['Days in Armenia', trips.length ? String(total) : visited === 'No' ? '0' : '–'],
@@ -3223,7 +3226,8 @@
       ];
 
       return `<div class="aw-stack">
-        <div class="qa-facts">${facts.map(([label, value]) => `<div><span>${label}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>
+        ${stillThere ? card('globe', 'Time in Armenia', '<p>They still live in Armenia, so there is no departure date and there are no visits.</p>') : ''}
+        <div class="qa-facts"${stillThere ? ' hidden style="display:none"' : ''}>${facts.map(([label, value]) => `<div><span>${label}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>
         ${card('user', 'Personal information', `<div class="aw-fields">${field('Full legal name', personal.full_name)}${field('Date of birth', day(personal.date_of_birth))}</div>`)}
         ${card('school', 'Education', `<div class="aw-fields">
           ${field('Finished high school', day(education.hs_grad_date))}
@@ -3231,7 +3235,7 @@
           ${studied === 'Yes' ? field('School in Armenia', education.armenian_institution, true) + field('Applied on', day(education.application_date)) + field('Graduated on', day(education.graduation_date) || 'Not graduated, or still studying') : ''}
         </div>`)}
         ${card('phone', 'Emergency contact in Armenia', `<div class="aw-fields">${field('Name', emergency.name)}${field('Relationship', emergency.relationship)}${phoneField(emergency.phone)}${field('Address', emergency.address)}</div>`)}
-        ${card('globe', 'Visits to Armenia', trips.length ? `
+        ${stillThere ? '' : card('globe', 'Visits to Armenia', trips.length ? `
           <table class="qa-trips">
             <thead><tr><th scope="col">Arrived</th><th scope="col">Left</th><th scope="col">Stay</th><th scope="col">Reason</th></tr></thead>
             <tbody>${trips.map(trip => `<tr><td data-label="Arrived">${escapeHtml(day(trip.arrival) || '–')}</td><td data-label="Left">${escapeHtml(day(trip.departure) || '–')}</td><td data-label="Stay">${days(tripDays(trip))}</td><td data-label="Reason">${escapeHtml(realValue(trip.purpose) || '–')}</td></tr>`).join('')}</tbody>
@@ -5761,12 +5765,12 @@
       }
       showQuestionnaireState(app);
       if (app.questionnaire) return;
-      const { data, error } = await getSupabaseClient()
-        .from('enrollment_questionnaires')
-        .select('id, created_at')
-        .eq('application_id', app.id)
-        .order('created_at', { ascending: false })
-        .limit(1);
+      const supabase = getSupabaseClient();
+      const [{ data, error }, invitation] = await Promise.all([
+        supabase.from('enrollment_questionnaires').select('id, created_at').eq('application_id', app.id).order('created_at', { ascending: false }).limit(1),
+        supabase.from('applications').select('questionnaire_invited_at').eq('id', app.id).single()
+      ]);
+      if (!invitation.error) app.questionnaire_invited_at = invitation.data.questionnaire_invited_at;
       if (error) console.warn('Questionnaire check failed:', error.message);
       else app.questionnaire = data?.[0] ? { id: data[0].id, date: data[0].created_at } : null;
       if (currentApplicationId !== app.id) return;
@@ -5778,7 +5782,12 @@
       const answers = app.questionnaire;
       $id('questionnaireInfo').textContent = answers
         ? `Submitted${answers.date ? ` on ${formatDateTime(answers.date)}` : ''}.`
-        : failed ? 'Could not check right now.' : answers === null ? 'The applicant has not filled it in yet.' : 'Checking…';
+        : failed ? 'Could not check right now.'
+        : answers !== null ? 'Checking…'
+        : app.questionnaire_invited_at ? `Invited on ${formatDateTime(app.questionnaire_invited_at)}. Not filled in yet.`
+        : app.questionnaire_invited_at === null ? 'Not invited yet. The form stays closed for this applicant until you email it.'
+        : 'The applicant has not filled it in yet.';
+      $id('requestQuestionnaireLabel').textContent = app.questionnaire_invited_at ? 'Email it again' : 'Email the questionnaire';
       setHidden('viewQuestionnaireBtn', !answers);
       setHidden('requestQuestionnaireBtn', answers !== null);
       $id('viewQuestionnaireBtn').onclick = () => openQuestionnaire(app.id);
@@ -5792,7 +5801,27 @@
         return;
       }
       const email = buildQuestionnaireEmail(app);
-      showEmailPreviewModal(email, () => dispatchStatusEmail(email));
+      showEmailPreviewModal(email, () => inviteToQuestionnaire(app, email));
+    }
+
+    // The form opens only for invited applicants, so the invitation is saved before the email with its link leaves
+    async function inviteToQuestionnaire(app, email) {
+      const supabase = getSupabaseClient();
+      const save = async value => {
+        const { data, error } = await supabase.from('applications').update({ questionnaire_invited_at: value }).eq('id', app.id).select('id');
+        if (error || !data?.length) throw new Error(`The form could not be opened for this applicant, so no email was sent. ${error?.message || ''}`.trim());
+      };
+      const before = app.questionnaire_invited_at || null;
+      const now = new Date().toISOString();
+      await save(now);
+      try {
+        await dispatchStatusEmail(email);
+      } catch (error) {
+        await save(before).catch(undoError => console.warn('Invitation date not restored:', undoError));
+        throw error;
+      }
+      app.questionnaire_invited_at = now;
+      if (currentApplicationId === app.id) showQuestionnaireState(app);
     }
 
     function buildQuestionnaireEmail(app) {

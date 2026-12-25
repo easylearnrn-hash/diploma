@@ -10,7 +10,7 @@ const APP = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1'
 const APP_ROW = {
   id: APP, reference_number: 'REF-1', control_number: 'ACN-2026-104155', applicant_name: 'Ani Test', status: 'ENROLLED',
   username: 'a.test', email: 'ani@example.com', institutional_email: 'a.test@acnhs.am', payload: { dateOfBirth: 'February 12, 2003', passport: 'AN123', documents: [{ data: 'base64' }], applicantPhoto: 'base64' },
-  date_of_birth: null, verification_hash: 'SHA256-ABC123',
+  date_of_birth: null, verification_hash: 'SHA256-ABC123', questionnaire_invited_at: null as string | null,
 }
 let pwHash = ''
 let n = 0
@@ -65,6 +65,14 @@ Deno.test('applicant-open: control number + date of birth, or the e-mailed key, 
   assertEquals((await call({ action: 'applicant-open', applicationId: APP, key: 'SHA256-ABC123' })).status, 200)
   assertEquals((await call({ action: 'applicant-open', applicationId: APP, key: 'SHA256-ABC124' })).status, 404)
   assertEquals((await call({ action: 'applicant-open', control: 'ACN-2026-104155' })).status, 400)
+  // The enrollment questionnaire opens only after the invitation, and says so only to the applicant themselves
+  const form = { action: 'applicant-open', control: 'ACN-2026-104155', dateOfBirth: '2003-02-12', form: 'questionnaire' }
+  const early = await call(form)
+  assertEquals([early.status, early.json.code, early.json.token], [403, 'not_invited', undefined])
+  assertEquals((await call({ ...form, dateOfBirth: '2003-12-02' })).json.code, 'not_found')
+  APP_ROW.questionnaire_invited_at = '2026-02-08T10:00:00Z'
+  assertEquals((await call(form)).status, 200)
+  APP_ROW.questionnaire_invited_at = null
 })
 
 Deno.test('typed identifiers cannot carry PostgREST operators; dates of birth in the stored formats are understood', () => {

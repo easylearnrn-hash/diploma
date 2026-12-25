@@ -96,6 +96,7 @@ Apply with `supabase/data-lockdown-phase2c.sql` after the site and the `portal-a
 | login.html student + application sign-in, Videocall pages | looked the account up with the public key, then checked the password | `portal-auth` `student-login`: lookup + password check on the server; the record comes back only on a match; unknown account and wrong password answer the same |
 | application-status.html `?ctrl=` | showed the whole application to anyone with a control number | redirects to the public verification page; the page itself needs the signed session from the sign-in |
 | final-form.html, info-form.html, login.html document upload | control number only | control number **and date of birth** → `portal-auth` `applicant-open` → 2-hour applicant session for that one application |
+| final-form.html (enrollment questionnaire) | open to every applicant | invited applicants only: `applications.questionnaire_invited_at`, set when the admin window e-mails the questionnaire (`supabase/questionnaire-invitations.sql`); checked by `portal-auth` (`form: 'questionnaire'`) and by `admin-data` when it is saved |
 | active-student-response.html | read the row with the public key | `applicant-open` with the link's application id + key |
 | admission-form.html | insert + read back | the page chooses the row id, inserts without reading back, then opens an applicant session (`applicant-open` with id + verification code) for the follow-up updates |
 | info.html, VID.html | public key | admin session (gateway) |

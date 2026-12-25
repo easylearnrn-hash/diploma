@@ -1,7 +1,7 @@
 // Questionnaires and student forms through the admin-data gateway (phase 2C, DATA-LOCKDOWN-SETUP.md).
 //
 //   enrollment_questionnaires  admin: everything. student / applicant: their own application's questionnaire (application_id =
-//                              token subject): read, add, update. viewer: read. teacher: nothing.
+//                              token subject): read, update, and add once invited (questionnaire_invited_at). viewer: read. teacher: nothing.
 //   student_form_submissions   admin: everything. student: their own submissions (student_id is one of their ids): read, submit,
 //                              add attachments. viewer: read. applicant / teacher: nothing.
 // The scope is appended by the gateway; inserted rows must name the signed-in person themselves.
@@ -75,13 +75,14 @@ export async function ownedAccess(
     }
     if (method !== 'POST') return refuse('Not allowed')
     // A new (or upserted) questionnaire must be this application's: its id and its control number
-    const app = await lookup(deps, `applications?select=control_number,document_id&id=eq.${subject}&limit=1`)
+    const app = await lookup(deps, `applications?select=control_number,document_id,questionnaire_invited_at&id=eq.${subject}&limit=1`)
     if (app === null) return null
     const control = String(app[0]?.control_number || '')
     for (const r of rows) {
       if (String(r.application_id || '') !== subject) return refuse('A questionnaire can only be saved for your own application')
       if (r.control_number != null && String(r.control_number) !== control) return refuse('A questionnaire can only be saved for your own application')
     }
+    if (!app[0]?.questionnaire_invited_at) return refuse('This form is not open for you yet. We will email you when it is time.', 403, 'not_invited')
     const conflict = params.get('on_conflict')
     if (conflict && !['control_number', 'application_id', 'id'].includes(conflict)) return refuse('Not allowed')
     return { ok: true, filters: [] }

@@ -153,6 +153,7 @@
     .trip-head .text-button { margin-left: auto; color: var(--error); }
     .actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 32px; }
     .actions .is-main { margin-left: auto; min-width: 170px; }
+    .form-error.is-calm { border-color: rgba(201, 168, 76, 0.45); background: rgba(201, 168, 76, 0.12); color: #f3e6c0; }
     .form-error { margin-top: 24px; padding: 14px 18px; border: 1px solid rgba(255, 157, 157, 0.5); border-radius: 14px; background: rgba(255, 120, 120, 0.1); color: #ffd0d0; }
 
     .review { display: grid; gap: 14px; margin-bottom: 28px; }
@@ -179,6 +180,7 @@
     .help a { color: var(--gold-light); }
 
     @media (max-width: 600px) {
+      .choices.is-long { grid-template-columns: 1fr; }
       body { padding: 18px 12px 48px; }
       .brand { margin-bottom: 20px; }
       .brand-seal { width: 100px; height: 100px; }
@@ -315,11 +317,21 @@
       <!-- 4. Time in Armenia -->
       <section class="step" data-step="4" hidden>
         <h2 tabindex="-1">Your time in Armenia</h2>
-        <p class="lead">The stamps in your passport show the exact dates.</p>
+        <p class="lead">Tell us where you live now, and when you were in Armenia.</p>
         <div class="fields">
+          <div class="field is-full" role="radiogroup" aria-labelledby="livesLabel" id="livesNow">
+            <span class="label" id="livesLabel">Where do you live now?</span>
+            <div class="choices is-long">
+              <label class="choice"><input type="radio" name="livesNow" value="left" id="livesLeft">I left Armenia</label>
+              <label class="choice"><input type="radio" name="livesNow" value="armenia" id="livesArmenia">I still live in Armenia</label>
+            </div>
+          </div>
+        </div>
+        <div class="fields" id="leftArmeniaSection" style="margin-top:24px;" hidden>
           <div class="field">
             <label for="departureDate">Date you left Armenia permanently</label>
             <input type="date" id="departureDate" name="departureDate">
+            <p class="hint">The stamps in your passport show the exact dates.</p>
           </div>
           <div class="field is-full" role="radiogroup" aria-labelledby="visitedLabel" id="visitedAfterLeaving">
             <span class="label" id="visitedLabel">Have you visited Armenia since then?</span>
@@ -478,9 +490,13 @@
     function forgetApplicantSession() {
       try { ['applicantControl', 'applicantSessionExpires'].forEach(key => sessionStorage.removeItem(key)); } catch (_) { /* storage blocked */ }
     }
+    function notOpenYet() {
+      return Object.assign(new Error('This form is not open for you yet. We will email you when it is time.'), { isCalm: true });
+    }
     async function openApplicantSession(control, dateOfBirth) {
-      const answer = await PortalAuth.openApplication({ control, dateOfBirth });
+      const answer = await PortalAuth.openApplication({ control, dateOfBirth, form: 'questionnaire' });
       if (!answer?.ok) {
+        if (answer?.reason === 'not_invited') throw notOpenYet();
         throw new Error(answer?.reason === 'not_found' || !answer?.message
           ? 'We could not find an application with this control number and date of birth. Please check both.' : answer.message);
       }
@@ -493,18 +509,20 @@
     // Opens the application, then fills the form: with what was being written in this tab, or with the answers sent earlier
     async function loadApplication(control) {
       if (!hasApplicantSession(control)) await openApplicantSession(control, valueOf('verifyDob'));
-      const { data, error } = await db.from('applications').select('id, document_id, applicant_name, date_of_birth').eq('control_number', control).single();
+      const { data, error } = await db.from('applications').select('id, document_id, applicant_name, date_of_birth, questionnaire_invited_at').eq('control_number', control).single();
       if (error || !data) {
         forgetApplicantSession();
         throw new Error('We could not load your application. Please try again.');
       }
+      // The session may come from another form of this application
+      if (!data.questionnaire_invited_at) throw notOpenYet();
       application = data;
       const { data: earlier } = await db.from('enrollment_questionnaires').select('created_at, questionnaire_data')
         .eq('application_id', data.id).order('created_at', { ascending: false }).limit(1);
 
       // Another application may have been open before: start clean
       DRAFT_FIELDS.forEach(id => { $(id).value = ''; });
-      ['armenianEdu', 'visitedAfterLeaving'].forEach(name => setChoice(name, ''));
+      ['armenianEdu', 'livesNow', 'visitedAfterLeaving'].forEach(name => setChoice(name, ''));
       setTrips([]);
       $('earlierNote').hidden = true;
       $('fullName').value = data.applicant_name || '';
@@ -533,6 +551,7 @@
       $('applicationDate').value = toIsoDate(education.application_date);
       $('graduationDate').value = toIsoDate(education.graduation_date);
       $('departureDate').value = toIsoDate(travel.permanent_departure_date);
+      setChoice('livesNow', travel.still_lives_in_armenia ? 'armenia' : travel.permanent_departure_date ? 'left' : '');
       setChoice('visitedAfterLeaving', trips.length || travel.visited_armenia_after_leaving === true ? 'yes' : travel.visited_armenia_after_leaving === false ? 'no' : '');
       setTrips(trips.map(trip => ({ arrival: toIsoDate(trip.arrival), departure: toIsoDate(trip.departure), purpose: trip.purpose || '' })));
       $('emergencyName').value = contact.name || '';
@@ -547,13 +566,14 @@
     }
     function saveDraft() {
       if (!application) return;
-      const draft = { control: valueOf('controlNumber'), step, armenianEdu: chosen('armenianEdu'), visited: chosen('visitedAfterLeaving'), trips: readTrips(), fields: {} };
+      const draft = { control: valueOf('controlNumber'), step, armenianEdu: chosen('armenianEdu'), livesNow: chosen('livesNow'), visited: chosen('visitedAfterLeaving'), trips: readTrips(), fields: {} };
       DRAFT_FIELDS.forEach(id => { draft.fields[id] = $(id).value; });
       try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch (_) { /* storage blocked */ }
     }
     function fillDraft(draft) {
       DRAFT_FIELDS.forEach(id => { $(id).value = draft.fields?.[id] || ''; });
       setChoice('armenianEdu', draft.armenianEdu);
+      setChoice('livesNow', draft.livesNow || (draft.fields?.departureDate ? 'left' : ''));
       setChoice('visitedAfterLeaving', draft.visited);
       setTrips(draft.trips || []);
       isDirty = true;
@@ -591,16 +611,16 @@
       const trips = readTrips();
       cards.forEach((card, index) => {
         const { arrival, departure } = trips[index];
-        const isWhole = arrival && departure && departure >= arrival;
+        const isWhole = Boolean(arrival && departure && departure >= arrival);
         card.querySelector('h3').textContent = `Visit ${index + 1}`;
         card.querySelector('[data-remove]').hidden = cards.length === 1;
         const stay = card.querySelector('.stay');
         stay.hidden = !isWhole;
         stay.textContent = isWhole ? dayCount(daysBetween(arrival, departure)) : '';
         // Unusual, but possible: point it out without stopping the student
-        const overlap = isWhole && trips.findIndex((other, at) => at !== index && other.arrival && other.departure && other.arrival < departure && other.departure > arrival);
+        const overlap = !isWhole ? -1 : trips.findIndex((other, at) => at !== index && other.arrival && other.departure && other.arrival < departure && other.departure > arrival);
         const warning = arrival && left && arrival < left ? `This visit is before ${showDate(left)}, the day you left Armenia. Please check the dates.`
-          : overlap !== false && overlap >= 0 ? `These dates overlap with visit ${overlap + 1}. Please check them.` : '';
+          : overlap >= 0 ? `These dates overlap with visit ${overlap + 1}. Please check them.` : '';
         const note = card.querySelector('[data-warning]');
         note.hidden = !warning;
         note.textContent = warning;
@@ -622,7 +642,9 @@
     }
     function refreshAll() {
       $('armenianEduSection').hidden = chosen('armenianEdu') !== 'yes';
-      $('travelHistorySection').hidden = chosen('visitedAfterLeaving') !== 'yes';
+      const hasLeft = chosen('livesNow') === 'left';
+      $('leftArmeniaSection').hidden = !hasLeft;
+      $('travelHistorySection').hidden = !hasLeft || chosen('visitedAfterLeaving') !== 'yes';
       if (!$('trips').children.length) addTrip();
       form.querySelectorAll('input[type="date"]').forEach(input => input.dispatchEvent(new Event('refresh')));
       refreshTrips();
@@ -676,7 +698,8 @@
           if ($('graduationDate').value) pastDate($('graduationDate'), '', { after: $('applicationDate').value, afterMessage: 'This date is before you applied.' });
         }
       }
-      if (number === 4) {
+      if (number === 4 && !chosen('livesNow')) add($('livesNow'), 'Please choose one.');
+      if (number === 4 && chosen('livesNow') === 'left') {
         pastDate($('departureDate'), 'Please choose the date you left Armenia.', beforeBirth);
         if (!chosen('visitedAfterLeaving')) add($('visitedAfterLeaving'), 'Please choose Yes or No.');
         if (chosen('visitedAfterLeaving') === 'yes') tripCards().forEach(card => {
@@ -736,7 +759,8 @@
       $('backButton').disabled = busy;
       if (text) $('nextButton').textContent = text;
     }
-    function showFormError(message) {
+    function showFormError(message, isCalm = false) {
+      $('formError').classList.toggle('is-calm', isCalm);
       $('formError').textContent = message;
       $('formError').hidden = false;
       $('formError').scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -750,9 +774,9 @@
         const next = await loadApplication(control);
         showStep(Math.min(Math.max(next, 2), LAST_STEP));
       } catch (error) {
-        console.error('Application not opened:', error);
+        if (!error.isCalm) console.error('Application not opened:', error);
         $('nextButton').textContent = 'Continue';
-        showFormError(error.message);
+        showFormError(error.message, error.isCalm);
       } finally {
         setBusy(false);
       }
@@ -805,7 +829,8 @@
     // ----- the answers: as stored, and as shown in the review, the printed copy and the email -----
     function readAnswers() {
       const studied = chosen('armenianEdu') === 'yes';
-      const visited = chosen('visitedAfterLeaving') === 'yes';
+      const stillThere = chosen('livesNow') === 'armenia';
+      const visited = !stillThere && chosen('visitedAfterLeaving') === 'yes';
       return {
         control_number: valueOf('controlNumber'),
         personal_info: { full_name: valueOf('fullName'), date_of_birth: $('dateOfBirth').value },
@@ -817,8 +842,9 @@
           graduation_date: studied ? $('graduationDate').value || null : null
         },
         residency_travel: {
-          permanent_departure_date: $('departureDate').value,
-          visited_armenia_after_leaving: visited,
+          still_lives_in_armenia: stillThere,
+          permanent_departure_date: stillThere ? null : $('departureDate').value,
+          visited_armenia_after_leaving: stillThere ? null : visited,
           travel_history: visited ? readTrips().map(trip => ({ ...trip, duration: String(daysBetween(trip.arrival, trip.departure)) })) : []
         },
         emergency_contact: { name: valueOf('emergencyName'), relationship: valueOf('emergencyRelationship'), phone: valueOf('emergencyPhone'), address: valueOf('emergencyAddress') },
@@ -836,7 +862,7 @@
           ['Applied to a school in Armenia', education.armenian_edu === 'yes' ? 'Yes' : 'No'],
           ...(education.armenian_edu === 'yes' ? [['School in Armenia', education.armenian_institution], ['Applied on', showDate(education.application_date)], ['Graduated on', showDate(education.graduation_date) || 'Not graduated, or still studying']] : [])
         ] },
-        { step: 4, title: 'Time in Armenia', rows: [
+        { step: 4, title: 'Time in Armenia', rows: travel.still_lives_in_armenia ? [['Lives now', 'Still in Armenia']] : [
           ['Left Armenia permanently', showDate(travel.permanent_departure_date)],
           ['Visited Armenia since then', travel.visited_armenia_after_leaving ? 'Yes' : 'No'],
           ...travel.travel_history.map((trip, index) => [`Visit ${index + 1}`, `${showDate(trip.arrival)} to ${showDate(trip.departure)} (${dayCount(Number(trip.duration)).toLowerCase()}), ${trip.purpose}`])

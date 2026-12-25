@@ -17,7 +17,7 @@
 //   applicant-open          { control, dateOfBirth } or { applicationId, key }   -> { ok, token, application }
 //     Follow-up forms (final-form, info-form, document upload) and e-mailed links (key = the application's verification code).
 //     The token has the role 'applicant': for 2 hours it can read and edit that one application through the gateway, nothing else
-//     (no e-mail, no grades).
+//     (no e-mail, no grades). With form: 'questionnaire' (final-form) applicants who were not invited yet get code 'not_invited'.
 //
 // Action (signed session):
 //   transcript-codes        { portalToken } (student) or { adminToken, studentId } (admin "view as student")
@@ -35,7 +35,7 @@
 import { checkPrehashed, hashSecret, sha256Hex, verifyStoredPassword } from '../_shared/password.ts'
 import { signPortalToken, verifyPortalToken } from '../_shared/send-policy.ts'
 import { verifyAdminToken } from '../_shared/admin-token.ts'
-import { applicantSummary, findApplication, type LoginMode, linkedStudent, normalizeControl, normalizeDob, OPEN_COLUMNS, recordDobs, withoutFiles } from './applicant-access.ts'
+import { applicantSummary, findApplication, type LoginMode, linkedStudent, normalizeControl, normalizeDob, NOT_INVITED_MESSAGE, OPEN_COLUMNS, recordDobs, withoutFiles } from './applicant-access.ts'
 
 export type Env = (name: string) => string | undefined
 
@@ -435,6 +435,7 @@ export async function handlePortalAuth(req: Request, deps: Deps): Promise<Respon
       } else {
         return reply({ ok: false, code: 'bad_request', error: 'control and dateOfBirth (or applicationId and key) are required' }, 400, cors)
       }
+      if (body.form === 'questionnaire' && !row.questionnaire_invited_at) return reply({ ok: false, code: 'not_invited', error: NOT_INVITED_MESSAGE }, 403, cors)
       const token = await signPortalToken(secret, { id: str(row.id), role: 'applicant' }, 2 * 60 * 60, now)
       return reply({ ok: true, token, application: applicantSummary(row) }, 200, cors)
     }

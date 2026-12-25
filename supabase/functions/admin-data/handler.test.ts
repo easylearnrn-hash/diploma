@@ -315,8 +315,9 @@ Deno.test('activity log: only signed-in people add lines, written in their own n
 
 Deno.test('applicant session: own application only, no mail, no grades; questionnaires and forms stay with their owner', async () => {
   clearGradeCaches()
+  let invited: string | null = '2026-02-08T10:00:00Z'
   lookupRows = (path, q) => {
-    if (path === 'applications' && q.get('select') === 'control_number,document_id') return [{ control_number: 'ACN-2026-1', document_id: 'D1' }]
+    if (path === 'applications' && q.get('select') === 'control_number,document_id,questionnaire_invited_at') return [{ control_number: 'ACN-2026-1', document_id: 'D1', questionnaire_invited_at: invited }]
     if (path === 'students' && q.get('select') === 'id,student_id') return [{ id: S1, student_id: 'ACNHS-1000001' }]
     return undefined
   }
@@ -335,6 +336,10 @@ Deno.test('applicant session: own application only, no mail, no grades; question
   assertEquals((await applicant('enrollment_questionnaires', { method: 'POST', query: 'on_conflict=control_number', body: { application_id: APP1, control_number: 'ACN-2026-9', questionnaire_data: {} } })).res.status, 403)
   assertEquals((await applicant('enrollment_questionnaires', { method: 'POST', body: { application_id: S2, questionnaire_data: {} } })).res.status, 403)
   assertEquals((await applicant('enrollment_questionnaires', { method: 'DELETE', query: 'id=eq.x' })).res.status, 403)
+  invited = null
+  const early = await applicant('enrollment_questionnaires', { method: 'POST', body: { application_id: APP1, control_number: 'ACN-2026-1', questionnaire_data: {} } })
+  assertEquals([early.res.status, early.json.code], [403, 'not_invited'])
+  assertEquals((await applicant('enrollment_questionnaires')).res.status, 200)
   assertEquals((await applicant('student_form_submissions')).json, [])
   // student forms: own ids only, office fields refused
   const f = await send('student_form_submissions', { student: APP1, query: 'select=id&or=(student_id.eq.X,institutional_email.eq.y)' })
@@ -462,6 +467,7 @@ Deno.test('inserts as supabase-js sends them (?columns=) work; a listed column m
   assertEquals(ok.res.status, 200)
   const sneaky = await send('video_call_sessions', { teacher: T1, method: 'POST', query: cols + '%2C%22room_code%22', body: [{ session_id: 's1', host_user_id: T1, status: 'live' }] })
   assertEquals(sneaky.res.status, 403)
+  lookupRows = (path) => path === 'applications' ? [{ control_number: 'ACN-2026-1', questionnaire_invited_at: '2026-02-08T10:00:00Z' }] : undefined
   const q = await send('enrollment_questionnaires', { headers: { 'x-portal-token': await signPortalToken(SECRET, { id: APP1, role: 'applicant' }) }, method: 'POST', query: 'columns=%22application_id%22%2C%22questionnaire_data%22', body: [{ application_id: APP1, questionnaire_data: {} }] })
   assertEquals(q.res.status, 200)
 })

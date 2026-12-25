@@ -131,4 +131,7 @@ export function applicantSummary(row: Row): Row {
   }
 }
 
-export const OPEN_COLUMNS = 'id,reference_number,control_number,document_id,applicant_name,status,date_of_birth,payload,verification_hash'
+export const OPEN_COLUMNS = 'id,reference_number,control_number,document_id,applicant_name,status,date_of_birth,payload,verification_hash,questionnaire_invited_at'
+
+// final-form.html is for invited applicants only (supabase/questionnaire-invitations.sql)
+export const NOT_INVITED_MESSAGE = 'This form is not open for you yet. We will email you when it is time.'
