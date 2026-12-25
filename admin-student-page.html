@@ -245,7 +245,7 @@
     <symbol id="aw-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   </svg>
 
-  <div class="bar"><div class="inner"><span>Full student record</span><button type="button" class="icon-button" id="close" aria-label="Close"><svg class="icon"><use href="#aw-close"/></svg></button></div></div>
+  <div class="bar"><div class="inner"><span>Student record</span><button type="button" class="icon-button" id="close" aria-label="Close"><svg class="icon"><use href="#aw-close"/></svg></button></div></div>
   <header class="identity-band"><div class="inner identity">
     <div class="avatar" id="photo" aria-hidden="true"></div>
     <div class="identity-text"><h1 id="name">Student</h1><div class="identity-meta" id="meta"></div></div>
@@ -499,12 +499,12 @@
 
     // ----- tabs -----
     const TABS = [
-      ['overview', 'Overview', renderOverview], ['documents', 'Documents', renderDocuments], ['grades', 'Grades', renderGrades], ['acceptance', 'Acceptance letter', renderLetter],
+      ['overview', 'Profile', renderOverview], ['documents', 'Documents', renderDocuments], ['grades', 'Grades', renderGrades], ['acceptance', 'Acceptance letter', renderLetter],
       ['emails', 'Emails', renderEmails], ['application', 'Application', renderApplication], ['settings', 'Account', renderAccount]
     ];
     let openTab = '';
     function renderTabs() {
-      $('tabs').innerHTML = TABS.map(([key, label]) => `<button type="button" role="tab" id="tab-${key}" aria-controls="panel-${key}" data-tab="${key}" tabindex="-1">${label}</button>`).join('');
+      $('tabs').innerHTML = '<button type="button" role="tab" aria-selected="false" data-action="summary">Summary</button>' + TABS.map(([key, label]) => `<button type="button" role="tab" id="tab-${key}" aria-controls="panel-${key}" data-tab="${key}" tabindex="-1">${label}</button>`).join('');
       $('panels').innerHTML = TABS.map(([key]) => `<div class="panel" role="tabpanel" id="panel-${key}" aria-labelledby="tab-${key}" hidden></div>`).join('');
       openTab = '';
       showTab(TABS.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'overview');
@@ -913,7 +913,8 @@
         setReady(true);
       } catch (error) {
         console.error('Acceptance letter not loaded:', error);
-        panel.querySelector('.letter').innerHTML = problem('The acceptance letter could not be loaded.', 'acceptance');
+        panel.querySelector('.letter').innerHTML = location.protocol === 'file:' ? '<div class="state"><p>The acceptance letter only opens on the website, not from a file on your computer.</p><a class="button" target="_blank" rel="noopener" href="https://www.acnhs.am/admin-students.html">Open the website</a></div>'
+          : problem('The acceptance letter could not be loaded.', 'acceptance');
       }
     }
     // The letter is a fixed A4 sheet: it is scaled down where there is less room
@@ -1251,13 +1252,13 @@
 
     // ----- closing: the Students page shows this page in a window -----
     function leave(message = 'closeStudentModal') {
-      if (window.parent !== window) window.parent.postMessage(message, location.origin === 'null' ? '*' : location.origin);
-      else location.href = `admin-students.html${student && message === 'closeStudentModal' ? `?id=${encodeURIComponent(student.id)}` : ''}`;
+      if (window.parent !== window) window.parent.postMessage(message, location.protocol === 'file:' ? '*' : location.origin);
+      else location.href = `admin-students.html${student && message === 'showSummary' ? `?id=${encodeURIComponent(student.id)}` : ''}`;
     }
 
     // ----- events -----
     const ACTIONS = {
-      edit: openEdit, exam: openExam, compose: openCompose, addTransfer: () => openTransfer(''), editTransfer: openTransfer, deleteTransfer,
+      summary: () => leave('showSummary'), edit: openEdit, exam: openExam, compose: openCompose, addTransfer: () => openTransfer(''), editTransfer: openTransfer, deleteTransfer,
       viewFile: index => viewFile(files[index]), downloadFile: (index, source) => downloadFile(files[index], source), deleteFile: index => deleteFile(files[index]),
       printLetter: () => letterWindow()?.print(),
       async downloadLetter(_, source) { source.disabled = true; try { await letterWindow()?.downloadAcceptanceLetterPdf(); } finally { source.disabled = false; } },
