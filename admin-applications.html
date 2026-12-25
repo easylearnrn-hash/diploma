@@ -293,6 +293,9 @@
       padding: 16px;
     }
     #questionnaireModal { z-index: 10001; }
+    /* admin-applications.html?window=1: only the application window, shown over another admin page */
+    html.is-window, html.is-window body { background: transparent !important; overflow: hidden; }
+    html.is-window .container { display: none; }
     #questionnaireModal .app-modal-card { max-width: 980px; }
     :is(#appDrawerModal, #questionnaireModal) * { min-width: 0; }
     :is(#appDrawerModal, #questionnaireModal) [hidden] { display: none !important; }
@@ -3708,10 +3711,49 @@
       }
     }
 
+    // ===== POP-UP: another admin page (admin-students.html) shows only the application window, in a frame over its own content =====
+    // It sends { action: 'openApplication', id } and { action: 'closeApplication' }; this page answers 'applicationsReady' and, once the
+    // window is closed, { action: 'applicationClosed', isChanged, isMissing }.
+    const isPopup = window.parent !== window && new URLSearchParams(location.search).get('window') === '1';
+    let hasPopupChanges = false;
+    const popupOrigin = location.protocol === 'file:' ? '*' : location.origin;
+    if (isPopup) document.documentElement.classList.add('is-window');
+
+    function setupPopup() {
+      // Any saved change counts, whichever button made it
+      const plainFetch = window.fetch;
+      window.fetch = function (input, init) {
+        const url = String(input?.url || input), method = String(init?.method || input?.method || 'GET').toUpperCase();
+        const isSaving = /\/admin-auth\b/.test(url) ? /"action":"[\w-]*-(set|update|create|delete)"/.test(String(init?.body))   // the password is read with a POST too
+          : !['GET', 'HEAD', 'OPTIONS'].includes(method) && /\/(admin-data|rest\/v1)\b/.test(url) && !/user_activity_log|__storage\/object\/sign/.test(url);
+        if (isSaving) hasPopupChanges = true;
+        return plainFetch.call(this, input, init);
+      };
+      window.addEventListener('message', async event => {
+        if (event.source !== window.parent) return;
+        if (event.data?.action === 'closeApplication') requestCloseDrawer();
+        if (event.data?.action !== 'openApplication') return;
+        // Read again every time: the record may have been changed since it was last shown here
+        applicationsData = [];
+        applicationIndexCache.clear();
+        buildApplicationsIndex(applicationsData);
+        hasPopupChanges = false;
+        const opening = openApplicationDrawer(event.data.id);
+        await opening.catch(error => console.error('Application not opened:', error));
+        if (!isDrawerOpen() && !currentApplicationId) tellPopupClosed(true);
+      });
+      window.parent.postMessage('applicationsReady', popupOrigin);
+    }
+
+    function tellPopupClosed(isMissing = false) {
+      window.parent.postMessage({ action: 'applicationClosed', isChanged: hasPopupChanges, isMissing }, popupOrigin);
+    }
+
     // Initialize
     document.addEventListener('DOMContentLoaded', () => {
       setupLists();
       setupDrawer();
+      if (isPopup) { setupPopup(); return; }
       switchTab('applications');
       refreshLists().then(openLinkedApplication);
     });
@@ -7568,6 +7610,7 @@
       currentRegistrationId = null;
       statusFormSnapshot = null;
       if (drawerReturnFocus?.isConnected) drawerReturnFocus.focus();
+      if (isPopup) tellPopupClosed();
     }
 
     // Dialogs opened from the application window leave the page behind it locked

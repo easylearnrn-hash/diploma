@@ -5,6 +5,9 @@
 (function() {
   'use strict';
 
+  // A page shown as a pop-up over another admin page has no menu of its own
+  if (window.parent !== window && new URLSearchParams(location.search).get('window') === '1') return;
+
   // Get user permissions from localStorage/sessionStorage
   function getUserPermissions() {
     try {

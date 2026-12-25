@@ -456,6 +456,7 @@
     // ----- loading -----
     async function load() {
       const id = params.get('id');
+      isAcademicsLoading = true;
       $('panels').innerHTML = `<div class="panel">${waiting}</div>`;
       // The database is far away: with the numbers in the address everything is asked for at the same time instead of one after the other
       const early = { application: params.get('app') && readApplication(params.get('app')), academics: id && params.get('code') && fetchAcademics(id, params.get('code')) };
@@ -512,7 +513,7 @@
       if (!$('photo').querySelector('img')) $('photo').textContent = initials(view.full_name);
       const isTest = String(metadataOf(student).test_account) === 'true';
       $('meta').innerHTML = `${badge(statusOf(view.status))}${isTest ? '<span class="badge">Test account</span>' : ''}<span>${copyable(student.student_id)}</span>${[PROGRAMS[view.program] || view.program, view.group, view.start_term && `Started ${termOf(view.start_term)}`].filter(Boolean).map(value => `<span>${esc(value)}</span>`).join('')}`;
-      $('actions').innerHTML = `${button('compose', 'Send email', 'mail', 'is-main')}${student.application_id ? `<a class="button" target="_top" href="admin-applications.html?id=${encodeURIComponent(student.application_id)}">${icon('list')}Application</a>` : ''}`;
+      $('actions').innerHTML = `${button('compose', 'Send email', 'mail', 'is-main')}${student.application_id ? `<a class="button" data-application target="_top" href="admin-applications.html?id=${encodeURIComponent(student.application_id)}">${icon('list')}Application</a>` : ''}`;
     }
 
     // ----- tabs -----
@@ -1219,7 +1220,7 @@
       const block = (title, value) => text(value) ? card('doc', title, `<p class="statement">${esc(text(value))}</p>`) : '';
       panel.innerHTML = `<div class="cards"><div class="column">
           ${card('list', 'Application', rows([['Status', esc(sentence(app.status))], ['Submitted', esc(showDate(app.submission_date || payload.submissionDate))], ['Program', esc(first(app.program, payload.programChoice))], ['Start term', esc(first(app.start_term, payload.startTerm))], ['Applied before', esc(yesNo(payload.previousApplication))], ['Earlier control number', esc(text(payload.previousApplicationControlNumber))]]),
-            `<a class="link" target="_top" href="admin-applications.html?id=${encodeURIComponent(student.application_id)}">Open the application</a>`)}
+            `<a class="link" data-application target="_top" href="admin-applications.html?id=${encodeURIComponent(student.application_id)}">Open the application</a>`)}
           ${card('user', 'Applicant', plainRows([['Full name', first(payload.applicantName, app.applicant_name)], ['Date of birth', showDate(first(app.date_of_birth, payload.dobIso, payload.dob))], ['Gender', sentence(payload.gender)], ['Nationality', payload.nationality], ['Place of birth', payload.birthLocation], ['Armenian citizen', yesNo(payload.armenianCitizen)], ['Applying from', residency.country], [statusLabel(residency), residency.value], ['Last time in Armenia', showDate(text(payload.lastTimeInArmenia))], ['Date left Armenia', showDate(text(payload.armeniaExitDate))]]))}
           ${card('school', 'Education', plainRows([['Level', payload.educationLevel], ['School', payload.institution], ['Field of study', payload.fieldOfStudy], ['Graduation year', payload.gradYear], ['GPA', payload.gpa]]))}
         </div><div class="column">
@@ -1383,6 +1384,8 @@
     document.addEventListener('click', event => {
       const source = event.target.closest('[data-action]'), copied = event.target.closest('[data-copy]'), tab = event.target.closest('[data-tab]');
       if (source) ACTIONS[source.dataset.action](source.dataset.value, source);
+      // Inside the Students page the application opens over the student
+      if (event.target.closest('[data-application]') && window.parent !== window && !event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); window.parent.postMessage('openApplication', parentOrigin); }
       if (copied) copy(copied.dataset.copy);
       if (tab) showTab(tab.dataset.tab);
     });
@@ -1394,7 +1397,9 @@
     });
     // The Students page prepares this page in the background and says which tab to show when it is needed
     window.addEventListener('message', event => {
-      if (window.parent === window || event.source !== window.parent || event.data?.action !== 'show' || !student || !$('panel-settings')) return;
+      if (window.parent === window || event.source !== window.parent) return;
+      if (event.data?.action === 'reload') { params.set('tab', openTab || 'overview'); load(); return; }
+      if (event.data?.action !== 'show' || !student || !$('panel-settings')) return;
       showTab(TABS.some(([key]) => key === event.data.tab) ? event.data.tab : 'overview');
       scrollTo(0, 0);
       if (!$('panel-settings').childElementCount) renderAccount();

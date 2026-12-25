@@ -169,6 +169,9 @@
     .tabs button:hover { color: #fff; }
     .tabs button[aria-current] { color: var(--gold-light); border-color: var(--gold); }
     .tabs button:focus-visible { outline-offset: -3px; }
+    #applicationWindow { padding: 0; background: none; }
+    #applicationWindow.is-waiting { background: rgba(2,6,23,0.6); }
+    #applicationWindow iframe { display: block; width: 100%; height: 100%; border: 0; }
     #recordWindow iframe { display: block; width: 100%; max-width: 1200px; height: 100%; margin: 0 auto; background: #0a1529; border: 1px solid var(--line); border-radius: 18px; }
     .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 10010; max-width: min(520px, calc(100vw - 32px)); padding: 13px 20px; border: 1px solid rgba(110,231,183,0.4); border-radius: 12px; background: #0f2a26; color: #c9f5e2; font-weight: 600; box-shadow: 0 16px 40px rgba(0,0,0,0.5); }
     .toast.is-error { border-color: rgba(252,165,165,0.5); background: #331a22; color: #fecaca; }
@@ -351,6 +354,8 @@
 
   <!-- The full record (documents, grades, letters, emails, settings) is its own page -->
   <div class="window" id="recordWindow" hidden><iframe title="Full student record"></iframe></div>
+  <!-- The application window of admin-applications.html, over the student -->
+  <div class="window" id="applicationWindow" hidden><iframe title="Application"></iframe></div>
 
   <script src="js/supabase.min.js"></script>
   <script src="js/supabase-config.js"></script>
@@ -700,7 +705,7 @@
       $('studentActions').innerHTML = `
         <button type="button" class="button is-main" data-edit>${icon('edit')}Edit</button>
         ${email ? `<a class="button" href="email-system.html?to=${encodeURIComponent(email)}&name=${encodeURIComponent(entry.name)}">${icon('mail')}Email</a>` : ''}
-        ${entry.applicationId ? `<a class="button" href="admin-applications.html?id=${encodeURIComponent(entry.applicationId)}">${icon('list')}Application</a>` : ''}
+        ${entry.applicationId ? `<a class="button" data-application href="admin-applications.html?id=${encodeURIComponent(entry.applicationId)}">${icon('list')}Application</a>` : ''}
         ${entry.code ? `<a class="button" target="_blank" rel="noopener" href="student-card.html?studentId=${encodeURIComponent(entry.code)}${entry.applicationId ? `&app=${encodeURIComponent(entry.applicationId)}` : ''}">${icon('id')}ID card</a>` : ''}`;
       if ($('studentPhoto').dataset.id !== entry.id) { $('studentPhoto').textContent = initials(entry.name); $('studentPhoto').dataset.id = ''; }
 
@@ -861,7 +866,7 @@
     }
 
     // ----- windows -----
-    const WINDOWS = ['recordWindow', 'editWindow', 'studentWindow'];   // the topmost first
+    const WINDOWS = ['applicationWindow', 'recordWindow', 'editWindow', 'studentWindow'];   // the topmost first
     const returnFocus = {};
     function openWindow(id) {
       if ($(id).hidden) returnFocus[id] = document.activeElement;
@@ -900,8 +905,41 @@
       openWindow('recordWindow');
       if (record.isReady) showRecordTab();
     }
+    // The student's application opens over the student; its page is loaded once and kept for the next one
+    const applicationPopup = { isReady: false, id: null };
+    const applicationFrame = $('applicationWindow').firstElementChild;
+    const tellApplication = message => applicationFrame.contentWindow.postMessage(message, location.protocol === 'file:' ? '*' : location.origin);
+    function prepareApplication() {
+      if (!applicationFrame.src) applicationFrame.src = 'admin-applications.html?window=1';
+    }
+    function openApplication() {
+      const id = current()?.applicationId;
+      if (!id) return;
+      applicationPopup.id = id;
+      prepareApplication();
+      openWindow('applicationWindow');
+      $('applicationWindow').classList.toggle('is-waiting', !applicationPopup.isReady);
+      if (applicationPopup.isReady) showApplication();
+    }
+    function showApplication() {
+      $('applicationWindow').classList.remove('is-waiting');
+      tellApplication({ action: 'openApplication', id: applicationPopup.id });
+      applicationPopup.id = null;
+      applicationFrame.focus({ preventScroll: true });
+    }
+    function applicationClosed({ isChanged, isMissing }) {
+      closeWindow('applicationWindow');
+      if (isMissing) toast('This application could not be opened. Please try again.', true);
+      if (!isChanged) return;
+      load();
+      // What is on screen, or prepared, was read before the change
+      if (!$('recordWindow').hidden) recordFrame.contentWindow.postMessage({ action: 'reload' }, location.protocol === 'file:' ? '*' : location.origin);
+      else { record.id = null; prepareRecord(); }
+    }
     function showRecordTab() {
+      if (!record.tab) return;
       recordFrame.contentWindow.postMessage({ action: 'show', tab: record.tab }, location.protocol === 'file:' ? '*' : location.origin);
+      record.tab = '';
       recordFrame.focus({ preventScroll: true });
     }
     let toastTimer;
@@ -944,6 +982,8 @@
       const record = event.target.closest('[data-record]'), copy = event.target.closest('[data-copy]');
       if (record) openRecord(record.dataset.record);
       if (event.target.closest('[data-edit]')) openEdit();
+      // Ctrl, Cmd or the middle button still open the Applications page in a new tab
+      if (event.target.closest('[data-application]') && !event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); openApplication(); }
       if (copy) navigator.clipboard.writeText(copy.dataset.copy).then(() => toast('Copied.'), () => toast('Could not copy.', true));
     });
     $('editForm').addEventListener('submit', saveEdit);
@@ -955,7 +995,7 @@
     document.addEventListener('keydown', event => {
       const top = WINDOWS.find(id => !$(id).hidden);
       if (!top) return;
-      if (event.key === 'Escape') { closeWindow(top); return; }
+      if (event.key === 'Escape') { if (top === 'applicationWindow' && applicationPopup.isReady) tellApplication({ action: 'closeApplication' }); else closeWindow(top); return; }
       if (event.key !== 'Tab') return;
       const fields = [...$(top).querySelectorAll('a[href], button:not(:disabled), input, select, iframe')].filter(item => item.getClientRects().length);
       const edge = event.shiftKey ? fields[0] : fields[fields.length - 1];
@@ -963,8 +1003,14 @@
     });
     // The full record page asks to be closed, or to open the edit form here
     window.addEventListener('message', event => {
+      if (event.source === applicationFrame.contentWindow) {
+        if (event.data === 'applicationsReady') { applicationPopup.isReady = true; if (applicationPopup.id && !$('applicationWindow').hidden) showApplication(); }
+        else if (event.data?.action === 'applicationClosed') applicationClosed(event.data);
+        return;
+      }
       if (event.source !== recordFrame.contentWindow) return;
-      if (event.data === 'recordReady') { record.isReady = true; if (!$('recordWindow').hidden) showRecordTab(); }
+      if (event.data === 'openApplication') openApplication();
+      if (event.data === 'recordReady') { prepareApplication(); record.isReady = true; if (!$('recordWindow').hidden) showRecordTab(); }
       if (event.data === 'recordChanged') record.isChanged = true;
       if (event.data === 'closeStudentModal') { closeWindow('recordWindow'); closeWindow('studentWindow'); }
       else if (event.data === 'showSummary' || event.data === 'reloadStudents') closeWindow('recordWindow');
