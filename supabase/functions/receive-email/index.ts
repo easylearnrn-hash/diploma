@@ -687,6 +687,13 @@ async function fetchEmailFromResend(emailId: string): Promise<{ html?: string; t
   }
 }
 
+// The message is stored whole: cutting the HTML at a fixed length lost the signature and everything after it.
+// Only a very large message loses its embedded pictures; its text always stays complete.
+const MAX_STORED_HTML = 2_000_000
+function wholeHtml(html: string): string {
+  return html.length <= MAX_STORED_HTML ? html : html.replace(/data:image\/[^;"')]+;base64,[A-Za-z0-9+/=\s]+/g, '')
+}
+
 serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -762,7 +769,7 @@ serve(async (req: Request) => {
         .from('email_history')
         .update({
           body: emailBody || '(No body text available)',
-          html_body: fullHtml ? fullHtml.substring(0, 50000) : null,
+          html_body: fullHtml ? wholeHtml(fullHtml) : null,
           error: null
         })
         .eq('id', recordId)
@@ -907,8 +914,8 @@ serve(async (req: Request) => {
         recipient: normalizedRecipient,
         sender: normalizedSender,
         subject: emailData.subject,
-        body: emailBody.substring(0, 5000),
-        html_body: fullHtml ? fullHtml.substring(0, 50000) : null,
+        body: emailBody.substring(0, 100_000),
+        html_body: fullHtml ? wholeHtml(fullHtml) : null,
         status: 'received',
         sent_at: new Date().toISOString(),
         attachments: storedAttachments.length ? storedAttachments : null,

@@ -173,8 +173,8 @@
     .form-field small { display: block; margin-top: 6px; font-size: 13.5px; color: var(--muted); }
     .form-pair { display: flex; gap: 8px; }
     .form-error { margin: 0 28px 18px; padding: 12px 16px; border: 1px solid rgba(252,165,165,0.45); border-radius: 11px; background: rgba(248,113,113,0.1); color: #fecaca; }
-    .is-message .dialog-body { display: flex; flex-direction: column; padding: 18px 28px 22px; }
-    .is-message iframe { flex: 1; width: 100%; min-height: 320px; margin-top: 16px; border: 0; border-radius: 12px; background: #fff; }
+    .is-message .dialog-body { padding: 18px 28px 22px; }
+    .is-message iframe { display: block; width: 100%; height: 480px; margin-top: 16px; border: 0; border-radius: 12px; background: #fff; }
     .is-viewer .dialog-body { padding: 0; display: grid; place-items: center; background: #050d1e; }
     .is-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
     .is-viewer .dialog-body:has(img) { overflow: hidden; }
@@ -981,9 +981,24 @@
     // Pictures inside stored emails were replaced by this mark to save space
     const withSeal = html => String(html || '').replace(/\{\{ACNHS_SEAL_BASE64\}\}/g, SEAL);
     const messageHtml = entry => withSeal(entry.html_body) || `<pre style="font:15px/1.6 system-ui,sans-serif;white-space:pre-wrap;padding:20px;margin:0">${esc(entry.body || 'This email has no text.')}</pre>`;
-    // No scripts and no forms run inside the message; links open in a new tab
-    const messageFrame = () => '<iframe title="Email" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>';
-    const showMessage = (dialog, html) => { dialog.querySelector('iframe').srcdoc = html.replace(/<head[^>]*>/i, '$&<base target="_blank">'); };
+    // No scripts and no forms run inside the message; links open in a new tab. allow-same-origin only lets this page measure it.
+    const messageFrame = () => '<iframe title="Email" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>';
+    // The whole message is shown at its full height, down to the signature and the last line
+    function showMessage(dialog, html) {
+      const frame = dialog.querySelector('iframe');
+      frame.addEventListener('load', () => {
+        const page = frame.contentDocument;
+        if (!page?.body) return;
+        const style = page.createElement('style');
+        style.textContent = 'html, body { height: auto !important; min-height: 0 !important; overflow-y: hidden !important; } body { display: flow-root !important; }';
+        page.head.append(style);
+        const fit = () => { frame.style.height = `${Math.ceil(Math.max(page.body.getBoundingClientRect().bottom, page.body.scrollHeight) + parseFloat(getComputedStyle(page.body).marginBottom)) + 2}px`; };
+        fit();
+        new ResizeObserver(fit).observe(page.body);
+        page.querySelectorAll('img').forEach(image => image.addEventListener('load', fit));
+      });
+      frame.srcdoc = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, '$&<base target="_blank">') : `<base target="_blank">${html}`;
+    }
 
     async function viewEmail(id, source) {
       source.disabled = true;
@@ -991,11 +1006,13 @@
         const { data: entry, error } = await db.from('email_history').select('*').eq('id', id).single();
         if (error) throw error;
         const attached = (Array.isArray(entry.attachments) ? entry.attachments : []);
-        const canResend = isCampus(entry.sender) && !addresses().includes(entry.sender);
+        // Until December 2026 incoming mail was saved only up to 50,000 characters
+        const size = String(entry.html_body || '').length, isCut = size >= 49900 && size <= 50000 && !/<\/html>/i.test(entry.html_body);
+        const canResend = !isCut && isCampus(entry.sender) && !addresses().includes(entry.sender);
         const dialog = openDialog({
           title: entry.subject || 'No subject', className: 'is-wide is-message', cancel: 'Close', submit: canResend ? 'Send again' : '',
           body: `${rows([['From', esc(entry.sender || 'ACNHS')], ['To', esc(entry.recipient)], ['Date', esc(showTime(entry.sent_at || entry.created_at))],
-            ['Attachments', attached.map((file, index) => `<button type="button" class="link" data-attachment="${index}">${esc(file.filename || 'Attachment')}</button>`).join('<br>')], ['Problem', entry.status === 'failed' ? esc(entry.error || 'This email was not delivered.') : '']])}${messageFrame()}`,
+            ['Attachments', attached.map((file, index) => `<button type="button" class="link" data-attachment="${index}">${esc(file.filename || 'Attachment')}</button>`).join('<br>')], ['Problem', entry.status === 'failed' ? esc(entry.error || 'This email was not delivered.') : '']])}${isCut ? '<p class="hint">This email was sent complete, but only the first part of it was saved.</p>' : ''}${messageFrame()}`,
           onSubmit() { confirmResend(entry, attached); return false; }
         });
         showMessage(dialog, messageHtml(entry));

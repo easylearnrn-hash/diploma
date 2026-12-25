@@ -964,7 +964,7 @@
               <div class="detail-date" id="detailDate"></div>
             </div>
           </div>
-          <iframe id="detailBody" class="detail-body" sandbox="allow-popups" frameborder="0" scrolling="no" title="Email message content"></iframe>
+          <iframe id="detailBody" class="detail-body" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" frameborder="0" scrolling="no" title="Email message content"></iframe>
         </div>
       </div>
     </div>
@@ -1444,11 +1444,18 @@
          <style>body{font-family:Arial,sans-serif;font-size:14px;line-height:1.7;color:#334155;padding:22px;margin:0;word-break:break-word}</style>
          </head><body>${html}</body></html>`;
       frame.style.height = '300px'; // placeholder until load fires
+      // allow-same-origin (without allow-scripts) lets the page measure the message, so that all of it is shown
       frame.onload = () => {
-        try {
-          const h = frame.contentDocument.documentElement.scrollHeight;
-          frame.style.height = Math.max(200, h + 20) + 'px';
-        } catch(e) {}
+        const doc = frame.contentDocument;
+        if (!doc?.body) return;
+        const style = doc.createElement('style');
+        style.textContent = 'html, body { height: auto !important; min-height: 0 !important; } body { display: flow-root !important; }';
+        doc.head.append(style);
+        const extra = frame.offsetHeight - frame.clientHeight + parseFloat(getComputedStyle(frame).paddingTop) + parseFloat(getComputedStyle(frame).paddingBottom);
+        const fit = () => { frame.style.height = Math.max(200, Math.ceil(Math.max(doc.body.getBoundingClientRect().bottom, doc.body.scrollHeight) + parseFloat(getComputedStyle(doc.body).marginBottom) + extra) + 4) + 'px'; };
+        fit();
+        new ResizeObserver(fit).observe(doc.body);
+        doc.querySelectorAll('img').forEach(img => img.addEventListener('load', fit));
       };
     }
 
