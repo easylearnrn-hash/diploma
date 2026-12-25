@@ -148,7 +148,7 @@
     </section>
 
     <section class="card" style="margin-top:16px">
-      <div class="cardhead"><div><h2>From visit to application</h2><p class="note">How many visitors go on to apply.</p></div></div>
+      <div class="cardhead"><div><h2>From visit to application</h2><p class="note" id="stepsNote"></p></div></div>
       <div class="steps" id="steps"></div>
     </section>
 
@@ -195,6 +195,9 @@
   const title = t => String(t).replace(/^\//, '').split(/[-_ /]+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
   const NAMES = { sources: n => SOURCE[n] || n, pages: n => PAGE[n] || title(n), countries: n => n ? countryName(n) : 'Unknown', devices: n => DEVICE[n] || 'Unknown', contacts: n => CONTACT[n] || n, statuses: title };
 
+  // First day of the visit counter (about 08:50 that morning). Earlier days are unknown, which is not the same as zero visitors
+  const START = '2026-12-25', START_TIME = '08:50';
+
   const state = { days: 7, metric: 'visitors', data: null, request: 0, open: {} };
 
   function period() {
@@ -238,21 +241,26 @@
   function render() {
     const d = state.data, n = d.now, b = d.before, length = (Date.parse(d.to) - Date.parse(d.from)) / 864e5 + 1;
     // Visits can only be compared when the whole earlier period was counted
-    const comparable = !!d.since && d.since <= shift(d.from, -length);
+    const comparable = START < shift(d.from, -length), partial = START >= d.from, unknown = START > d.to;
     const when = periodText(d);
     $('message').hidden = true; $('report').hidden = false; $('excel').disabled = $('print').disabled = false;
     $('updated').textContent = 'Updated at ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     $('printPeriod').textContent = 'Analytics report, ' + (d.from === d.to ? long(d.from) : long(d.from) + ' to ' + long(d.to));
 
-    let extra = '';
-    if (comparable && state.days !== 1) {
+    const received = `you received <b>${many(n.applications, 'application')}</b>`;
+    if (partial) {
+      $('summary').innerHTML = (unknown ? 'Visitors were not counted yet in this period.'
+        : n.visitors ? `<b>${many(n.visitors, 'visitor')}</b> counted since ${long(START)}, and <b>${fmt(n.opened)}</b> of them opened the application form.`
+        : 'No visitors have been recorded yet' + (today() === START ? ', because the visit counter only started today.' : '.')) +
+        ` ${when.charAt(0).toUpperCase() + when.slice(1)}, ${received}.<p class="note">The visit counter started on ${long(START)} at ${START_TIME}. How many people visited before that is not known.</p>`;
+    } else {
       const diff = n.visitors - b.visitors;
-      extra = diff ? `That is ${many(Math.abs(diff), diff > 0 ? 'more visitor' : 'fewer visitor')} than in the ${length} days before.` : `The same number of visitors as in the ${length} days before.`;
-    } else if (!d.since || d.since > d.from) extra = d.since ? `Visits are counted since ${long(d.since)}. Earlier visits are not included.` : 'The visit counter has just started. The first visitors will appear here soon.';
-    $('summary').innerHTML = `Your website had <b>${many(n.visitors, 'visitor')}</b> ${when}. <b>${fmt(n.opened)}</b> opened the application form, and you received <b>${many(n.applications, 'application')}</b>.` + (extra ? `<p class="note">${extra}</p>` : '');
+      $('summary').innerHTML = `Your website had <b>${many(n.visitors, 'visitor')}</b> ${when}. <b>${fmt(n.opened)}</b> opened the application form, and ${received}.` +
+        (!comparable || state.days === 1 ? '' : `<p class="note">${diff ? `That is ${many(Math.abs(diff), diff > 0 ? 'more visitor' : 'fewer visitor')} than in the ${length} days before.` : `The same number of visitors as in the ${length} days before.`}</p>`);
+    }
 
     const change = (key, counted) => {
-      if (counted && !comparable) return ['', ''];
+      if (counted && !comparable) return ['', unknown ? 'Not counted yet' : partial ? 'Since ' + short(START) : ''];
       if (state.days === 1) return ['', 'Yesterday: ' + fmt(b[key])];
       const diff = n[key] - b[key];
       return diff ? [diff > 0 ? 'up' : 'down', `${diff > 0 ? '▲' : '▼'} ${fmt(Math.abs(diff))} ${diff > 0 ? 'more' : 'fewer'} than before`] : ['', 'Same as before'];
@@ -262,15 +270,16 @@
       ['Pages viewed', 'views', true, n.visitors ? `About ${(n.views / n.visitors).toFixed(1)} pages per visitor.` : 'All pages opened by visitors.'],
       ['Applications', 'applications', false, 'Received through the application form.'],
       ['Contact clicks', 'contacts', true, 'Calls, WhatsApp, e-mail and contact form.'],
-    ].map(([label, key, counted, help]) => { const [cls, text] = change(key, counted); return `<div class="card num"><div class="label">${label}</div><div class="value">${fmt(n[key])}</div><div class="change ${cls}">${text}</div><div class="help">${help}</div></div>`; }).join('');
+    ].map(([label, key, counted, help]) => { const [cls, text] = change(key, counted); return `<div class="card num"><div class="label">${label}</div><div class="value">${counted && unknown ? '–' : fmt(n[key])}</div><div class="change ${cls}">${text}</div><div class="help">${help}</div></div>`; }).join('');
 
     renderChart();
 
     const share = (part, whole) => whole && part <= whole ? Math.round(part / whole * 100) + '%' : '';
-    const covered = d.since && d.since <= d.from;   // applications are older than the counter: no percentage across the gap
+    const visits = value => unknown ? '–' : fmt(value);
+    $('stepsNote').textContent = unknown ? 'Visitors were not counted yet in this period.' : partial ? `Visitors since ${short(START)}, applications for the whole period.` : 'How many visitors go on to apply.';
     const arrow = (value, text) => `<div class="arrow">${value ? `<b>${value}</b>${text}` : '<b aria-hidden="true">→</b>'}</div>`;
-    $('steps').innerHTML = `<div class="step"><strong>${fmt(n.visitors)}</strong><span>visited the website</span></div>${arrow(share(n.opened, n.visitors), 'of them')}
-      <div class="step"><strong>${fmt(n.opened)}</strong><span>opened the application form</span></div>${arrow(covered ? share(n.applications, n.opened) : '', 'of them')}
+    $('steps').innerHTML = `<div class="step"><strong>${visits(n.visitors)}</strong><span>visited the website</span></div>${arrow(share(n.opened, n.visitors), 'of them')}
+      <div class="step"><strong>${visits(n.opened)}</strong><span>opened the application form</span></div>${arrow(!partial ? share(n.applications, n.opened) : '', 'of them')}
       <div class="step"><strong>${fmt(n.applications)}</strong><span>sent an application</span></div>`;
 
     renderLists();
@@ -292,7 +301,7 @@
     const step = Math.ceil(out.length / 10);
     return out.map((x, i) => ({ ...x,
       name: size === 1 ? date(x.first, { weekday: 'long', day: 'numeric', month: 'long' }) : size ? short(x.first) + ' to ' + short(x.end) : date(x.first, { month: 'long', year: 'numeric' }),
-      tick: i % step ? '' : size ? short(x.first) : date(x.first, { month: 'short' }), off: !d.since || x.end < d.since }));
+      tick: i % step ? '' : size ? short(x.first) : date(x.first, { month: 'short' }), off: x.end < START }));
   }
 
   function renderChart() {
@@ -320,7 +329,8 @@
   function renderLists() {
     document.querySelectorAll('[data-list]').forEach(box => {
       const kind = box.dataset.list, all = rows(kind), limit = 7, open = state.open[kind];
-      if (!all.length) { box.innerHTML = `<p class="empty">${kind === 'contacts' ? 'No contact clicks' : kind === 'statuses' ? 'No applications' : 'No visits'} ${kind === 'statuses' ? 'yet' : 'in this period'}.</p>`; return; }
+      if (!all.length && kind !== 'statuses' && START > state.data.to) { box.innerHTML = '<p class="empty">Not counted yet in this period.</p>'; return; }
+      if (!all.length) { box.innerHTML = `<p class="empty">${kind === 'contacts' ? 'No contact clicks' : kind === 'statuses' ? 'No applications' : 'No visits'} ${kind === 'statuses' || START >= state.data.from ? 'recorded yet' : 'in this period'}.</p>`; return; }
       const most = Math.max(...all.map(x => x.value)), total = kind === 'pages' ? 0 : all.reduce((s, x) => s + x.value, 0);
       box.innerHTML = '<ul class="list">' + (open ? all : all.slice(0, limit)).map(x => `<li style="--w:${x.value / most * 100}%"><span>${esc(NAMES[kind](x.name))}</span><b>${fmt(x.value)}${total ? `<small>${Math.round(x.value / total * 100)}%</small>` : ''}</b></li>`).join('') + '</ul>' +
         (all.length > limit ? `<button type="button" class="more" data-more="${kind}">${open ? 'Show fewer' : `Show all ${all.length}`}</button>` : '');
@@ -333,9 +343,9 @@
     try {
       if (!window.XLSX) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
       const book = XLSX.utils.book_new(), sheet = (name, head, body, widths) => { const s = XLSX.utils.aoa_to_sheet([head, ...body]); s['!cols'] = widths.map(wch => ({ wch })); XLSX.utils.book_append_sheet(book, s, name); };
-      const n = d.now;
-      sheet('Summary', ['ACNHS analytics', `${d.from} to ${d.to}`], [['Visitors (once per day)', n.visitors], ['Pages viewed', n.views], ['Opened the application form', n.opened], ['Applications received', n.applications], ['Contact clicks', n.contacts], ['New on the waiting list', n.waiting], ['Active students now', d.college.students], ['Waiting list now', d.college.waiting], ['Visits counted since', d.since || 'not started']], [32, 26]);
-      sheet(d.from === d.to ? 'Hours' : 'Days', [d.from === d.to ? 'Hour' : 'Day', 'Visitors', 'Pages viewed', 'Applications'], d.days.map(x => { const counted = x.day === undefined || (d.since && x.day >= d.since); return [x.day ?? x.hour + ':00', counted ? x.visitors : 'not counted', counted ? x.views : 'not counted', x.applications]; }), [14, 13, 13, 13]);
+      const n = d.now, visits = value => d.to < START ? 'not counted' : value;
+      sheet('Summary', ['ACNHS analytics', `${d.from} to ${d.to}`], [['Visitors (once per day)', visits(n.visitors)], ['Pages viewed', visits(n.views)], ['Opened the application form', visits(n.opened)], ['Applications received', n.applications], ['Contact clicks', visits(n.contacts)], ['New on the waiting list', n.waiting], ['Active students now', d.college.students], ['Waiting list now', d.college.waiting], ['Visits counted since', START]], [32, 26]);
+      sheet(d.from === d.to ? 'Hours' : 'Days', [d.from === d.to ? 'Hour' : 'Day', 'Visitors', 'Pages viewed', 'Applications'], d.days.map(x => { const counted = (x.day ?? d.from) === d.from && d.from >= START || x.day >= START; return [x.day ?? x.hour + ':00', counted ? x.visitors : 'not counted', counted ? x.views : 'not counted', x.applications]; }), [14, 13, 13, 13]);
       sheet('Pages', ['Page', 'Address', 'Visitors', 'Times viewed'], d.pages.map(x => [NAMES.pages(x.page), x.page, x.visitors, x.views]), [32, 34, 12, 14]);
       [['sources', 'How they found you', 'Visitors'], ['countries', 'Countries', 'Visitors'], ['devices', 'Devices', 'Visitors'], ['contacts', 'Contact clicks', 'Clicks'], ['statuses', 'Applications by status', 'Applications']].forEach(([kind, name, unit]) => sheet(name, ['Name', unit], rows(kind).map(x => [NAMES[kind](x.name), x.value]), [40, 14]));
       XLSX.writeFile(book, `ACNHS-analytics-${d.from}-to-${d.to}.xlsx`);

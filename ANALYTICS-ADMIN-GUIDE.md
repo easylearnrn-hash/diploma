@@ -11,6 +11,7 @@
 
 - No cookies, names or IP addresses. A visitor is a code made from the IP address, the browser and a random salt that is deleted the next
   day. A person is therefore counted once **per day**; over several days the same person counts again.
+- The counter started on 25 December 2026 at 08:50 (`START` in `admin-analytics.html`). The page marks earlier days as not counted, never as zero.
 - Not counted: admins, the demo student, robots, copies of the site (localhost, files).
 - Countries come from the time zone of the device. Days are in Yerevan time. Visits are deleted after 25 months.
 - To count a new page, add `<script src="js/site-visits.js" defer></script>` to its `<head>` and a readable name to `PAGE` in
