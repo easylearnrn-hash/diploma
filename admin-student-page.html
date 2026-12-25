@@ -179,7 +179,9 @@
     .is-viewer .dialog-body { padding: 0; display: grid; place-items: center; background: #050d1e; }
     .is-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
     .is-viewer .dialog-body:has(img) { overflow: hidden; }
-    .is-viewer iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+    .pdf-pages { width: 100%; align-self: start; display: grid; justify-items: center; gap: 12px; padding: 12px 0; }
+    .pdf-page { background: #fff; color: #333; text-align: center; }
+    .pdf-page canvas { display: block; width: 100%; height: 100%; }
     .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 20; width: max-content; max-width: min(520px, calc(100vw - 32px)); padding: 13px 20px; border: 1px solid rgba(110,231,183,0.4); border-radius: 12px; background: #0f2a26; color: #c9f5e2; font-weight: 600; box-shadow: 0 16px 40px rgba(0,0,0,0.5); }
     .toast.is-error { border-color: rgba(252,165,165,0.5); background: #331a22; color: #fecaca; }
 
@@ -437,19 +439,26 @@
       if (error) throw error;
       if (!data?.length) throw new Error('No student record was changed');
       Object.assign(student, changes);
+      tellChanged();
     }
     async function saveApplication(changes) {
       if (!student.application_id) return true;
       const { data, error } = await db.from('applications').update(changes).eq('id', student.application_id).select('id');
       if (error || !data?.length) { console.error('Application not updated:', error); return false; }
       Object.assign(application, changes);
+      tellChanged();
       return true;
     }
+    // The Students page reads its list again only when something was changed here
+    const parentOrigin = location.protocol === 'file:' ? '*' : location.origin;
+    const tellChanged = () => { if (window.parent !== window) window.parent.postMessage('recordChanged', parentOrigin); };
 
     // ----- loading -----
     async function load() {
       const id = params.get('id');
       $('panels').innerHTML = `<div class="panel">${waiting}</div>`;
+      // The database is far away: with the numbers in the address everything is asked for at the same time instead of one after the other
+      const early = { application: params.get('app') && readApplication(params.get('app')), academics: id && params.get('code') && fetchAcademics(id, params.get('code')) };
       try {
         if (!id) throw plain('No student was chosen. Please open this page from the Students list.');
         const { data, error } = await db.from('students').select('*').eq('id', id).maybeSingle();
@@ -462,23 +471,17 @@
         return;
       }
       if (student.application_id) {
-        // The light view leaves out the embedded photo and files (up to 10 MB); the two missing columns are read beside it
-        const read = (table, columns) => db.from(table).select(columns).eq('id', student.application_id).maybeSingle().then(({ data, error }) => { if (error) throw error; return data || {}; });
-        try {
-          const [light, more] = await Promise.all([read('application_light', '*'), read('applications', 'username, phone')]);
-          let payload = light.payload || {};
-          if (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch (_) { payload = {}; } }
-          application = { ...light, ...more, payload };
-          isApplicationMissing = false;
-        } catch (error) {
-          console.error('Application not loaded:', error);
-          application = {};
-          isApplicationMissing = true;
-        }
+        const found = await (params.get('app') === student.application_id ? early.application : readApplication(student.application_id));
+        application = found || {};
+        isApplicationMissing = !found;
       }
       renderHeader();
       renderTabs();
-      loadAcademics();
+      loadAcademics(params.get('code') === student.student_id ? early.academics : null);
+      // Fill the slower tabs now, so that they are ready when they are opened
+      if (!$('panel-documents').childElementCount) renderDocuments();
+      if (!$('panel-emails').childElementCount) renderEmails();
+      if (window.parent !== window) window.parent.postMessage('recordReady', parentOrigin);
       StudentPhoto.get(db, student.application_id).then(src => {
         if (!src) return;
         const image = new Image();
@@ -486,6 +489,20 @@
         image.onload = () => $('photo').replaceChildren(image);
         image.src = src;
       }, () => {});
+    }
+
+    // The light view leaves out the embedded photo and files (up to 10 MB). Resolves null when it could not be read.
+    async function readApplication(applicationId) {
+      try {
+        const { data, error } = await db.from('application_light').select('*').eq('id', applicationId).maybeSingle();
+        if (error) throw error;
+        const row = data || {};
+        if (typeof row.payload === 'string') { try { row.payload = JSON.parse(row.payload); } catch (_) { row.payload = {}; } }
+        return { ...row, payload: row.payload || {} };
+      } catch (error) {
+        console.error('Application not loaded:', error);
+        return null;
+      }
     }
 
     function renderHeader() {
@@ -660,12 +677,15 @@
 
     // ----- grades -----
     let isAcademicsLoading = true;
-    async function loadAcademics() {
+    function fetchAcademics(id, code) {
       const read = query => query.then(({ data, error }) => { if (error) throw error; return data || []; });
-      const [own, moved] = await Promise.allSettled([
-        read(db.from('student_grades').select('id, course_code, course_name, credits, grade, letter_grade, grade_points, term').eq('student_id', student.id)),
-        student.student_id ? read(db.from('transfer_credits').select('*').eq('student_id', student.student_id).order('created_at', { ascending: false })) : []
+      return Promise.allSettled([
+        read(db.from('student_grades').select('id, course_code, course_name, credits, grade, letter_grade, grade_points, term').eq('student_id', id)),
+        code ? read(db.from('transfer_credits').select('*').eq('student_id', code).order('created_at', { ascending: false })) : []
       ]);
+    }
+    async function loadAcademics(ready) {
+      const [own, moved] = await (ready || fetchAcademics(student.id, student.student_id));
       [own, moved].forEach(result => { if (result.reason) console.error('Grades not loaded:', result.reason); });
       grades = own.value || null;
       transfers = moved.value || null;
@@ -753,6 +773,7 @@
             ? await db.from('transfer_credits').update({ ...row, updated_at: new Date().toISOString() }).eq('id', id).select('id')
             : await db.from('transfer_credits').insert([{ ...row, student_id: student.student_id, created_by: row.evaluated_by }]).select('id');
           if (error || !data?.length) throw error || new Error('No transfer credit was changed');
+          tellChanged();
           return () => { toast('Saved.'); loadAcademics(); };
         }
       });
@@ -767,6 +788,7 @@
         async onSubmit() {
           const { error } = await db.from('transfer_credits').delete().eq('id', id);
           if (error) throw error;
+          tellChanged();
           return () => { toast('Deleted.'); loadAcademics(); };
         }
       });
@@ -787,15 +809,15 @@
       panel.innerHTML = `<div class="card">${waiting}</div>`;
       try {
         const [{ data, error }, photo] = await Promise.all([
-          db.from('applications').select('uploaded_documents, documents:payload->documents').eq('id', student.application_id).single(),
+          db.from('application_documents').select('uploaded_documents, documents').eq('id', student.application_id).single(),
           StudentPhoto.get(db, student.application_id).catch(() => '')
         ]);
         if (error) throw error;
         const payload = { ...(application.payload || {}), documents: data.documents };
-        const sent = FORM_DOCUMENTS.map(key => payload[key]).find(list => Array.isArray(list) && list.some(doc => doc && typeof doc === 'object' && (doc.data || doc.url || doc.path || doc.name))) || [];
+        const sent = FORM_DOCUMENTS.map(key => payload[key]).find(list => Array.isArray(list) && list.some(doc => doc && typeof doc === 'object' && (doc.stored || doc.data || doc.url || doc.path || doc.name))) || [];
         files = [
           ...uploadsOf(data.uploaded_documents).map(entry => ({ kind: 'upload', entry, title: entry.doc_name || entry.name || entry.filename || 'Document', name: entry.filename || entry.fileName || '', url: entry.public_url || entry.url || '', size: entry.size, at: entry.uploaded_at || entry.uploadedAt, origin: 'Uploaded after the application' })),
-          ...sent.map(entry => ({ kind: 'form', entry, title: entry.name || entry.fileName || 'Document', name: entry.fileName || '', url: entry.data || entry.url || '', size: entry.size, at: entry.uploadedAt || application.submission_date, origin: 'Sent with the application' }))
+          ...sent.map(entry => ({ kind: 'form', entry, title: entry.name || entry.fileName || 'Document', name: entry.fileName || '', url: entry.data || entry.url || '', isStored: entry.stored === true, size: entry.size, at: entry.uploadedAt || application.submission_date, origin: 'Sent with the application' }))
         ].sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
         const place = url => url.startsWith('data:') ? url : url.split('?')[0].split('/').slice(-2).join('/');
         if (photo && !files.some(file => place(file.url) === place(photo))) files.unshift({ kind: 'photo', title: 'Student photo', name: '', url: photo, origin: 'Sent with the application', isImage: true });
@@ -803,8 +825,8 @@
         const label = key => sentence(key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' '));
         const missing = Object.entries(states).filter(([, value]) => /not provided|pending|missing/i.test(typeof value === 'object' ? value?.status : value)).map(([key]) => label(key));
         panel.innerHTML = card('doc', 'Documents', (files.length ? `<ul class="items">${files.map((file, index) => `<li><span class="item-icon">${icon(file.isImage || /\.(jpe?g|png|webp|heic|gif)$/i.test(file.name) ? 'image' : 'doc')}</span>
-          <div class="item-text"><strong>${esc(file.title)}</strong><small>${esc([file.origin, showDate(file.at, 'short'), fileSize(file.size)].filter(Boolean).join(' · '))}${file.url ? '' : ' · the file itself was not saved'}</small></div>
-          <div class="row">${file.url ? button('viewFile', 'View', 'eye', 'is-small', index) + button('downloadFile', 'Download', 'download', 'is-small', index) : ''}${file.kind === 'photo' ? '' : `<button type="button" class="icon-button is-danger" data-action="deleteFile" data-value="${index}" aria-label="Delete ${esc(file.title)}">${icon('trash')}</button>`}</div></li>`).join('')}</ul>` : '<p>No documents have been received.</p>')
+          <div class="item-text"><strong>${esc(file.title)}</strong><small>${esc([file.origin, showDate(file.at, 'short'), fileSize(file.size)].filter(Boolean).join(' · '))}${file.url || file.isStored ? '' : ' · the file itself was not saved'}</small></div>
+          <div class="row">${file.url || file.isStored ? button('viewFile', 'View', 'eye', 'is-small', index) + button('downloadFile', 'Download', 'download', 'is-small', index) : ''}${file.kind === 'photo' ? '' : `<button type="button" class="icon-button is-danger" data-action="deleteFile" data-value="${index}" aria-label="Delete ${esc(file.title)}">${icon('trash')}</button>`}</div></li>`).join('')}</ul>` : '<p>No documents have been received.</p>')
           + (missing.length ? `<p class="hint">Not provided with the application: ${esc(missing.join(', '))}</p>` : ''));
       } catch (error) {
         console.error('Documents not loaded:', error);
@@ -814,7 +836,14 @@
     const fileSize = bytes => { const size = Number(bytes); return !size ? '' : size < 1048576 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1048576).toFixed(1)} MB`; };
 
     // The type is read from the file itself: only pictures and PDF files are ever opened on this site
+    const openFile = file => (file.ready ||= readFile(file).catch(error => { file.ready = null; throw error; }));
     async function readFile(file) {
+      // A file kept inside the application is downloaded only now, and only this one
+      if (!file.url && file.isStored) {
+        const { data, error } = await db.from('applications').select(`file:payload->documents->${Number(file.entry.at)}->>data`).eq('id', student.application_id).single();
+        if (error) throw error;
+        file.url = data.file || '';
+      }
       if (!/^(https:|data:)/i.test(file.url)) throw plain('This document link is not valid.');
       const response = await fetch(file.url);   // private files are given a signed link (js/supabase-config.js)
       if (!response.ok) throw new Error(`File not available (${response.status})`);
@@ -835,10 +864,56 @@
     }
     async function downloadFile(file, source) {
       if (source) source.disabled = true;
-      try { const { blob, name } = await readFile(file); saveBlob(blob, name); } catch (error) {
+      try { const { blob, name } = await openFile(file); saveBlob(blob, name); } catch (error) {
         console.error('File not downloaded:', error);
         toast(error.isPlain ? error.message : 'The file could not be downloaded. Please try again.', true);
       } finally { if (source) source.disabled = false; }
+    }
+    // The site's own PDF reader (js/vendor/pdfjs): the one built into the browser shows nothing in some browsers and one page on phones
+    let pdfReader = null;
+    function loadPdfReader() {
+      const add = src => new Promise((resolve, reject) => document.head.appendChild(Object.assign(document.createElement('script'), { src, onload: resolve, onerror: () => reject(new Error(`${src} not loaded`)) })));
+      pdfReader ||= (async () => {
+        // A page opened from a file may not start a worker: the reader then works inside the page
+        if (location.protocol === 'file:') await add('js/vendor/pdfjs/pdf.worker.min.js');
+        await add('js/vendor/pdfjs/pdf.min.js');
+        pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('js/vendor/pdfjs/pdf.worker.min.js', location.href).href;
+        return pdfjsLib;
+      })().catch(error => { pdfReader = null; throw error; });
+      return pdfReader;
+    }
+    async function showPdf(stage, blob) {
+      const [reader, data] = await Promise.all([loadPdfReader(), blob.arrayBuffer()]);
+      // isEvalSupported off: these files come from applicants, and nothing in them may run as code
+      const pdf = await reader.getDocument({ data, isEvalSupported: false }).promise;
+      if (!stage.isConnected) { pdf.destroy(); return; }
+      const pages = document.createElement('div');
+      pages.className = 'pdf-pages';
+      stage.replaceChildren(pages);
+      const width = Math.min(pages.clientWidth - 24, 1000), density = Math.min(devicePixelRatio || 1, 2);
+      const draw = async box => {
+        const page = await pdf.getPage(Number(box.dataset.page));
+        const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width * density });
+        const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(viewport.width), height: Math.round(viewport.height) });
+        box.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        box.replaceChildren(canvas);
+      };
+      // Pages are drawn when they are about to be seen
+      const watcher = new IntersectionObserver(entries => entries.filter(entry => entry.isIntersecting).forEach(entry => {
+        watcher.unobserve(entry.target);
+        draw(entry.target).catch(error => { console.error('Page not drawn:', error); entry.target.textContent = 'This page could not be shown.'; });
+      }), { root: stage, rootMargin: '600px' });
+      const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
+      for (let number = 1; number <= pdf.numPages; number += 1) {
+        const box = Object.assign(document.createElement('div'), { className: 'pdf-page' });
+        Object.assign(box.dataset, { page: number });
+        box.style.cssText = `width:${width}px;aspect-ratio:${first.width} / ${first.height}`;
+        box.setAttribute('role', 'img');
+        box.setAttribute('aria-label', `Page ${number} of ${pdf.numPages}`);
+        pages.appendChild(box);
+        watcher.observe(box);
+      }
     }
     async function viewFile(file) {
       let link = '';
@@ -847,13 +922,18 @@
       const say = message => { stage.innerHTML = `<p style="padding:24px;text-align:center">${esc(message)}</p>`; };
       dialog.querySelector('[data-save]').addEventListener('click', event => downloadFile(file, event.currentTarget));
       try {
-        const { blob, type } = await readFile(file);
+        const { blob, type } = await openFile(file);
         if (!dialog.isConnected) return;
         if (!type) { say('This type of file cannot be shown here. Please use Download.'); return; }
         link = URL.createObjectURL(blob);
-        const element = document.createElement(type === 'application/pdf' ? 'iframe' : 'img');
-        if (type === 'application/pdf') { element.title = file.title; Object.assign(dialog.querySelector('[data-new]'), { href: link, hidden: false }); }
-        else { element.alt = file.title; element.onerror = () => say('This picture cannot be shown in your browser. Please use Download.'); }
+        if (type === 'application/pdf') {
+          Object.assign(dialog.querySelector('[data-new]'), { href: link, hidden: false });
+          await showPdf(stage, blob);
+          return;
+        }
+        const element = new Image();
+        element.alt = file.title;
+        element.onerror = () => say('This picture cannot be shown in your browser. Please use Download.');
         element.src = link;
         stage.replaceChildren(element);
       } catch (error) {
@@ -871,8 +951,10 @@
           if (error) throw error;
           const stored = data[column] || {};
           const rest = value => file.kind === 'upload' ? !(isUpload(value) && sameUpload(value, file.entry)) : !sameFormFile(value, file.entry);
+          const isThis = (value, place) => place === file.entry.at && (value?.name || value?.fileName) === (file.entry.name || file.entry.fileName);
+          if (file.isStored && !(stored.documents || []).some(isThis)) throw plain('The documents were changed in the meantime. Please close this window and open the student again.');
           const next = Array.isArray(stored) ? stored.filter(rest)
-            : Object.fromEntries(Object.entries(stored).filter(([, value]) => file.kind === 'form' || rest(value)).map(([key, value]) => [key, Array.isArray(value) && (file.kind === 'upload' || FORM_DOCUMENTS.includes(key)) ? value.filter(rest) : value]));
+            : Object.fromEntries(Object.entries(stored).filter(([, value]) => file.kind === 'form' || rest(value)).map(([key, value]) => [key, !Array.isArray(value) ? value : file.isStored ? (key === 'documents' ? value.filter((doc, place) => !isThis(doc, place)) : value) : file.kind === 'upload' || FORM_DOCUMENTS.includes(key) ? value.filter(rest) : value]));
           if (!await saveApplication({ [column]: next })) throw new Error('Application not updated');
           const path = file.entry.path || acnhsPrivateRef(file.url)?.path;
           if (path && file.kind === 'upload') {
@@ -892,7 +974,7 @@
       setReady(false);
       try {
         const [record, template] = await Promise.all([
-          student.application_id ? fetchAcceptanceApplication(db, student.application_id) : null,
+          application.id ? normalizeAcceptanceApplication({ ...application }) : student.application_id ? fetchAcceptanceApplication(db, student.application_id) : null,
           fetch('acceptance-letter.html', { cache: 'no-cache' }).then(response => { if (!response.ok) throw new Error(`Letter template: ${response.status}`); return response.text(); })
         ]);
         // Same mapping as the student portal and the application status page, so every copy of the letter is identical
@@ -1002,10 +1084,19 @@
       frame.srcdoc = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, '$&<base target="_blank">') : `<base target="_blank">${html}`;
     }
 
+    // Asked for as soon as the pointer is on the line, so the message is usually there when it is clicked
+    const openedEmails = new Map();
+    function readEmail(id) {
+      if (!openedEmails.has(id)) {
+        openedEmails.set(id, db.from('email_history').select('*').eq('id', id).single().then(result => { if (result.error) openedEmails.delete(id); return result; }));
+      }
+      return openedEmails.get(id);
+    }
+
     async function viewEmail(id, source) {
       source.disabled = true;
       try {
-        const { data: entry, error } = await db.from('email_history').select('*').eq('id', id).single();
+        const { data: entry, error } = await readEmail(id);
         if (error) throw error;
         const attached = (Array.isArray(entry.attachments) ? entry.attachments : []);
         // Until December 2026 incoming mail was saved only up to 50,000 characters
@@ -1272,7 +1363,7 @@
 
     // ----- closing: the Students page shows this page in a window -----
     function leave(message = 'closeStudentModal') {
-      if (window.parent !== window) window.parent.postMessage(message, location.protocol === 'file:' ? '*' : location.origin);
+      if (window.parent !== window) window.parent.postMessage(message, parentOrigin);
       else location.href = `admin-students.html${student && message === 'showSummary' ? `?id=${encodeURIComponent(student.id)}` : ''}`;
     }
 
@@ -1294,6 +1385,19 @@
       if (source) ACTIONS[source.dataset.action](source.dataset.value, source);
       if (copied) copy(copied.dataset.copy);
       if (tab) showTab(tab.dataset.tab);
+    });
+    document.addEventListener('pointerover', event => {
+      const line = event.target.closest?.('[data-action="viewEmail"]');
+      if (line) readEmail(line.dataset.value);
+      const view = event.target.closest?.('[data-action="viewFile"]');
+      if (view) openFile(files[view.dataset.value]).then(({ type }) => type === 'application/pdf' && loadPdfReader()).catch(() => {});
+    });
+    // The Students page prepares this page in the background and says which tab to show when it is needed
+    window.addEventListener('message', event => {
+      if (window.parent === window || event.source !== window.parent || event.data?.action !== 'show' || !student || !$('panel-settings')) return;
+      showTab(TABS.some(([key]) => key === event.data.tab) ? event.data.tab : 'overview');
+      scrollTo(0, 0);
+      if (!$('panel-settings').childElementCount) renderAccount();
     });
     $('tabs').addEventListener('keydown', event => {
       const by = { ArrowRight: 1, ArrowLeft: -1 }[event.key], at = TABS.findIndex(([key]) => key === openTab);

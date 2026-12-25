@@ -11,9 +11,10 @@
 
 import { type Decision, type GradeDeps, teacherScope } from './grade-access.ts'
 
-// application_light: the application without its embedded files (a view; read-only for everyone, admins included)
-export const IDENTITY_TABLES = new Set(['applications', 'application_light', 'students'])
-export const READ_ONLY_VIEWS = new Set(['application_light'])
+// application_light / application_documents: the application without its embedded files, and the list of its documents (views; read-only
+// for everyone, admins included)
+export const READ_ONLY_VIEWS = new Set(['application_light', 'application_documents'])
+export const IDENTITY_TABLES = new Set(['applications', 'students', ...READ_ONLY_VIEWS])
 
 // Columns a signed-in student/applicant may change on their own record
 export const STUDENT_WRITABLE: Record<string, Set<string>> = {

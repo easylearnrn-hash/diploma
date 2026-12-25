@@ -407,6 +407,8 @@ Deno.test('application_light: read-only; admins see every row, a student only th
   assertEquals((await send('application_light', { admin: true, method: 'PATCH', query: 'id=eq.x', body: { status: 'x' } })).res.status, 405)
   assertEquals((await send('application_light', { student: APP1, method: 'PATCH', query: 'id=eq.x', body: { payload: {} } })).res.status, 405)
   assertEquals((await send('application_light', { student: APP1, query: 'select=*' })).upstream[0].url.searchParams.getAll('id'), [`eq.${APP1}`])
+  assertEquals((await send('application_documents', { student: APP1, query: 'select=*' })).upstream[0].url.searchParams.getAll('id'), [`eq.${APP1}`])
+  assertEquals((await send('application_documents', { admin: true, method: 'DELETE', query: 'id=eq.x' })).res.status, 405)
   assertEquals((await send('application_light', { teacher: T1 })).json, [])
   assertEquals((await send('application_light')).res.status, 401)
 })

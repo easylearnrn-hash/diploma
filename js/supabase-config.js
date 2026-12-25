@@ -73,7 +73,7 @@ const PROXIED_ADMIN_WRITES = new Set(['courses', 'course_enrollments', 'student_
 // The public key can no longer read these tables at all: sign-in lookups happen in portal-auth (PortalAuth.studentLogin), follow-up forms
 // open an applicant session first (PortalAuth.openApplication). Only a new application (POST from the admission form) still goes straight
 // to the database, so that a stale token in the browser cannot block the public form.
-const PROXIED_IDENTITY_TABLES = new Set(['applications', 'application_light', 'students']);
+const PROXIED_IDENTITY_TABLES = new Set(['applications', 'application_light', 'application_documents', 'students']);
 // Enrolment questionnaires and student forms: own records through the gateway (owned-access.ts). A student form can still be filed without a session.
 const PROXIED_OWNED_TABLES = new Set(['enrollment_questionnaires', 'student_form_submissions']);
 

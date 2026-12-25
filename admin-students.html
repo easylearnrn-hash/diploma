@@ -443,13 +443,10 @@
       if (!students.length) showState('<div class="skeleton" style="width:100%;border:0;"><div></div><div></div><div></div><div></div></div>', true);
       failed = [];
       try {
-        const list = await readAll('students', '*');
-        const applicationIds = list.map(row => row.application_id).filter(Boolean);
-        const applications = applicationIds.length ? db.from('applications')
-          .select('id, status, applicant_name, email, institutional_email, phone, date_of_birth, reference_number, control_number, document_id, card_number, questionnaire_invited_at')
-          .in('id', applicationIds).then(({ data, error }) => { if (error) throw error; return data; }) : [];
-        const [apps, grades, transfers, attendance, invoices, questionnaires, certificates, requests, changes, groups] = await Promise.all([
-          source('Applications', applications),
+        // Each student comes together with their application, and everything else is asked for at the same time
+        const APPLICATION = 'id, status, applicant_name, email, institutional_email, phone, date_of_birth, reference_number, control_number, document_id, card_number, questionnaire_invited_at';
+        const [list, grades, transfers, attendance, invoices, questionnaires, certificates, requests, changes, groups] = await Promise.all([
+          readAll('students', `*, application:applications(${APPLICATION})`),
           source('Grades', readAll('student_grades', 'id, student_id, course_code, course_name, credits, grade, letter_grade, grade_points, term')),
           source('Transfer credits', readAll('transfer_credits', 'id, student_id, institution_name, course_code, course_name, credits, grade, letter_grade, grade_points, status')),
           source('Attendance', readAll('attendance_records', 'id, student_id, course_code, session_date, status')),
@@ -462,7 +459,7 @@
         ]);
         if (request !== loading) return;
         const maps = {
-          app: Object.fromEntries(apps.map(row => [row.id, row])), groups,
+          groups,
           grades: groupBy(grades, 'student_id'), transfers: groupBy(transfers, 'student_id'), attendance: groupBy(attendance, 'student_id'),
           invoices: groupBy(invoices, 'student_id'), questionnaires: groupBy(questionnaires, 'application_id'), certificates: groupBy(certificates, 'student_id'),
           requests: groupBy(requests, 'student_id'), changes: groupBy(changes, 'student_id')
@@ -487,7 +484,7 @@
     function mapStudent(row, maps) {
       let meta = row.metadata || {};
       if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch (_) { meta = {}; } }
-      const app = maps.app[row.application_id] || {};
+      const app = row.application || {};
       // Tables name a student by record id, student number or application id: look under all three, never by name
       const of = map => [...new Set([row.id, row.student_id, row.application_id].filter(Boolean).map(String))].flatMap(id => map[id] || []);
       const campus = value => /@acnhs\.am$/i.test(text(value));
@@ -686,6 +683,7 @@
       openWindow('studentWindow');
       $('studentBody').scrollTop = 0;
       showPhoto(current());
+      prepareRecord();
     }
 
     function renderStudent() {
@@ -849,6 +847,8 @@
         }
         closeWindow('editWindow');
         if (note) toast(note);
+        record.id = null;   // prepared before this change
+        prepareRecord();
         await load();
       } catch (error) {
         console.error('Student not saved:', error);
@@ -873,15 +873,36 @@
       if ($(id).hidden) return;
       $(id).hidden = true;
       if (id === 'studentWindow') openId = null;
-      if (id === 'recordWindow') { $(id).firstElementChild.src = 'about:blank'; load(); }
+      if (id === 'recordWindow' && record.isChanged) { record.isChanged = false; load(); }
       document.body.classList.toggle('has-window', WINDOWS.some(name => !$(name).hidden));
       const back = returnFocus[id];
       (back?.isConnected ? back : document.querySelector(id === 'studentWindow' ? '#search' : `#studentActions [data-edit]`))?.focus({ preventScroll: true });
     }
+    // The record page of the open student is prepared in the background, so that its tabs open at once
+    const record = { id: null, isReady: false, isChanged: false, tab: '', timer: 0 };
+    const recordFrame = $('recordWindow').firstElementChild;
+    function prepareRecord(isNow = false) {
+      clearTimeout(record.timer);
+      const entry = current();
+      if (!entry || record.id === entry.id) return;
+      const start = () => {
+        Object.assign(record, { id: entry.id, isReady: false });
+        const address = new URLSearchParams({ id: entry.id, ...(entry.applicationId && { app: entry.applicationId }), ...(entry.code && { code: entry.code }) });
+        recordFrame.contentWindow.location.replace(new URL(`admin-student-page.html?${address}`, location.href).href);
+      };
+      // Not for every student passed with the arrows, only for the one that stays open
+      if (isNow) start(); else record.timer = setTimeout(start, 250);
+    }
     function openRecord(tab) {
       if (!openId) return;
-      $('recordWindow').firstElementChild.src = `admin-student-page.html?id=${encodeURIComponent(openId)}${tab ? `&tab=${tab}` : ''}`;
+      record.tab = tab;
+      prepareRecord(true);
       openWindow('recordWindow');
+      if (record.isReady) showRecordTab();
+    }
+    function showRecordTab() {
+      recordFrame.contentWindow.postMessage({ action: 'show', tab: record.tab }, location.protocol === 'file:' ? '*' : location.origin);
+      recordFrame.focus({ preventScroll: true });
     }
     let toastTimer;
     function toast(message, isError = false) {
@@ -900,7 +921,7 @@
     }
 
     // ----- events -----
-    $('refresh').addEventListener('click', load);
+    $('refresh').addEventListener('click', () => { record.id = null; load(); });
     $('clear').addEventListener('click', clearFilters);
     $('search').addEventListener('input', event => { filters.search = event.target.value; if (students.length) render(); });
     document.querySelectorAll('.tools select').forEach(select => select.addEventListener('change', () => { filters[select.dataset.filter] = select.value; render(); }));
@@ -942,7 +963,9 @@
     });
     // The full record page asks to be closed, or to open the edit form here
     window.addEventListener('message', event => {
-      if (event.source !== $('recordWindow').firstElementChild.contentWindow) return;
+      if (event.source !== recordFrame.contentWindow) return;
+      if (event.data === 'recordReady') { record.isReady = true; if (!$('recordWindow').hidden) showRecordTab(); }
+      if (event.data === 'recordChanged') record.isChanged = true;
       if (event.data === 'closeStudentModal') { closeWindow('recordWindow'); closeWindow('studentWindow'); }
       else if (event.data === 'showSummary' || event.data === 'reloadStudents') closeWindow('recordWindow');
       else if (event.data?.action === 'editStudent') { closeWindow('recordWindow'); if (openId) openEdit(); }
