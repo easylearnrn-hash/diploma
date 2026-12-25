@@ -15,7 +15,7 @@
 import { verifyAdminToken } from '../_shared/admin-token.ts'
 import { studentAddresses, verifyPortalToken } from '../_shared/send-policy.ts'
 import { actorHeader, GRADE_TABLES, gradeAccess, type GradeRole } from './grade-access.ts'
-import { IDENTITY_TABLES, identityAccess } from './identity-access.ts'
+import { IDENTITY_TABLES, identityAccess, READ_ONLY_VIEWS } from './identity-access.ts'
 import { OWNED_TABLES, type OwnedRole, ownedAccess } from './owned-access.ts'
 import { storageAccess } from './storage-access.ts'
 import { APP_TABLES, type AppRole, appAccess } from './app-access.ts'
@@ -248,6 +248,8 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
   const known = storagePath !== null || ADMIN_TABLES.has(table) || PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table) ||
     (ADMIN_READ_TABLES.has(table) && readOnly) || (ADMIN_WRITE_TABLES.has(table) && !readOnly) || logWrite || OWNED_TABLES.has(table) || APP_TABLES.has(table)
   if (!known || (storagePath === null && tail.split('/').filter(Boolean).length !== 1)) return fail(403, 'table_not_available', 'This table is not available through the admin gateway', cors)
+
+  if (READ_ONLY_VIEWS.has(table) && !readOnly) return fail(405, 'read_only', 'This view is read-only', cors)
 
   const secret = env('ADMIN_TOKEN_SECRET')
   if (!secret || secret.length < 32) return fail(503, 'not_configured', 'Admin authentication is not configured', cors)

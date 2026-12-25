@@ -191,8 +191,9 @@ export async function handleLiveKitToken(req: Request, deps: Deps): Promise<Resp
       } else {
         const s = await rows(deps, `application_secrets?select=login_disabled&application_id=eq.${p.sub}&limit=1`)
         if (s === null) return reply({ error: 'Could not verify the session' }, 503)
-        const st = await rows(deps, `students?select=id,student_id,email&application_id=eq.${p.sub}&limit=1`)
+        const st = await rows(deps, `students?select=id,student_id,email,status&application_id=eq.${p.sub}&limit=1`)
         if (st === null) return reply({ error: 'Could not verify the session' }, 503)
+        if (String(st[0]?.status || '').toLowerCase() === 'graduated') return reply({ code: 'hub_closed', error: 'Live classes are closed for graduates' }, 403)
         const extra = st.length ? [st[0].id, st[0].student_id, String(st[0].email || '').toLowerCase()] : []
         if (s[0]?.login_disabled !== true) who = { role: 'student', id: p.sub, ids: [p.sub, ...extra.map(String)].filter(Boolean) }
       }

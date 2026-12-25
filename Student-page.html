@@ -1597,6 +1597,9 @@ body{
 .pill.active::before{content:'';width:6px;height:6px;border-radius:50%;background:#34d399;}
 .student-id-tag{font-family:'SFMono-Regular',Menlo,Consolas,monospace;font-size:12.5px;border-radius:999px;padding:4px 11px;}
 .card-hub-btn{display:inline-flex;align-items:center;gap:7px;padding:8px 16px;border-radius:10px;cursor:pointer;font-size:12.5px;font-weight:700;color:#0b1220;border:none;background:linear-gradient(135deg,var(--gold-400),var(--gold-500));box-shadow:0 6px 16px rgba(201,168,76,0.22),inset 0 1px 0 rgba(255,255,255,0.25);transition:filter .15s,box-shadow .15s;}
+.pill.is-graduated{background:rgba(201,168,76,0.14);color:#e2cc92;border-color:rgba(201,168,76,0.4);}
+.pill.is-graduated::before{background:#c9a84c;}
+.is-graduate [data-hub-only],.is-graduate #joinClassButton{display:none !important;}
 .card-hub-btn:hover{filter:brightness(1.06);box-shadow:0 8px 22px rgba(201,168,76,0.32),inset 0 1px 0 rgba(255,255,255,0.25);}
 
 .card-alert{margin-top:20px;padding:14px 16px;border-radius:14px;border:1px solid var(--hairline);background:rgba(255,255,255,0.025);}
@@ -2438,7 +2441,7 @@ document.addEventListener('click', (e) => {
         <div class="student-card-banner-inst">Official Student Academic Record — Confidential</div>
       </div>
     </div>
-    <button type="button" class="card-hub-btn" onclick="openStudentHub()">
+    <button type="button" class="card-hub-btn" data-hub-only onclick="openStudentHub()">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
       Student Hub
     </button>
@@ -2715,7 +2718,7 @@ document.addEventListener('click', (e) => {
             <dt>Legal Name</dt><dd data-field="student-name">Loading...</dd>
             <dt>Date of Birth</dt><dd id="profileDobValue">—</dd>
             <dt>ACNHS Email</dt><dd data-field="student-email">student@acnhs.am</dd>
-            <dt>Learning Hub</dt><dd><button onclick="openStudentHub()" style="padding:8px 18px;background:transparent;border:1px solid rgba(201,168,76,0.65);border-radius:10px;color:var(--gold-300);font-weight:800;cursor:pointer;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;transition:all 0.3s;box-shadow:0 6px 16px rgba(2,6,23,0.25)">Open Hub</button></dd>
+            <dt data-hub-only>Learning Hub</dt><dd data-hub-only><button onclick="openStudentHub()" style="padding:8px 18px;background:transparent;border:1px solid rgba(201,168,76,0.65);border-radius:10px;color:var(--gold-300);font-weight:800;cursor:pointer;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;transition:all 0.3s;box-shadow:0 6px 16px rgba(2,6,23,0.25)">Open Hub</button></dd>
             <dt>Personal Email</dt><dd id="profilePersonalEmail">—</dd>
             <dt>Program Start</dt><dd id="profileStartDate">—</dd>
             <dt>Expected Graduation</dt><dd id="profileGradDate">—</dd>
@@ -4802,6 +4805,8 @@ async function loadTransferCreditsForStudent(studentProfile) {
   }
 }
 
+const isGraduatedProfile = profile => String(profile?.status || '').trim().toLowerCase() === 'graduated';
+
 function populateStudentProfile(profile, dataset = portalState.dataset) {
   if (!profile) return;
   showStudentPhoto(profile);
@@ -4838,6 +4843,10 @@ function populateStudentProfile(profile, dataset = portalState.dataset) {
   updateDataField('student-program', program);
   updateDataField('student-start-term', startTerm);
   updateDataField('student-status', status);
+  // A graduate keeps everything on this page; the Student Hub is closed for them (js/hub-access.js, and the server refuses it too)
+  const isGraduate = isGraduatedProfile(profile);
+  document.body.classList.toggle('is-graduate', isGraduate);
+  document.querySelectorAll('[data-field="student-status"]').forEach(pill => pill.classList.toggle('is-graduated', isGraduate));
 
   updateDashboardMetrics(dataset?.metrics || {});
 
@@ -8483,6 +8492,10 @@ async function openStudentHub() {
   
   if (!studentProfile) {
     showCustomAlert('Student data not available. Please refresh the page.', 'error');
+    return;
+  }
+  if (isGraduatedProfile(studentProfile)) {
+    showCustomAlert('The Student Hub is for current students. As a graduate, you will find your records on this page.', 'info');
     return;
   }
   

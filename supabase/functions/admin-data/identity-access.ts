@@ -11,7 +11,9 @@
 
 import { type Decision, type GradeDeps, teacherScope } from './grade-access.ts'
 
-export const IDENTITY_TABLES = new Set(['applications', 'students'])
+// application_light: the application without its embedded files (a view; read-only for everyone, admins included)
+export const IDENTITY_TABLES = new Set(['applications', 'application_light', 'students'])
+export const READ_ONLY_VIEWS = new Set(['application_light'])
 
 // Columns a signed-in student/applicant may change on their own record
 export const STUDENT_WRITABLE: Record<string, Set<string>> = {
@@ -52,7 +54,7 @@ export async function identityAccess(
 
   if (role === 'teacher') {
     if (!read) return refuse('Teachers cannot change student records')
-    if (table === 'applications') return { ok: true, filters: [], empty: true }
+    if (table !== 'students') return { ok: true, filters: [], empty: true }
     const scope = await teacherScope(deps, subject, now)
     if (scope === null) return null
     if (scope === 'inactive') return refuse('This teacher account is not active', 401, 'unauthorized')
@@ -62,7 +64,7 @@ export async function identityAccess(
   }
 
   // student / applicant: their own record only
-  const own: [string, string] = table === 'applications' ? ['id', `eq.${subject}`] : ['application_id', `eq.${subject}`]
+  const own: [string, string] = table !== 'students' ? ['id', `eq.${subject}`] : ['application_id', `eq.${subject}`]
   if (read) return { ok: true, filters: [own] }
   if (method !== 'PATCH') return refuse('Not allowed')
   const keys = bodyKeys(body)

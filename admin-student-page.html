@@ -76,6 +76,7 @@
     [data-tone="wait"] { --tone: 252,211,77; }
     [data-tone="bad"] { --tone: 252,165,165; }
     [data-tone="info"] { --tone: 147,197,253; }
+    [data-tone="gold"] { --tone: 220,193,122; }
     .tone { color: rgb(var(--tone)); font-weight: 600; }
     .none { color: #8ea1c1; }
 
@@ -267,7 +268,7 @@
 
     const $ = id => document.getElementById(id);
     const PROGRAMS = { 'Associate Degree in Nursing (ADN)': 'ADN', 'Bachelor of Science in Nursing (BSN)': 'BSN', 'RN Bridge Program': 'RN Bridge' };
-    const STATUSES = { active: ['Active', 'good'], inactive: ['On leave', 'wait'], withdrawn: ['Withdrawn', 'bad'] };
+    const STATUSES = { active: ['Active', 'good'], inactive: ['On leave', 'wait'], graduated: ['Graduated', 'gold'], withdrawn: ['Withdrawn', 'bad'] };
     const LETTER_POINTS = { A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2, 'C-': 1.7, 'D+': 1.3, D: 1, F: 0 };
     const SEAL = 'https://www.acnhs.am/assets/email/acnhs-seal.png';
     const db = initSupabase();
@@ -796,7 +797,8 @@
           ...uploadsOf(data.uploaded_documents).map(entry => ({ kind: 'upload', entry, title: entry.doc_name || entry.name || entry.filename || 'Document', name: entry.filename || entry.fileName || '', url: entry.public_url || entry.url || '', size: entry.size, at: entry.uploaded_at || entry.uploadedAt, origin: 'Uploaded after the application' })),
           ...sent.map(entry => ({ kind: 'form', entry, title: entry.name || entry.fileName || 'Document', name: entry.fileName || '', url: entry.data || entry.url || '', size: entry.size, at: entry.uploadedAt || application.submission_date, origin: 'Sent with the application' }))
         ].sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
-        if (photo && !files.some(file => file.url === photo)) files.unshift({ kind: 'photo', title: 'Student photo', name: '', url: photo, origin: 'Sent with the application', isImage: true });
+        const place = url => url.startsWith('data:') ? url : url.split('?')[0].split('/').slice(-2).join('/');
+        if (photo && !files.some(file => place(file.url) === place(photo))) files.unshift({ kind: 'photo', title: 'Student photo', name: '', url: photo, origin: 'Sent with the application', isImage: true });
         const states = payload.documentStatuses || (Array.isArray(payload.documents) ? null : payload.documents) || {};
         const label = key => sentence(key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' '));
         const missing = Object.entries(states).filter(([, value]) => /not provided|pending|missing/i.test(typeof value === 'object' ? value?.status : value)).map(([key]) => label(key));
@@ -1149,13 +1151,13 @@
         : card('key', 'Student portal sign-in', `${rows([['Username', copyable(signIn)], ...(view.campusEmail && view.campusEmail !== signIn ? [['Campus email', copyable(view.campusEmail)]] : []), ['Password', '<span id="password" role="status">Loading…</span>']], true)}
           <div class="row">${button('resetPassword', 'Reset password', 'lock', 'is-small')}${button('sendSignIn', 'Email the sign-in details', 'mail', 'is-small')}${button('rebuildEmail', 'Create the campus email again', 'refresh', 'is-small')}</div>`);
       const change = {
-        active: button('setStatus', 'Put on leave', '', 'is-small', 'inactive') + button('setStatus', 'Withdraw', '', 'is-small is-danger', 'withdrawn'),
-        inactive: button('setStatus', 'Return to active', '', 'is-small is-main', 'active') + button('setStatus', 'Withdraw', '', 'is-small is-danger', 'withdrawn')
+        active: button('setStatus', 'Mark as graduated', 'school', 'is-small is-main', 'graduated') + button('setStatus', 'Put on leave', '', 'is-small', 'inactive') + button('setStatus', 'Withdraw', '', 'is-small is-danger', 'withdrawn'),
+        inactive: button('setStatus', 'Return to active', '', 'is-small is-main', 'active') + button('setStatus', 'Mark as graduated', 'school', 'is-small', 'graduated') + button('setStatus', 'Withdraw', '', 'is-small is-danger', 'withdrawn')
       }[view.status] || button('setStatus', 'Return to active', '', 'is-small is-main', 'active');
       $('panel-settings').innerHTML = `<div class="cards"><div class="column">${portal}
           ${card('id', 'Record', rows([['Student ID', copyable(student.student_id)], ['Application status', esc(sentence(application.status))], ['Record created', esc(showDate(student.created_at))], ['Last changed', esc(showDate(student.updated_at))]]))}
         </div><div class="column">
-          ${card('user', 'Enrollment', `<p>This student is ${view.status === 'inactive' ? 'on leave' : esc(status.toLowerCase())}. Changing this keeps every grade, payment and document.</p><div class="row">${change}</div>`)}
+          ${card('user', 'Enrollment', `<p>${view.status === 'graduated' ? 'This student has graduated. They can sign in and use their student page. The Student Hub is closed for them.' : `This student is ${view.status === 'inactive' ? 'on leave' : esc(status.toLowerCase())}.`} Changing this keeps every grade, payment and document.</p><div class="row">${change}</div>`)}
           ${card('trash', 'Delete the student record', `<p>For an enrollment made by mistake. The record and its grades are deleted for good, and the application goes back to “On hold”.</p><div class="row">${button('unenroll', 'Delete the student record', '', 'is-small is-danger')}</div>`)}
         </div></div>`;
       if (!student.application_id) return;
@@ -1228,12 +1230,13 @@
     function setStatus(status) {
       const name = esc(values().full_name || 'this student');
       const [title, words, submit] = {
-        active: ['Return to active?', `${name} will be an active student again.`, 'Return to active'],
+        graduated: ['Mark as graduated?', `${name} can still sign in and use everything on their student page: grades, transcript, documents, payments and requests. The Student Hub closes for them: class notes, practice tests and live classes. You can undo this later.`, 'Mark as graduated'],
+        active: ['Return to active?', `${name} will be an active student again${values().status === 'graduated' ? ', and the Student Hub opens again' : ''}.`, 'Return to active'],
         inactive: ['Put on leave?', `${name} will be shown as on leave and left out of the active students. Grades, payments and documents stay.`, 'Put on leave'],
         withdrawn: ['Withdraw this student?', `${name} will be shown as withdrawn and left out of the active students. Grades, payments and documents stay, and you can undo this later.`, 'Withdraw']
       }[status];
       openDialog({
-        title, body: `<p>${words}</p><p>The student is not told automatically.</p>`, submit, isDanger: status === 'withdrawn', failed: 'The status was not changed. Please try again.',
+        title, body: `<p>${words}</p><p>The student is not told automatically.</p>${status === 'graduated' && student.final_exam_status !== 'pass' ? '<p class="hint">The final examination is not recorded as passed.</p>' : ''}`, submit, isDanger: status === 'withdrawn', failed: 'The status was not changed. Please try again.',
         async onSubmit() {
           // Other pages read the status from these three places; take the newest metadata so that nothing written meanwhile is lost
           const { data, error } = await db.from('students').select('metadata').eq('id', student.id).single();

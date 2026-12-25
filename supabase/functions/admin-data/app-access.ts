@@ -70,9 +70,14 @@ export const RULES: Record<string, Rule> = {
 }
 export const APP_TABLES = new Set(Object.keys(RULES))
 
+// The Student Hub (notes, practice tests, live classes) closes when a student graduates: these tables then read as empty and refuse
+// changes. What the student page itself shows (grades, invoices, requests, certificates, alerts, e-mail) stays open.
+export const HUB_TABLES = new Set(['published_notes', 'module_progress', 'test_attempts', 'saved_test_sessions', 'test_grade_history', 'cold_call_responses',
+  'video_call_chat', 'video_call_activity_log', 'video_call_participants', 'video_call_lobby', 'test_questions', 'video_library'])
+
 const READ = new Set(['GET', 'HEAD'])
 const refuse = (message: string, status = 403, code = 'forbidden'): Decision => ({ ok: false, status, code, message })
-const idCache = new Map<string, { at: number; ids: string[] }>()
+const idCache = new Map<string, { at: number; ids: string[]; graduated: boolean }>()
 const ID_CACHE_MS = 60_000
 export function clearAppCache(): void { idCache.clear() }
 
@@ -96,9 +101,11 @@ export async function ownIds(deps: GradeDeps, role: AppRole, subject: string, no
   const hit = idCache.get(key)
   if (hit && now - hit.at < ID_CACHE_MS) return hit.ids
   const ids = new Set<string>([subject])
+  let graduated = false
   if (role === 'student') {
-    const st = await lookup(deps, `students?select=id,student_id,email&application_id=eq.${subject}&limit=1`)
+    const st = await lookup(deps, `students?select=id,student_id,email,status&application_id=eq.${subject}&limit=1`)
     if (st === null) return null
+    graduated = String(st[0]?.status || '').toLowerCase() === 'graduated'
     for (const k of ['id', 'student_id', 'email']) if (st[0]?.[k]) ids.add(String(st[0][k]))
     const own = await addresses()
     if (own === null) return null
@@ -111,7 +118,7 @@ export async function ownIds(deps: GradeDeps, role: AppRole, subject: string, no
   }
   const list = [...ids].flatMap((v) => (v.includes('@') ? [v, v.toLowerCase()] : [v])).filter((v) => v && v.length <= 200 && !/[",()\\]/.test(v))
   const out = [...new Set(list)]
-  idCache.set(key, { at: now, ids: out })
+  idCache.set(key, { at: now, ids: out, graduated })
   return out
 }
 
@@ -145,6 +152,10 @@ export async function appAccess(
   if (role === 'viewer') {
     if (!read || rule.viewer !== 'read') return read ? { ok: true, filters: [], empty: true } : refuse('This account is read-only')
     return { ok: true, filters: [] }
+  }
+  if (role === 'student' && HUB_TABLES.has(table)) {
+    if (await ownIds(deps, role, subject, now, addresses) === null) return null
+    if (idCache.get(`${role}:${subject}`)?.graduated) return read ? { ok: true, filters: [], empty: true } : refuse('The Student Hub is closed for graduates', 403, 'hub_closed')
   }
   const access = rule[role]
   if (!access) return read ? { ok: true, filters: [], empty: true } : refuse('Not allowed for this account')

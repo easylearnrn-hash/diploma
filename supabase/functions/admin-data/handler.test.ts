@@ -383,6 +383,34 @@ Deno.test('private documents: signed links for admins and for a student\'s own f
   lookupRows = () => undefined
 })
 
+Deno.test('graduates: the Student Hub tables are closed, the student page tables stay open', async () => {
+  let status = 'graduated'
+  lookupRows = (path) => path === 'students' ? [{ id: S1, student_id: 'ACNHS-1000001', email: 's1@acnhs.am', status }] : undefined
+  clearGradeCaches(); clearAppCache()
+  const notes = await send('published_notes', { student: APP1 })
+  assertEquals([notes.res.status, notes.json], [200, []])
+  assert(!notes.upstream.some((c) => c.url.pathname.endsWith('/published_notes')))
+  const join = await send('video_call_lobby', { student: APP1, method: 'POST', body: { user_id: APP1, session_code: 'R' } })
+  assertEquals([join.res.status, join.json.code], [403, 'hub_closed'])
+  for (const table of ['invoices', 'student_grades', 'profile_update_requests', 'student_form_submissions', 'students', 'application_light']) {
+    const r = await send(table, { student: APP1 })
+    assertEquals([table, r.res.status, r.upstream.some((c) => c.url.pathname.endsWith('/' + table))], [table, 200, true])
+  }
+  status = 'active'
+  clearAppCache()
+  assert((await send('published_notes', { student: APP1 })).upstream.some((c) => c.url.pathname.endsWith('/published_notes')))
+  lookupRows = () => undefined
+})
+
+Deno.test('application_light: read-only; admins see every row, a student only their own, teachers none', async () => {
+  assertEquals((await send('application_light', { admin: true, query: 'select=*&id=eq.x' })).res.status, 200)
+  assertEquals((await send('application_light', { admin: true, method: 'PATCH', query: 'id=eq.x', body: { status: 'x' } })).res.status, 405)
+  assertEquals((await send('application_light', { student: APP1, method: 'PATCH', query: 'id=eq.x', body: { payload: {} } })).res.status, 405)
+  assertEquals((await send('application_light', { student: APP1, query: 'select=*' })).upstream[0].url.searchParams.getAll('id'), [`eq.${APP1}`])
+  assertEquals((await send('application_light', { teacher: T1 })).json, [])
+  assertEquals((await send('application_light')).res.status, 401)
+})
+
 Deno.test('learning/finance tables: own rows for students, staff views for teachers, office fields stay with the office', async () => {
   clearGradeCaches(); clearAppCache()
   lookupRows = (path, q) => {

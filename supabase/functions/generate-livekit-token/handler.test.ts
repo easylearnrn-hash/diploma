@@ -12,6 +12,7 @@ const STUDENT2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2'
 const OUTSIDER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9'
 let sessionStatus = 'live'
 let lobbyStatus = 'waiting'
+let studentStatus = 'active'
 const writes: string[] = []
 const fetchFn: typeof fetch = async (input, init) => {
   const u = new URL(String(input))
@@ -30,7 +31,7 @@ const fetchFn: typeof fetch = async (input, init) => {
     { id: STUDENT2, url: null, meta: null, photo: null },
   ].filter((a) => String(u.searchParams.get('id')).includes(a.id)))
   if (t === 'application_secrets') return j([{ login_disabled: false }])
-  if (t === 'students') return j([{ id: 'srec-1', student_id: 'ACNHS-1', email: 'a.b@acnhs.am' }])
+  if (t === 'students') return j([{ id: 'srec-1', student_id: 'ACNHS-1', email: 'a.b@acnhs.am', status: studentStatus }])
   if (t === 'video_call_sessions') return j(u.searchParams.get('room_code') === 'eq.ROOM-1' ? [{ session_id: 's', status: sessionStatus, host_user_id: TEACHER }] : [])
   if (t === 'video_call_lobby') {
     if (u.searchParams.get('select') === 'user_id') return j([{ user_id: STUDENT }, { user_id: STUDENT2 }].filter((r) => String(u.searchParams.get('user_id')).includes(r.user_id)))
@@ -53,6 +54,9 @@ Deno.test('video tokens: signed-in people only, running classes only, students a
   // the page's own id (student code) is kept; somebody else's id is replaced by the session's
   assertEquals((await (await ask(student, { roomName: 'ROOM-1', participantIdentity: 'ACNHS-1' })).json()).identity, 'ACNHS-1')
   assertEquals((await (await ask(student, { roomName: 'ROOM-1', participantIdentity: 'ACNHS-999' })).json()).identity, STUDENT)
+  studentStatus = 'graduated'
+  assertEquals((await (await ask(student)).json()).code, 'hub_closed')
+  studentStatus = 'active'
   const teacher = { 'x-portal-token': await signPortalToken(SECRET, { id: TEACHER, role: 'teacher' }) }
   assertEquals((await (await ask(teacher)).json()).identity, TEACHER)
   const admin = { 'x-admin-token': await signAdminToken(SECRET, { id: ADMIN, email: 'a@acnhs.am', role: 'admin' }) }

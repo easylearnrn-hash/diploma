@@ -37,7 +37,17 @@
     });
   }
 
+  // A stored photo is a private file: a picture made in a script is not part of the page, so it needs its signed link here
+  // (js/supabase-config.js; the link lasts an hour, so only the plain address is remembered)
+  function openable(src) {
+    return src && typeof window.acnhsSignedUrl === 'function' ? window.acnhsSignedUrl(src).catch(function () { return src; }) : src;
+  }
+
   function get(client, applicationId) {
+    return find(client, applicationId).then(openable);
+  }
+
+  function find(client, applicationId) {
     if (!client || !applicationId || applicationId === 'N/A') return Promise.resolve('');
     var key = String(applicationId);
     if (!cache[key]) {
