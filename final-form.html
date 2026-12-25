@@ -10,2602 +10,982 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Enrollment Questionnaire — Admissions | Armenian College of Nursing & Health Sciences (ACNHS)</title>
   
-  <!-- Favicon -->
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-  
-  <!-- Supabase CDN -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&family=Dancing+Script:wght@600&display=swap" rel="stylesheet">
+
   <script src="js/supabase.min.js"></script>
-  
-  <script src="js/acnhs-logo-base64.js"></script>
   <script src="js/supabase-config.js"></script>
   <script src="js/portal-auth.js"></script>
-  
+
   <style>
     :root {
-      --bg-dark: #0a2540;
-      --bg-darker: #020617;
-      --bg-light: #f8fafc;
-      --accent: #2dd4bf;
-      --gold: #eab308;
-      --border: #e5e7eb;
-      --text-muted: #64748b;
-      --glass-bg: rgba(26, 41, 66, 0.92);
+      --gold: #c9a84c;
+      --gold-light: #dcc17a;
+      --card: #0f1f38;
+      --line: rgba(180, 194, 214, 0.2);
+      --muted: #a9b8d1;
+      --text: #eef3fb;
+      --error: #ff9d9d;
     }
-
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-      font-family: 'Inter', sans-serif;
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-    }
-
-    html {
-      scroll-behavior: smooth;
-    }
-
+    * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      background: linear-gradient(135deg, #0a2540 0%, #020617 100%);
       min-height: 100vh;
-      padding: 40px 20px;
+      padding: 28px 20px 72px;
+      background: linear-gradient(170deg, #030b18 0%, #0a1a30 45%, #04101f 100%) fixed #04101f;
+      color: var(--text);
+      font: 400 16px/1.6 'Inter', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
+    [hidden] { display: none !important; }
+    .page { max-width: 760px; margin: 0 auto; }
+    :focus-visible { outline: 2px solid var(--gold-light); outline-offset: 2px; }
 
-    .form-header {
-      max-width: 900px;
-      margin: 0 auto 40px;
-      text-align: center;
-      color: white;
-    }
+    .brand { text-align: center; margin-bottom: 26px; }
+    /* Animated seal (js/seal-video.js): its black background is blended away, so no parent may have its own stacking context */
+    .brand-seal { width: 124px; height: 124px; margin: 0 auto 10px; }
+    .brand-seal video, .brand-seal img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .brand-seal video { mix-blend-mode: screen; pointer-events: none; }
+    .brand p { font-size: 15px; font-weight: 500; color: var(--gold-light); }
+    .brand h1 { font-family: 'Playfair Display', Georgia, serif; font-size: 34px; line-height: 1.25; font-weight: 700; color: #fff; }
 
-    .form-header .logo {
-      width: 140px;
-      height: 140px;
-      margin: 0 auto 24px;
-      border-radius: 50%;
-      box-shadow: 0 12px 32px rgba(45, 212, 191, 0.4),
-                  0 0 0 4px rgba(45, 212, 191, 0.2);
-      border: 4px solid rgba(45, 212, 191, 0.6);
-      object-fit: contain;
-      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-      padding: 12px;
-      transition: all 0.3s ease;
-      display: block;
-    }
+    .progress { margin-bottom: 18px; }
+    .progress p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 9px; font-size: 15px; color: var(--muted); }
+    .progress strong { color: #fff; font-weight: 600; }
+    .progress ol { display: flex; gap: 6px; list-style: none; }
+    .progress li { flex: 1; height: 6px; margin: 0; border-radius: 3px; background: rgba(180, 194, 214, 0.18); transition: background 0.3s; }
+    .progress li.is-done { background: var(--gold); }
 
-    .form-header .logo:hover {
-      transform: scale(1.05);
-      box-shadow: 0 16px 40px rgba(45, 212, 191, 0.5),
-                  0 0 0 6px rgba(45, 212, 191, 0.3);
-    }
+    .card { padding: 34px 36px 32px; background: var(--card); border: 1px solid var(--line); border-radius: 22px; }
+    .card h2 { font-family: 'Playfair Display', Georgia, serif; font-size: 27px; line-height: 1.3; color: #fff; outline: none; }
+    .lead { margin: 6px 0 26px; color: #c6d2e6; }
+    .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 20px; }
+    .field { min-width: 0; }
+    .field.is-full { grid-column: 1 / -1; }
+    .field > label, .field > .label { display: block; margin-bottom: 7px; font-size: 16px; font-weight: 600; color: #fff; }
+    .optional { font-weight: 400; color: var(--muted); }
+    .hint { margin-top: 7px; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
+    /* Safari shows today's date in an empty field: keep it faint so that it does not look chosen */
+    .no-date::-webkit-datetime-edit-month-field:not(:focus),
+    .no-date::-webkit-datetime-edit-day-field:not(:focus),
+    .no-date::-webkit-datetime-edit-year-field:not(:focus),
+    .no-date::-webkit-datetime-edit-text { color: #8391a8 !important; -webkit-text-fill-color: #8391a8; }
+    .echo { margin-top: 7px; font-size: 14.5px; font-weight: 600; color: var(--gold-light); }
+    .error { display: flex; gap: 7px; margin-top: 7px; font-size: 15px; font-weight: 500; line-height: 1.45; color: var(--error); }
+    .error::before { content: '!'; flex: none; width: 19px; height: 19px; margin-top: 1px; border-radius: 50%; background: var(--error); color: #2a0b0b; font-size: 13px; font-weight: 700; line-height: 19px; text-align: center; }
 
-    .form-header h1 {
-      font-size: 36px;
-      font-weight: 800;
-      margin-bottom: 12px;
-      color: white;
-      letter-spacing: -0.5px;
-    }
-
-    .form-header p {
-      color: #94a3b8;
-      font-size: 18px;
-      font-weight: 500;
-    }
-
-    .container {
-      max-width: 900px;
-      margin: 0 auto;
-      background: var(--glass-bg);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 32px;
-      padding: 48px;
-      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.4);
-    }
-
-    .alert-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(2, 6, 23, 0.75);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      opacity: 0;
-      visibility: hidden;
-      transition: opacity 0.3s ease, visibility 0.3s ease;
-      z-index: 2000;
-    }
-
-    .alert-overlay.active {
-      opacity: 1;
-      visibility: visible;
-    }
-
-    .alert-modal {
-      background: rgba(15, 23, 42, 0.95);
-      border: 1px solid rgba(148, 163, 184, 0.2);
-      border-radius: 20px;
-      padding: 28px 28px 24px;
-      max-width: 520px;
+    input:not([type="radio"]), .file-like {
       width: 100%;
-      box-shadow: 0 25px 60px rgba(15, 23, 42, 0.6);
-      position: fixed;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
+      min-height: 52px;
+      padding: 12px 15px;
+      background: #071427;
+      border: 1px solid rgba(180, 194, 214, 0.38);
+      border-radius: 13px;
+      color: #f6f9fe;
+      font: 500 17px/1.4 'Inter', sans-serif;
+      color-scheme: dark;
+      -webkit-appearance: none;
+      appearance: none;
+      text-align: left;
+    }
+    input::-webkit-date-and-time-value { text-align: left; }
+    input::placeholder { color: #7d90b0; font-weight: 400; }
+    input:hover { border-color: rgba(180, 194, 214, 0.62); }
+    input:focus { border-color: var(--gold); }
+    [aria-invalid="true"], [aria-invalid="true"] .choice { border-color: var(--error) !important; }
+
+    .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .choice { position: relative; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 18px; background: #071427; border: 1px solid rgba(180, 194, 214, 0.38); border-radius: 13px; font-size: 17px; font-weight: 600; cursor: pointer; }
+    .choice:hover { border-color: rgba(180, 194, 214, 0.62); }
+    .choice input {
+      flex: none;
+      width: 21px;
+      height: 21px;
       margin: 0;
-      overflow: hidden;
-    }
-
-    .alert-modal[open] {
-      display: block;
-    }
-
-    .alert-modal::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 4px;
-      background: linear-gradient(90deg, var(--accent), var(--gold));
-    }
-
-    .alert-header {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-
-    .alert-icon {
-      width: 42px;
-      height: 42px;
-      border-radius: 12px;
-      display: grid;
-      place-items: center;
-      font-size: 20px;
-      background: rgba(45, 212, 191, 0.15);
-      color: var(--accent);
-      border: 1px solid rgba(45, 212, 191, 0.4);
-    }
-
-    .alert-modal.error .alert-icon {
-      background: rgba(248, 113, 113, 0.15);
-      color: #f87171;
-      border-color: rgba(248, 113, 113, 0.4);
-    }
-
-    .alert-title {
-      font-size: 18px;
-      font-weight: 700;
-      color: #e2e8f0;
-    }
-
-    .alert-body {
-      color: #cbd5f5;
-      font-size: 14px;
-      line-height: 1.6;
-      white-space: pre-line;
-    }
-
-    .alert-actions {
-      display: flex;
-      justify-content: flex-end;
-      margin-top: 20px;
-    }
-
-    .alert-btn {
-      background: linear-gradient(135deg, var(--accent) 0%, #14b8a6 100%);
-      color: #0a2540;
-      border: none;
-      border-radius: 10px;
-      padding: 10px 22px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    .alert-btn:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 10px 24px rgba(45, 212, 191, 0.35);
-    }
-
-    .regulatory-notice {
-      background: rgba(251, 191, 36, 0.12);
-      border: 1px solid rgba(251, 191, 36, 0.3);
-      border-left: 4px solid var(--gold);
-      padding: 24px;
-      margin-bottom: 40px;
-      border-radius: 16px;
-    }
-
-    .regulatory-notice h3 {
-      color: #fbbf24;
-      font-size: 18px;
-      margin-bottom: 16px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .regulatory-notice p {
-      color: #e2e8f0;
-      line-height: 1.7;
-      margin-bottom: 12px;
-      font-size: 14px;
-    }
-
-    .regulatory-notice ul {
-      color: #e2e8f0;
-      margin-left: 24px;
-      margin-top: 12px;
-      line-height: 1.8;
-    }
-
-    .regulatory-notice ul li {
-      margin-bottom: 10px;
-    }
-
-    .regulatory-notice strong {
-      color: #fbbf24;
-      font-weight: 600;
-    }
-
-    .section {
-      margin-bottom: 48px;
-      padding-bottom: 48px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .section:last-child {
-      border-bottom: none;
-      margin-bottom: 0;
-      padding-bottom: 0;
-    }
-
-    .section-title {
-      font-size: 24px;
-      font-weight: 700;
-      color: white;
-      margin-bottom: 24px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .form-group {
-      margin-bottom: 24px;
-    }
-
-    .form-group label {
-      display: block;
-      margin-bottom: 8px;
-      color: #e2e8f0;
-      font-weight: 500;
-      font-size: 15px;
-    }
-
-    .form-group input[type="text"],
-    .form-group input[type="date"],
-    .form-group input[type="tel"] {
-      width: 100%;
-      padding: 14px 16px;
-      background: rgba(15, 23, 42, 0.5);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 12px;
-      font-size: 15px;
-      color: white;
-      transition: all 0.3s ease, background 0.5s ease;
-    }
-
-    .form-group input:focus {
-      outline: none;
-      border-color: var(--accent);
-      background: rgba(15, 23, 42, 0.7);
-      box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.1);
-    }
-
-    .field-error {
-      border-color: #ef4444 !important;
-      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15) !important;
-      animation: shake 0.4s ease-in-out;
-      background: rgba(239, 68, 68, 0.08) !important;
-    }
-
-    .radio-group.field-error {
-      border: 1px solid rgba(239, 68, 68, 0.6);
-      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15);
-      border-radius: 12px;
-      padding: 10px 14px;
-      animation: shake 0.4s ease-in-out;
-    }
-
-    /* Travel history section error state */
-    #travelHistorySection.field-error {
-      border: 2px solid rgba(239, 68, 68, 0.6) !important;
-      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15);
-      animation: shake 0.4s ease-in-out;
-    }
-
-    @keyframes shake {
-      0%, 100% { transform: translateX(0); }
-      25% { transform: translateX(-10px); }
-      75% { transform: translateX(10px); }
-    }
-
-    .form-group input::placeholder {
-      color: #64748b;
-    }
-
-    /* Control number auto-populate feedback */
-    #controlNumber {
-      transition: border-color 0.3s ease, box-shadow 0.3s ease;
-    }
-
-    #controlNumber.loading {
-      border-color: #eab308 !important;
-      box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.1);
-    }
-
-    #controlNumber.success {
-      border-color: #2dd4bf !important;
-      box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.2);
-    }
-
-    #controlNumber.error {
-      border-color: #ef4444 !important;
-      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
-    }
-
-    .form-row {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-    }
-
-    .radio-group {
-      display: flex;
-      gap: 24px;
-      margin-top: 12px;
-    }
-
-    .radio-group label {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 500;
-      cursor: pointer;
-      color: #e2e8f0;
-      padding: 12px 20px;
-      background: rgba(15, 23, 42, 0.5);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 10px;
-      transition: all 0.3s;
-    }
-
-    .radio-group label:hover {
-      background: rgba(15, 23, 42, 0.7);
-      border-color: var(--accent);
-    }
-
-    .radio-group input[type="radio"] {
-      width: 18px;
-      height: 18px;
-      cursor: pointer;
-      accent-color: var(--accent);
-    }
-
-    .conditional-section {
-      display: none;
-      margin-top: 24px;
-      padding: 24px;
-      background: rgba(15, 23, 42, 0.3);
-      border-radius: 16px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .conditional-section.active {
-      display: block;
-    }
-
-    .travel-table {
-      width: 100%;
-      margin-top: 16px;
-      border-collapse: separate;
-      border-spacing: 0;
-      background: rgba(15, 23, 42, 0.5);
-      border-radius: 12px;
-      overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .travel-table th {
-      background: rgba(45, 212, 191, 0.1);
-      padding: 14px;
-      text-align: left;
-      font-weight: 600;
-      color: var(--accent);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      font-size: 14px;
-    }
-
-    .travel-table td {
-      padding: 12px 14px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    }
-
-    .travel-table tbody tr:last-child td {
-      border-bottom: none;
-    }
-
-    .travel-table input {
-      width: 100%;
-      padding: 10px 12px;
-      background: rgba(15, 23, 42, 0.5);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 8px;
-      font-size: 14px;
-      color: white;
-      transition: all 0.3s;
-    }
-
-    .travel-table input:focus {
-      outline: none;
-      border-color: var(--accent);
-      box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.1);
-    }
-
-    .travel-table input::placeholder {
-      color: #64748b;
-    }
-
-    .travel-table input[readonly] {
-      background: rgba(15, 23, 42, 0.3);
-      cursor: not-allowed;
-      color: #94a3b8;
-    }
-
-    .add-row-btn {
-      margin-top: 12px;
-      padding: 12px 24px;
-      background: linear-gradient(135deg, var(--accent) 0%, #14b8a6 100%);
-      color: white;
-      border: none;
-      border-radius: 10px;
-      cursor: pointer;
-      font-size: 14px;
-      font-weight: 600;
-      transition: all 0.3s;
-      box-shadow: 0 4px 12px rgba(45, 212, 191, 0.3);
-    }
-
-    .add-row-btn:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 16px rgba(45, 212, 191, 0.4);
-    }
-
-    .add-row-btn:active {
-      transform: translateY(0);
-    }
-
-    .warning-box {
-      background: rgba(239, 68, 68, 0.12);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      border-left: 4px solid #ef4444;
-      padding: 16px;
-      margin-bottom: 16px;
-      border-radius: 12px;
-      display: flex;
-      align-items: start;
-      gap: 12px;
-    }
-
-    .warning-box span {
-      font-size: 22px;
-      line-height: 1;
-    }
-
-    .warning-box p {
-      color: #fca5a5;
-      font-size: 14px;
-      line-height: 1.6;
-      font-weight: 500;
-    }
-
-    .warning-box strong {
-      color: #fecaca;
-      font-weight: 700;
-    }
-
-    .attestation {
-      background: rgba(15, 23, 42, 0.6);
-      border: 2px solid rgba(45, 212, 191, 0.4);
-      padding: 40px;
-      border-radius: 16px;
-      margin-top: 40px;
-      position: relative;
-      overflow: hidden;
-    }
-
-    .attestation::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 6px;
-      background: linear-gradient(90deg, 
-        var(--accent) 0%, 
-        var(--gold) 50%, 
-        var(--accent) 100%);
-    }
-
-    .attestation::after {
-      content: '';
-      position: absolute;
-      top: 10px;
-      left: 10px;
-      right: 10px;
-      bottom: 10px;
-      border: 1px solid rgba(255, 255, 255, 0.05);
-      border-radius: 12px;
-      pointer-events: none;
-    }
-
-    .attestation h3 {
-      color: var(--gold);
-      margin-bottom: 24px;
-      font-size: 22px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      position: relative;
-      z-index: 1;
-    }
-
-    .attestation-content {
-      background: rgba(0, 0, 0, 0.2);
-      padding: 24px;
-      border-radius: 12px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      margin-bottom: 32px;
-      position: relative;
-      z-index: 1;
-    }
-
-    .attestation p {
-      color: #e2e8f0;
-      line-height: 2;
-      font-size: 15px;
-      text-align: justify;
-      font-weight: 400;
-      position: relative;
-      z-index: 1;
-    }
-
-    .attestation p strong {
-      color: var(--gold);
-      font-weight: 600;
-    }
-
-    .signature-group {
-      display: grid;
-      grid-template-columns: 2fr 1fr;
-      gap: 24px;
-      margin-top: 32px;
-      position: relative;
-      z-index: 1;
-    }
-
-    .signature-box {
-      background: rgba(0, 0, 0, 0.3);
-      border: 2px solid rgba(45, 212, 191, 0.3);
-      padding: 0;
-      border-radius: 12px;
-      position: relative;
-      transition: all 0.3s;
-      overflow: hidden;
-    }
-
-    .signature-box::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 3px;
-      background: linear-gradient(90deg, 
-        transparent 0%, 
-        var(--accent) 50%, 
-        transparent 100%);
-    }
-
-    .signature-box:hover {
-      border-color: var(--accent);
-      background: rgba(0, 0, 0, 0.4);
-      box-shadow: 0 8px 24px rgba(45, 212, 191, 0.2);
-    }
-
-    .signature-box label {
-      display: block;
-      color: #94a3b8;
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
-      padding: 12px 20px 8px;
-      background: rgba(15, 23, 42, 0.5);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    }
-
-    .signature-box-content {
-      padding: 24px 20px 20px;
-      position: relative;
-    }
-
-    .signature-box input {
-      width: 100%;
-      border: none;
+      -webkit-appearance: none;
+      appearance: none;
+      border: 1.5px solid rgba(180, 194, 214, 0.6);
+      border-radius: 50%;
       background: transparent;
-      padding: 0;
-      color: white;
-      font-size: 16px;
-      position: relative;
-      z-index: 1;
-    }
-
-    .signature-box input[type="text"] {
-      text-align: left;
-      font-family: 'Brush Script MT', 'Lucida Handwriting', cursive;
-      font-size: 32px;
-      color: var(--accent);
-      padding-bottom: 16px;
-      padding-right: 55px;
-      border-bottom: 2px solid rgba(45, 212, 191, 0.3);
-      font-weight: 400;
-      letter-spacing: 1px;
-    }
-
-    .signature-box input[type="date"] {
-      font-family: 'Inter', sans-serif;
-      font-size: 24px;
-      font-weight: 700;
-      color: var(--accent);
-      text-align: center;
-      padding-bottom: 16px;
-      padding-right: 55px;
-      border-bottom: 2px solid rgba(45, 212, 191, 0.3);
-      letter-spacing: 2px;
-    }
-
-    .signature-box input:focus {
-      outline: none;
-      border-bottom-color: var(--gold);
-    }
-
-    .signature-box input::placeholder {
-      color: #475569;
-      font-family: 'Inter', sans-serif;
-      font-size: 13px;
-      font-style: italic;
-      letter-spacing: 0;
-    }
-
-    .signature-seal {
-      position: absolute;
-      bottom: 18px;
-      right: 12px;
-      width: 40px;
-      height: 40px;
-      opacity: 0.15;
-      pointer-events: none;
-      z-index: 0;
-    }
-
-    .signature-seal::before {
-      content: '🏛️';
-      font-size: 32px;
-      display: block;
-    }
-
-    .submit-section {
-      margin-top: 48px;
-      display: flex;
-      gap: 16px;
-      justify-content: center;
-    }
-
-    .btn {
-      padding: 16px 40px;
-      border: none;
-      border-radius: 12px;
-      font-size: 16px;
-      font-weight: 600;
       cursor: pointer;
-      transition: all 0.3s;
+    }
+    .choice input:checked { border-color: var(--gold); background: radial-gradient(circle, var(--gold) 0 5px, transparent 5.6px); }
+    .choice:has(input:checked) { border-color: var(--gold); background: rgba(201, 168, 76, 0.13); }
+
+    .note { padding: 15px 18px; border-radius: 14px; background: rgba(201, 168, 76, 0.11); border: 1px solid rgba(201, 168, 76, 0.36); color: #f3e6c4; font-size: 15.5px; }
+    .note strong { color: #fff; }
+    .note.is-quiet { margin-top: 10px; padding: 10px 14px; font-size: 14.5px; }
+    details { border: 1px solid var(--line); border-radius: 14px; }
+    summary { padding: 14px 18px; font-weight: 600; cursor: pointer; }
+    details > div { padding: 0 18px 18px; color: #c6d2e6; font-size: 15px; }
+    details p + p, details ul + p { margin-top: 12px; }
+    ul { margin: 8px 0 0 20px; }
+    li + li { margin-top: 5px; }
+
+    .trips { display: grid; gap: 14px; }
+    .trip { padding: 18px 18px 20px; background: rgba(7, 20, 39, 0.55); border: 1px solid var(--line); border-radius: 16px; }
+    .trip-head { display: flex; align-items: center; gap: 12px; min-height: 40px; margin-bottom: 10px; }
+    .trip-head h3 { font-size: 17px; font-weight: 700; color: #fff; }
+    .stay { padding: 3px 11px; border-radius: 999px; background: rgba(201, 168, 76, 0.16); color: var(--gold-light); font-size: 14px; font-weight: 600; }
+
+    button, .button { font-family: 'Inter', sans-serif; }
+    .button {
+      min-height: 52px;
+      padding: 13px 26px;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      justify-content: center;
+      border: 1px solid transparent;
+      border-radius: 13px;
+      font-size: 17px;
+      font-weight: 600;
+      line-height: 1.3;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
     }
+    .button.is-main { background: var(--gold); color: #0a1424; }
+    .button.is-main:hover { background: var(--gold-light); }
+    .button.is-quiet { background: transparent; border-color: rgba(180, 194, 214, 0.36); color: var(--text); }
+    .button.is-quiet:hover { background: rgba(180, 194, 214, 0.1); }
+    .button:disabled { opacity: 0.6; cursor: default; }
+    .add { width: 100%; margin-top: 14px; border-style: dashed; }
+    .text-button { padding: 7px 10px; background: none; border: 0; border-radius: 8px; color: var(--gold-light); font-size: 15px; font-weight: 600; cursor: pointer; }
+    .text-button:hover { text-decoration: underline; }
+    .trip-head .text-button { margin-left: auto; color: var(--error); }
+    .actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 32px; }
+    .actions .is-main { margin-left: auto; min-width: 170px; }
+    .form-error { margin-top: 24px; padding: 14px 18px; border: 1px solid rgba(255, 157, 157, 0.5); border-radius: 14px; background: rgba(255, 120, 120, 0.1); color: #ffd0d0; }
 
-    .btn-primary {
-      background: linear-gradient(135deg, var(--accent) 0%, #14b8a6 100%);
-      color: white;
-      box-shadow: 0 8px 24px rgba(45, 212, 191, 0.3);
+    .review { display: grid; gap: 14px; margin-bottom: 28px; }
+    .review section { padding: 16px 20px 18px; background: rgba(7, 20, 39, 0.55); border: 1px solid var(--line); border-radius: 16px; }
+    .review h3 { display: flex; align-items: center; justify-content: space-between; min-height: 38px; font-size: 17px; color: #fff; }
+    .review dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 7px 16px; font-size: 15.5px; }
+    .review dt { color: var(--muted); }
+    .review dd { color: #fff; font-weight: 500; overflow-wrap: anywhere; }
+    .legal { margin-bottom: 26px; padding: 20px 22px; border: 1px solid var(--line); border-radius: 16px; color: #d3ddee; font-size: 15.5px; }
+    .legal h3 { margin-bottom: 8px; font-size: 17px; color: #fff; }
+    .legal p + p, .legal ul + p { margin-top: 12px; }
+    .legal strong { color: #fff; }
+    #signature { min-height: 68px; font-family: 'Dancing Script', cursive; font-size: 30px; font-weight: 600; }
+    #signature:placeholder-shown { font: 400 17px 'Inter', sans-serif; }
+
+    .done { text-align: center; }
+    .done-mark { width: 72px; height: 72px; margin: 0 auto 18px; display: grid; place-items: center; border-radius: 50%; background: rgba(201, 168, 76, 0.16); color: var(--gold-light); }
+    .done-mark svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .done .lead { margin-bottom: 22px; }
+    .done .actions { justify-content: center; flex-wrap: wrap; }
+    .done .actions .is-main { margin: 0; }
+    .copy { display: none; }
+    .help { margin-top: 24px; text-align: center; font-size: 15px; color: var(--muted); }
+    .help a { color: var(--gold-light); }
+
+    @media (max-width: 600px) {
+      body { padding: 18px 12px 48px; }
+      .brand { margin-bottom: 20px; }
+      .brand-seal { width: 100px; height: 100px; }
+      .brand h1 { font-size: 27px; }
+      .card { padding: 24px 18px; border-radius: 18px; }
+      .card h2 { font-size: 24px; }
+      .fields { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+      .actions .button { flex: 1; min-width: 0; padding-inline: 14px; }
+      .review section { padding: 14px 16px 16px; }
+      .review dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+      .review dd { margin-bottom: 9px; }
     }
-
-    .btn-primary:hover {
-      transform: translateY(-3px);
-      box-shadow: 0 12px 32px rgba(45, 212, 191, 0.4);
+    @media (prefers-reduced-motion: no-preference) {
+      .step, .done { animation: step-in 0.28s ease; }
+      @keyframes step-in { from { transform: translateY(8px); } }
     }
-
-    .btn-primary:active {
-      transform: translateY(-1px);
-    }
-
-    .btn-secondary {
-      background: rgba(255, 255, 255, 0.1);
-      color: white;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-    }
-
-    .btn-secondary:hover {
-      background: rgba(255, 255, 255, 0.15);
-      border-color: rgba(255, 255, 255, 0.3);
-    }
-
-    .required {
-      color: #fca5a5;
-      margin-left: 3px;
-      font-weight: 700;
-    }
-
-    .helper-text {
-      font-size: 13px;
-      color: #94a3b8;
-      margin-top: 6px;
-      font-style: italic;
-    }
-
-    @media (max-width: 768px) {
-      body {
-        padding: 20px 10px;
-      }
-
-      .form-header h1 {
-        font-size: 24px;
-      }
-
-      .form-header p {
-        font-size: 14px;
-      }
-
-      .container {
-        padding: 32px 24px;
-        border-radius: 24px;
-      }
-
-      .form-row, .signature-group {
-        grid-template-columns: 1fr;
-      }
-
-      .section-title {
-        font-size: 20px;
-      }
-
-      .regulatory-notice {
-        padding: 20px;
-      }
-
-      .travel-table {
-        font-size: 12px;
-        display: block;
-        overflow-x: auto;
-      }
-
-      .travel-table th,
-      .travel-table td {
-        padding: 10px;
-      }
-
-      .submit-section {
-        flex-direction: column;
-      }
-
-      .btn {
-        width: 100%;
-        justify-content: center;
-      }
-    }
-
+    @page { margin: 16mm; }
     @media print {
-      body {
-        background: white;
-        padding: 0;
-      }
-
-      .container {
-        box-shadow: none;
-        border: none;
-        background: white;
-      }
-
-      .form-header {
-        color: #0a2540;
-      }
-
-      .form-header h1,
-      .section-title,
-      .form-group label,
-      .regulatory-notice p,
-      .attestation p {
-        color: #0a2540;
-      }
-
-      .submit-section {
-        display: none;
-      }
-
-      .add-row-btn {
-        display: none;
-      }
+      body { padding: 0; background: #fff; color: #000; }
+      .brand-seal, .done, .help { display: none; }
+      .brand h1, .brand p { color: #000; }
+      .card { padding: 0; border: 0; background: none; }
+      .copy { display: block; }
+      .copy section { margin-top: 16px; break-inside: avoid; }
+      .copy h3 { padding-bottom: 4px; border-bottom: 1px solid #999; font-size: 15px; }
+      .copy dl { display: grid; grid-template-columns: 2fr 3fr; gap: 4px 16px; margin-top: 6px; font-size: 13px; }
+      .copy dt { color: #444; }
     }
   </style>
 </head>
 <body>
-  <div class="form-header">
-    <img class="logo" id="acnhsLogo" data-acnhs-logo alt="ACNHS Logo">
-    <h1>Armenian College of Nursing & Health Sciences</h1>
-    <p>Personal & Residency Timeline Questionnaire</p>
-  </div>
-
-  <div class="container">
-    <form id="enrollmentForm" novalidate>
-        <!-- Regulatory Notice -->
-        <div class="regulatory-notice">
-          <h3>📋 Regulatory Compliance Notice</h3>
-          <p>The information requested in this questionnaire is required to establish an accurate and verifiable personal, educational, and residency timeline for each applicant. This data is essential to ensure institutional compliance with academic regulations and external regulatory requirements.</p>
-          
-          <p><strong>Specifically, this information is collected to:</strong></p>
-          <ul>
-            <li>Verify educational history and eligibility for enrollment, credit evaluation, and degree conferral</li>
-            <li>Establish an accurate residency and travel timeline for clinical hour validation, regulatory audits, and licensure pathway assessments</li>
-            <li>Ensure compliance with Armenian Ministry of Education and Health standards, as well as international nursing regulatory requirements</li>
-            <li>Support transcript preparation, certification, and official documentation submitted to licensing authorities</li>
-            <li>Maintain accurate records for academic integrity, institutional accountability, and student protection</li>
-          </ul>
-
-          <p style="margin-top: 16px;"><strong>Due to the regulatory nature of nursing education and licensure, even minor discrepancies in dates (including single-day differences) may impact eligibility determinations, clinical verification, or external evaluations. Applicants are therefore required to provide information that is complete, precise, and truthful.</strong></p>
-
-          <p style="margin-top: 12px; font-weight: 600;">All information collected is handled in accordance with institutional privacy policies and is used solely for academic, regulatory, and compliance-related purposes.</p>
-        </div>
-
-        <!-- Personal Information -->
-        <div class="section">
-          <h3 class="section-title">👤 Personal Information</h3>
-          
-          <div class="form-group">
-            <label for="controlNumber">Student Control Number (CNTL)<span class="required">*</span></label>
-            <input type="text" id="controlNumber" name="controlNumber" placeholder="e.g., ACN-2026-677250" required pattern="ACN-\d{4}-\d{6}" title="Format: ACN-YYYY-XXXXXX">
-            <p class="helper-text" id="controlNumberHelper">Your unique student identification number assigned during admission</p>
-          </div>
-
-          <div class="form-group" id="verifyDobGroup">
-            <label for="verifyDob">Date of birth<span class="required">*</span></label>
-            <input type="date" id="verifyDob" autocomplete="bday">
-            <p class="helper-text" id="verifyDobHelper">Used to confirm it is your application</p>
-            <button type="button" class="btn btn-secondary" id="findApplicationBtn" style="margin-top: 12px;">🔍 Find my application</button>
-          </div>
-
-          <div class="form-group">
-            <label for="fullName">Full Legal Name (First, Middle, Last)<span class="required">*</span></label>
-            <input type="text" id="fullName" name="fullName" required>
-            <p class="helper-text">As it appears on official documents (passport, birth certificate). Auto-populated but editable.</p>
-          </div>
-
-          <div class="form-group">
-            <label for="dateOfBirth">Date of Birth<span class="required">*</span></label>
-            <input type="date" id="dateOfBirth" name="dateOfBirth" required>
-            <p class="helper-text">Auto-populated from your application. Update if needed.</p>
-          </div>
-        </div>
-
-        <!-- Education History -->
-        <div class="section">
-          <h3 class="section-title">🎓 Education History</h3>
-          
-          <div class="form-group">
-            <label for="hsGradDate">Date of High School Graduation<span class="required">*</span></label>
-            <input type="date" id="hsGradDate" name="hsGradDate" required>
-          </div>
-
-          <div class="form-group">
-            <label for="armenianEduGroup">Have you ever applied to an educational institution in Armenia?<span class="required">*</span></label>
-            <div class="radio-group" id="armenianEduGroup" role="group">
-              <label>
-                <input type="radio" name="armenianEdu" value="yes" id="armenianEduYes" required>
-                Yes
-              </label>
-              <label>
-                <input type="radio" name="armenianEdu" value="no" id="armenianEduNo" required>
-                No
-              </label>
-            </div>
-          </div>
-
-          <div id="armenianEduSection" class="conditional-section">
-            <div class="form-group">
-              <label for="armenianInstitution">Name of Armenian Educational Institution<span class="required">*</span></label>
-              <input type="text" id="armenianInstitution" name="armenianInstitution">
-            </div>
-
-            <div class="form-group">
-              <label for="applicationDate">Date of Application<span class="required">*</span></label>
-              <input type="date" id="applicationDate" name="applicationDate">
-            </div>
-
-            <div class="form-group">
-              <label for="graduationDate">Date of Graduation</label>
-              <input type="date" id="graduationDate" name="graduationDate">
-              <p class="helper-text">Leave blank if still enrolled or did not graduate</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Residency & Travel History -->
-        <div class="section">
-          <h3 class="section-title">🌍 Residency & Travel History</h3>
-          <p style="color: #94a3b8; margin-bottom: 24px; line-height: 1.6;">
-            <strong>Critical for Timeline Accuracy:</strong> This information is essential for regulatory compliance and academic record verification.
-          </p>
-
-          <div class="form-group">
-            <label for="departureDate">Date you permanently left Armenia<span class="required">*</span></label>
-            <input type="date" id="departureDate" name="departureDate" required>
-            <p class="helper-text">If you returned after this date, you will list all returns below</p>
-          </div>
-
-          <div class="form-group" style="margin-top: 32px;">
-            <label style="font-size: 16px; margin-bottom: 12px; display: block;">
-              Have you ever visited Armenia after you left permanently?<span class="required">*</span>
-            </label>
-            <p class="helper-text" style="margin-top: -4px; margin-bottom: 12px;">
-              If you select Yes, you must list all visits after the date you permanently left Armenia.
-            </p>
-            <div class="radio-group">
-              <label>
-                <input type="radio" name="visitedAfterLeaving" id="visitedYes" value="yes" required>
-                Yes
-              </label>
-              <label>
-                <input type="radio" name="visitedAfterLeaving" id="visitedNo" value="no" required>
-                No
-              </label>
-            </div>
-          </div>
-
-          <div class="form-group conditional-section" id="travelHistorySection">
-            <h4 style="font-size: 18px; margin-top: 24px; margin-bottom: 16px; color: white; font-weight: 600;">All Travel to Armenia (Lifetime)</h4>
-            
-            <div class="warning-box">
-              <span>⚠️</span>
-              <p><strong>Be extremely specific.</strong> Even a 1-day difference is critical for accurate profile and regulatory timeline verification. List <strong>every visit to Armenia throughout your lifetime</strong>, no matter how brief.</p>
-            </div>
-
-            <table class="travel-table" id="travelTable">
-              <thead>
-                <tr>
-                  <th>Arrival Date (DD/MM/YYYY)<span class="required">*</span></th>
-                  <th>Departure Date (DD/MM/YYYY)<span class="required">*</span></th>
-                  <th>Total Duration (Days)</th>
-                  <th>Purpose of Visit<span class="required">*</span></th>
-                </tr>
-              </thead>
-              <tbody id="travelTableBody">
-                <tr>
-                  <td><input type="date" name="arrivalDate[]" class="arrival-date" data-required-if-visited="true"></td>
-                  <td><input type="date" name="departureDate[]" class="departure-date" data-required-if-visited="true"></td>
-                  <td><input type="number" name="duration[]" class="duration" readonly></td>
-                  <td><input type="text" name="purpose[]" placeholder="e.g., Family visit, vacation, business" data-required-if-visited="true"></td>
-                </tr>
-              </tbody>
-            </table>
-            <button type="button" class="add-row-btn" onclick="addTravelRow()">+ Add Another Visit</button>
-          </div>
-        </div>
-
-        <!-- Emergency Contact -->
-        <div class="section">
-          <h3 class="section-title">🚨 Emergency Contact in Armenia</h3>
-          
-          <div class="form-group">
-            <label for="emergencyName">Full Name<span class="required">*</span></label>
-            <input type="text" id="emergencyName" name="emergencyName" required>
-          </div>
-
-          <div class="form-group">
-            <label for="emergencyRelationship">Relationship<span class="required">*</span></label>
-            <input type="text" id="emergencyRelationship" name="emergencyRelationship" placeholder="e.g., Parent, Sibling, Friend" required>
-          </div>
-
-          <div class="form-group">
-            <label for="emergencyPhone">Phone Number (include country code)<span class="required">*</span></label>
-            <input type="tel" id="emergencyPhone" name="emergencyPhone" placeholder="+374 XX XXX XXX" required>
-          </div>
-
-          <div class="form-group">
-            <label for="emergencyAddress">Full Physical Address (Street, City, Postal Code)<span class="required">*</span></label>
-            <input type="text" id="emergencyAddress" name="emergencyAddress" required>
-          </div>
-        </div>
-
-        <!-- Attestation -->
-        <div class="attestation">
-          <h3>📝 Official Applicant Attestation</h3>
-          
-          <div class="attestation-content">
-            <p>I, the undersigned applicant, <strong>hereby certify under penalty of perjury</strong> that all information provided in this questionnaire is <strong>true, complete, and accurate</strong> to the best of my knowledge and belief.</p>
-            
-            <p>I understand and acknowledge that any <strong>inaccuracies, omissions, or misrepresentations</strong> contained herein may result in:</p>
-            
-            <p style="padding-left: 20px; margin: 16px 0;">
-              • Denial or revocation of admission to the institution<br>
-              • Adverse impact on academic standing, credit evaluation, or degree conferral<br>
-              • Disqualification from clinical placements or regulatory licensure pathways<br>
-              • Disciplinary action up to and including dismissal from the program
-            </p>
-            
-            <p>I further acknowledge that this information may be subject to verification by the Armenian Ministry of Education and Health, international credential evaluation services, and licensing authorities, and that discrepancies—<strong>including single-day date variances</strong>—may affect eligibility determinations.</p>
-            
-            <p style="margin-top: 20px; font-weight: 600; color: var(--gold);">By affixing my signature below, I affirm that I have read, understood, and agree to the above statements.</p>
-          </div>
-
-          <div class="signature-group">
-            <div class="signature-box">
-              <label for="signature">Applicant's Legal Signature<span class="required">*</span></label>
-              <div class="signature-box-content">
-                <input type="text" id="signature" name="signature" placeholder="Sign your full legal name" required>
-                <div class="signature-seal"></div>
-              </div>
-            </div>
-            <div class="signature-box">
-              <label for="attestationDate">Date of Execution<span class="required">*</span></label>
-              <div class="signature-box-content">
-                <input type="date" id="attestationDate" name="attestationDate" required>
-                <div class="signature-seal"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Submit Section -->
-        <div class="submit-section">
-          <button type="submit" class="btn btn-primary">
-            ✓ Submit Questionnaire
-          </button>
-        </div>
-      </form>
+  <main class="page">
+    <div class="brand">
+      <div class="brand-seal" role="img" aria-label="ACNHS Seal"><video muted playsinline disablepictureinpicture preload="none" aria-hidden="true" tabindex="-1"></video></div>
+      <script src="js/seal-video.js?v=9"></script>
+      <script>ACNHS_SEAL.start(document.querySelector('.brand-seal video'));</script>
+      <p>Armenian College of Nursing &amp; Health Sciences</p>
+      <h1>Enrollment Questionnaire</h1>
     </div>
-  </div>
 
-  <div class="alert-overlay" id="alertOverlay" aria-hidden="true">
-    <dialog class="alert-modal" id="alertModal" aria-labelledby="alertTitle">
-      <div class="alert-header">
-        <div class="alert-icon" id="alertIcon">✓</div>
-        <div class="alert-title" id="alertTitle">Submission Complete</div>
+    <div class="progress" id="progress">
+      <p><strong id="stepName"></strong><span id="stepCount"></span></p>
+      <ol id="stepBar" aria-hidden="true"></ol>
+    </div>
+
+    <form class="card" id="enrollmentForm" novalidate>
+      <!-- 1. Find the application -->
+      <section class="step" data-step="1">
+        <h2 tabindex="-1">Let’s find your application</h2>
+        <p class="lead">It takes about 5 minutes. Have your passport or travel records ready, because you will need exact dates.</p>
+        <div class="fields">
+          <div class="field">
+            <label for="controlNumber">Control number</label>
+            <input type="text" id="controlNumber" name="controlNumber" placeholder="ACN-2026-123456" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <p class="hint">You received it by email from the college.</p>
+          </div>
+          <div class="field">
+            <label for="verifyDob">Your date of birth</label>
+            <input type="date" id="verifyDob" autocomplete="bday">
+            <p class="hint">To confirm that this is your application.</p>
+          </div>
+          <p class="note field is-full"><strong>Dates must be exact.</strong> Even one day of difference can affect your eligibility and your records.</p>
+          <details class="field is-full">
+            <summary>Why we ask for this information</summary>
+            <div>
+              <p>The information requested in this questionnaire is required to establish an accurate and verifiable personal, educational, and residency timeline for each applicant. This data is essential to ensure institutional compliance with academic regulations and external regulatory requirements.</p>
+              <p><strong>Specifically, this information is collected to:</strong></p>
+              <ul>
+              <li>Verify educational history and eligibility for enrollment, credit evaluation, and degree conferral</li>
+              <li>Establish an accurate residency and travel timeline for clinical hour validation, regulatory audits, and licensure pathway assessments</li>
+              <li>Ensure compliance with Armenian Ministry of Education and Health standards, as well as international nursing regulatory requirements</li>
+              <li>Support transcript preparation, certification, and official documentation submitted to licensing authorities</li>
+              <li>Maintain accurate records for academic integrity, institutional accountability, and student protection</li>
+              </ul>
+              <p><strong>Due to the regulatory nature of nursing education and licensure, even minor discrepancies in dates (including single-day differences) may impact eligibility determinations, clinical verification, or external evaluations. Applicants are therefore required to provide information that is complete, precise, and truthful.</strong></p>
+              <p>All information collected is handled in accordance with institutional privacy policies and is used solely for academic, regulatory, and compliance-related purposes.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- 2. About you -->
+      <section class="step" data-step="2" hidden>
+        <h2 tabindex="-1">About you</h2>
+        <p class="lead">This comes from your application. Please correct anything that is wrong.</p>
+        <p class="note" id="earlierNote" style="margin-bottom:24px;" hidden></p>
+        <div class="fields">
+          <div class="field is-full">
+            <label for="fullName">Full legal name</label>
+            <input type="text" id="fullName" name="fullName" autocomplete="name">
+            <p class="hint">First, middle and last name, exactly as in your passport.</p>
+          </div>
+          <div class="field">
+            <label for="dateOfBirth">Date of birth</label>
+            <input type="date" id="dateOfBirth" name="dateOfBirth" autocomplete="bday">
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Education -->
+      <section class="step" data-step="3" hidden>
+        <h2 tabindex="-1">Your education</h2>
+        <p class="lead">Use the dates written on your diplomas.</p>
+        <div class="fields">
+          <div class="field">
+            <label for="hsGradDate">High school graduation date</label>
+            <input type="date" id="hsGradDate" name="hsGradDate">
+          </div>
+          <div class="field is-full" role="radiogroup" aria-labelledby="armenianEduLabel" id="armenianEdu">
+            <span class="label" id="armenianEduLabel">Have you ever applied to a school, college or university in Armenia?</span>
+            <div class="choices">
+              <label class="choice"><input type="radio" name="armenianEdu" value="yes" id="armenianEduYes">Yes</label>
+              <label class="choice"><input type="radio" name="armenianEdu" value="no" id="armenianEduNo">No</label>
+            </div>
+          </div>
+        </div>
+        <div class="fields" id="armenianEduSection" style="margin-top:22px;" hidden>
+          <div class="field is-full">
+            <label for="armenianInstitution">Name of the school in Armenia</label>
+            <input type="text" id="armenianInstitution" name="armenianInstitution" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="applicationDate">Date you applied</label>
+            <input type="date" id="applicationDate" name="applicationDate">
+          </div>
+          <div class="field">
+            <label for="graduationDate">Date you graduated <span class="optional">(optional)</span></label>
+            <input type="date" id="graduationDate" name="graduationDate">
+            <p class="hint">Leave it empty if you did not graduate or are still studying.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Time in Armenia -->
+      <section class="step" data-step="4" hidden>
+        <h2 tabindex="-1">Your time in Armenia</h2>
+        <p class="lead">The stamps in your passport show the exact dates.</p>
+        <div class="fields">
+          <div class="field">
+            <label for="departureDate">Date you left Armenia permanently</label>
+            <input type="date" id="departureDate" name="departureDate">
+          </div>
+          <div class="field is-full" role="radiogroup" aria-labelledby="visitedLabel" id="visitedAfterLeaving">
+            <span class="label" id="visitedLabel">Have you visited Armenia since then?</span>
+            <div class="choices">
+              <label class="choice"><input type="radio" name="visitedAfterLeaving" value="yes" id="visitedYes">Yes</label>
+              <label class="choice"><input type="radio" name="visitedAfterLeaving" value="no" id="visitedNo">No</label>
+            </div>
+          </div>
+        </div>
+        <div id="travelHistorySection" style="margin-top:24px;" hidden>
+          <p class="note" style="margin-bottom:14px;"><strong>Add every visit since you left,</strong> even the shortest one.</p>
+          <div class="trips" id="trips"></div>
+          <button type="button" class="button is-quiet add" id="addTrip">+ Add another visit</button>
+        </div>
+      </section>
+
+      <!-- 5. Emergency contact -->
+      <section class="step" data-step="5" hidden>
+        <h2 tabindex="-1">Emergency contact in Armenia</h2>
+        <p class="lead">Someone in Armenia we can call if something happens.</p>
+        <div class="fields">
+          <div class="field">
+            <label for="emergencyName">Their full name</label>
+            <input type="text" id="emergencyName" name="emergencyName" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="emergencyRelationship">Who are they to you?</label>
+            <input type="text" id="emergencyRelationship" name="emergencyRelationship" placeholder="For example: aunt, friend" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="emergencyPhone">Phone number</label>
+            <input type="tel" id="emergencyPhone" name="emergencyPhone" placeholder="+374 93 123456" autocomplete="off">
+            <p class="hint">Start with the country code, +374 for Armenia.</p>
+          </div>
+          <div class="field is-full">
+            <label for="emergencyAddress">Their address in Armenia</label>
+            <input type="text" id="emergencyAddress" name="emergencyAddress" placeholder="Street, building, apartment, city, postal code" autocomplete="off">
+            <p class="hint">An address in Armenia only, not in the USA.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Review and sign -->
+      <section class="step" data-step="6" hidden>
+        <h2 tabindex="-1">Check and sign</h2>
+        <p class="lead">Please read your answers once more, especially the dates.</p>
+        <div class="review" id="review"></div>
+        <div class="legal">
+          <h3>Official Applicant Attestation</h3>
+            <p>I, the undersigned applicant, <strong>hereby certify under penalty of perjury</strong> that all information provided in this questionnaire is <strong>true, complete, and accurate</strong> to the best of my knowledge and belief.</p>
+            <p>I understand and acknowledge that any <strong>inaccuracies, omissions, or misrepresentations</strong> contained herein may result in:</p>
+            <ul><li>Denial or revocation of admission to the institution</li><li>Adverse impact on academic standing, credit evaluation, or degree conferral</li><li>Disqualification from clinical placements or regulatory licensure pathways</li><li>Disciplinary action up to and including dismissal from the program</li></ul>
+            <p>I further acknowledge that this information may be subject to verification by the Armenian Ministry of Education and Health, international credential evaluation services, and licensing authorities, and that discrepancies—<strong>including single-day date variances</strong>—may affect eligibility determinations.</p>
+            <p>By affixing my signature below, I affirm that I have read, understood, and agree to the above statements.</p>
+        </div>
+        <div class="field">
+          <label for="signature">Your signature</label>
+          <input type="text" id="signature" name="signature" placeholder="Type your full legal name" autocomplete="off">
+          <p class="hint">Signed on <span id="signedOn"></span></p>
+        </div>
+      </section>
+
+      <p class="form-error" id="formError" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" class="button is-quiet" id="backButton" hidden>Back</button>
+        <button type="submit" class="button is-main" id="nextButton">Continue</button>
       </div>
-      <div class="alert-body" id="alertBody"></div>
-      <div class="alert-actions">
-        <button type="button" class="alert-btn" id="alertCloseBtn">Close</button>
+    </form>
+
+    <section class="card" id="finished" hidden>
+      <div class="done">
+        <div class="done-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
+        <h2 tabindex="-1" id="doneTitle"></h2>
+        <p class="lead">We received your questionnaire and added it to your application. There is nothing else to do here.</p>
+        <p class="note" id="doneNote"></p>
+        <div class="actions">
+          <button type="button" class="button is-quiet" onclick="window.print()">Print a copy</button>
+          <a class="button is-main" href="login.html">See my application</a>
+        </div>
       </div>
-    </dialog>
-  </div>
+      <div class="copy" id="copy"></div>
+    </section>
+
+    <p class="help">Need help? Write to <a href="mailto:admissions@acnhs.am">admissions@acnhs.am</a></p>
+  </main>
+
+  <template id="tripTemplate">
+    <div class="trip">
+      <div class="trip-head"><h3></h3><span class="stay" hidden></span><button type="button" class="text-button" data-remove>Remove</button></div>
+      <div class="fields">
+        <div class="field"><label>Arrived in Armenia</label><input type="date" data-trip="arrival"></div>
+        <div class="field"><label>Left Armenia</label><input type="date" data-trip="departure"></div>
+        <div class="field is-full"><label>Reason for the visit</label><input type="text" data-trip="purpose" placeholder="For example: visiting family" autocomplete="off"></div>
+      </div>
+      <p class="note is-quiet" data-warning hidden></p>
+    </div>
+  </template>
 
   <script>
-    // Initialize Supabase (get from global or config)
-    let supabaseInstance;
-    if (typeof initSupabase === 'function') {
-      supabaseInstance = initSupabase();
-    } else if (typeof supabase !== 'undefined') {
-      supabaseInstance = supabase;
-    } else {
-      console.error('Supabase not initialized');
-    }
-
-    // Load ACNHS logo from base64 and auto-populate control number from URL
-    document.addEventListener('DOMContentLoaded', function() {
-      const logoImg = document.getElementById('acnhsLogo');
-      
-      // Get logo data URL - prefer the pre-formatted version from acnhs-logo-base64.js
-      let logoDataUrl = '';
-      if (typeof window.ACNHS_LOGO_DATA_URL !== 'undefined' && window.ACNHS_LOGO_DATA_URL) {
-        logoDataUrl = window.ACNHS_LOGO_DATA_URL;
-        console.log('✓ Using ACNHS_LOGO_DATA_URL from acnhs-logo-base64.js');
-      } else if (typeof window.ACNHS_LOGO_BASE64 !== 'undefined' && window.ACNHS_LOGO_BASE64) {
-        // Fallback: construct data URL from base64 (ensure it has proper prefix)
-        const base64 = window.ACNHS_LOGO_BASE64;
-        // Only add prefix if not already present
-        if (base64.startsWith('data:')) {
-          logoDataUrl = base64;
-          console.log('✓ Using ACNHS_LOGO_BASE64 (already formatted as data URL)');
-        } else {
-          logoDataUrl = `data:image/png;base64,${base64}`;
-          console.log('✓ Constructed data URL from ACNHS_LOGO_BASE64');
-        }
-      } else {
-        console.error('❌ No logo data found! Check if acnhs-logo-base64.js loaded properly.');
-      }
-
-      if (logoDataUrl && logoImg) {
-        // Validate that it's a proper data URL before setting
-        if (logoDataUrl.startsWith('data:image/')) {
-          logoImg.src = logoDataUrl;
-          console.log('✓ Logo set successfully');
-        } else {
-          console.error('❌ Invalid logo data URL format:', logoDataUrl.substring(0, 100));
-        }
-      }
-
-      const emergencyAddressInput = document.getElementById('emergencyAddress');
-      if (emergencyAddressInput) {
-        let addressAlertShown = false;
-        const showAddressAlert = () => {
-          if (addressAlertShown) return;
-          addressAlertShown = true;
-          showAlertModal({
-            title: 'Armenian Address Only',
-            message: 'Please enter an ARMENIAN address only (not USA).',
-            type: 'error'
-          });
-        };
-        emergencyAddressInput.addEventListener('focus', showAddressAlert);
-        emergencyAddressInput.addEventListener('click', showAddressAlert);
-      }
-
-      // Auto-populate control number from URL parameter (?control=ACN-2026-XXXXXX).
-      // The record is only loaded once the date of birth is confirmed, unless this tab already has a session for it.
-      const urlParams = new URLSearchParams(window.location.search);
-      let controlParam = urlParams.get('control');
-      if (!controlParam) {
-        try {
-          const rememberedControl = sessionStorage.getItem('applicantControl');
-          if (rememberedControl && CONTROL_PATTERN.test(rememberedControl) && hasApplicantSession(rememberedControl)) controlParam = rememberedControl;
-        } catch (_) { /* storage blocked */ }
-      }
-      
-      if (controlParam) {
-        const controlInput = document.getElementById('controlNumber');
-        if (controlInput) {
-          // Set the value
-          controlInput.value = controlParam.trim();
-          
-          // Trigger the input event (validates the format; loads the record only with an open applicant session)
-          const event = new Event('input', { bubbles: true });
-          controlInput.dispatchEvent(event);
-          
-          // Visual feedback
-          controlInput.style.background = 'rgba(45, 212, 191, 0.15)';
-          setTimeout(() => {
-            controlInput.style.background = '';
-          }, 2000);
-          
-          console.log('✓ Control number auto-populated from URL:', controlParam);
-        }
-      }
-    });
-
-    function normalizeDateToISO(dateValue) {
-      if (!dateValue) return '';
-      if (dateValue instanceof Date && !isNaN(dateValue)) {
-        return dateValue.toISOString().split('T')[0];
-      }
-      if (typeof dateValue === 'string') {
-        const trimmed = dateValue.trim();
-        if (!trimmed) return '';
-        if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-          return trimmed;
-        }
-        if (/^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) {
-          const [part1, part2, year] = trimmed.split('/');
-          const month = part1.padStart(2, '0');
-          const day = part2.padStart(2, '0');
-          return `${year}-${month}-${day}`;
-        }
-        const parsed = new Date(trimmed);
-        if (!isNaN(parsed)) {
-          return parsed.toISOString().split('T')[0];
-        }
-      }
-      return '';
-    }
-
-    function parseMetadata(value) {
-      if (!value) return {};
-      if (typeof value === 'object') return value;
-      try {
-        return JSON.parse(value);
-      } catch {
-        return {};
-      }
-    }
-
-    function loadScript(src) {
-      return new Promise((resolve, reject) => {
-        const existing = document.querySelector(`script[src="${src}"]`);
-        if (existing) {
-          resolve();
-          return;
-        }
-        const script = document.createElement('script');
-        script.src = src;
-        script.onload = resolve;
-        script.onerror = reject;
-        document.head.appendChild(script);
-      });
-    }
-
-    function escapeHtml(value) {
-      if (value === null || value === undefined) return '';
-      return String(value)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
-    }
-
-    function formatDateDDMonYYYY(dateString) {
-      if (!dateString || dateString.trim() === '') return 'N/A';
-      
-      const date = new Date(dateString);
-      if (isNaN(date.getTime())) return 'N/A';
-      
-      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      const day = String(date.getDate()).padStart(2, '0');
-      const month = months[date.getMonth()];
-      const year = date.getFullYear();
-      
-      return `${day} ${month} ${year}`;
-    }
-
-    function buildQuestionnaireEmailHtml(payload, controlNumber, fullName, dateOfBirth, questionnaireId) {
-      const tableStyle = 'width:100%;border-collapse:collapse;margin:16px 0;font-size:14px;';
-      const thStyle = 'background:#2dd4bf;color:#ffffff;padding:12px;text-align:left;font-weight:600;border:1px solid #2dd4bf;';
-      const tdStyle = 'padding:10px 12px;border:1px solid #e2e8f0;color:#1e293b;background:#ffffff;';
-      const tdLabelStyle = 'padding:10px 12px;border:1px solid #e2e8f0;color:#0a2540;background:#f8fafc;font-weight:600;width:35%;';
-      const headerStyle = 'color:#0a2540;font-size:18px;margin:24px 0 12px;font-weight:600;border-bottom:2px solid #2dd4bf;padding-bottom:8px;';
-
-      // Personal Information Table - Updated order and date format
-      const personal = payload.personal_info || {};
-      const education = payload.education_history || {};
-      const residency = payload.residency_travel || {};
-      
-      const personalTable = `
-        <table style="${tableStyle}">
-          <tr>
-            <td style="${tdLabelStyle}">Name / Last Name</td>
-            <td style="${tdStyle}">${escapeHtml(personal.full_name || 'N/A')}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">Date of Birth (DOB)</td>
-            <td style="${tdStyle}">${formatDateDDMonYYYY(personal.date_of_birth)}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">High School Graduation Date</td>
-            <td style="${tdStyle}">${formatDateDDMonYYYY(education.hs_grad_date)}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">University Apply Date</td>
-            <td style="${tdStyle}">${education.armenian_edu === 'yes' ? formatDateDDMonYYYY(education.application_date) : 'N/A'}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">University Graduation Date</td>
-            <td style="${tdStyle}">${education.armenian_edu === 'yes' ? formatDateDDMonYYYY(education.graduation_date) : 'N/A'}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">Date Left Armenia</td>
-            <td style="${tdStyle}">${formatDateDDMonYYYY(residency.permanent_departure_date)}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">Date Visited Armenia</td>
-            <td style="${tdStyle}">${residency.travel_history && residency.travel_history.length > 0 ? formatDateDDMonYYYY(residency.travel_history[residency.travel_history.length - 1]?.arrival) : 'N/A'}</td>
-          </tr>
-        </table>
-      `;
-
-      // Education History Table - kept for additional details if needed
-      const educationTable = `
-        <table style="${tableStyle}">
-          <tr>
-            <td style="${tdLabelStyle}">High School Graduation Date</td>
-            <td style="${tdStyle}">${formatDateDDMonYYYY(education.hs_grad_date)}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">Applied to Armenian Institution</td>
-            <td style="${tdStyle}">${escapeHtml(education.armenian_edu || 'N/A')}</td>
-          </tr>
-          ${education.armenian_edu === 'yes' ? `
-          <tr>
-            <td style="${tdLabelStyle}">Armenian Institution Name</td>
-            <td style="${tdStyle}">${escapeHtml(education.armenian_institution || 'N/A')}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">Application Date</td>
-            <td style="${tdStyle}">${formatDateDDMonYYYY(education.application_date)}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">Graduation Date</td>
-            <td style="${tdStyle}">${formatDateDDMonYYYY(education.graduation_date)}</td>
-          </tr>
-          ` : ''}
-        </table>
-      `;
-
-      // Emergency Contact Table
-      const emergency = payload.emergency_contact || {};
-      const emergencyTable = `
-        <table style="${tableStyle}">
-          <tr>
-            <td style="${tdLabelStyle}">Emergency Contact Name</td>
-            <td style="${tdStyle}">${escapeHtml(emergency.name || 'N/A')}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">Relationship</td>
-            <td style="${tdStyle}">${escapeHtml(emergency.relationship || 'N/A')}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">Phone Number</td>
-            <td style="${tdStyle}">${escapeHtml(emergency.phone || 'N/A')}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">Address</td>
-            <td style="${tdStyle}">${escapeHtml(emergency.address || 'N/A')}</td>
-          </tr>
-        </table>
-      `;
-
-      // Residency & Travel Table
-      const residencyTable = `
-        <table style="${tableStyle}">
-          <tr>
-            <td style="${tdLabelStyle}">Permanent Departure from Armenia</td>
-            <td style="${tdStyle}">${formatDateDDMonYYYY(residency.permanent_departure_date)}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">Visited Armenia After Leaving</td>
-            <td style="${tdStyle}">${residency.visited_armenia_after_leaving ? '<strong style="color:#2dd4bf;">YES</strong>' : '<strong style="color:#94a3b8;">NO</strong>'}</td>
-          </tr>
-        </table>
-      `;
-
-      // Travel History Table - only show if visited after leaving
-      const travelHistory = residency.travel_history || [];
-      const showTravelHistory = residency.visited_armenia_after_leaving && travelHistory.length > 0;
-      const travelTable = showTravelHistory ? `
-        <table style="${tableStyle}">
-          <thead>
-            <tr>
-              <th style="${thStyle}">Arrival Date</th>
-              <th style="${thStyle}">Departure Date</th>
-              <th style="${thStyle}">Duration (Days)</th>
-              <th style="${thStyle}">Purpose of Visit</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${travelHistory.map(row => `
-              <tr>
-                <td style="${tdStyle}">${formatDateDDMonYYYY(row.arrival)}</td>
-                <td style="${tdStyle}">${formatDateDDMonYYYY(row.departure)}</td>
-                <td style="${tdStyle}">${escapeHtml(row.duration || 'N/A')}</td>
-                <td style="${tdStyle}">${escapeHtml(row.purpose || 'N/A')}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      ` : residency.visited_armenia_after_leaving === false ? 
-        `<p style="color:#64748b;font-style:italic;margin:12px 0;">Student indicated they have NOT visited Armenia after leaving permanently.</p>` :
-        `<p style="color:#64748b;font-style:italic;margin:12px 0;">No travel history to Armenia reported.</p>`;
-
-      // Attestation Table
-      const attestation = payload.attestation || {};
-      const attestationTable = `
-        <table style="${tableStyle}">
-          <tr>
-            <td style="${tdLabelStyle}">Signature</td>
-            <td style="${tdStyle}">${escapeHtml(attestation.signature || 'N/A')}</td>
-          </tr>
-          <tr>
-            <td style="${tdLabelStyle}">Date Signed</td>
-            <td style="${tdStyle}">${formatDateDDMonYYYY(attestation.date)}</td>
-          </tr>
-        </table>
-      `;
-
-      return `
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        </head>
-        <body style="font-family:Arial,sans-serif;background:#f1f5f9;padding:20px;margin:0;">
-          <div style="max-width:900px;margin:0 auto;background:#ffffff;padding:40px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,0.1);">
-            
-            <div style="text-align:center;margin-bottom:32px;padding-bottom:24px;border-bottom:4px solid #2dd4bf;">
-              <h1 style="color:#0a2540;margin:0 0 12px;font-size:28px;font-weight:700;">🎓 Enrollment Questionnaire Submitted</h1>
-              <p style="color:#64748b;margin:0;font-size:16px;font-weight:500;">Armenian College of Nursing & Health Sciences</p>
-            </div>
-
-            <div style="background:linear-gradient(135deg,#2dd4bf 0%,#14b8a6 100%);padding:20px;border-radius:8px;margin-bottom:32px;color:#ffffff;">
-              <p style="margin:0 0 8px;font-size:15px;"><strong>Control Number:</strong> ${escapeHtml(controlNumber || 'N/A')}</p>
-              <p style="margin:0 0 8px;font-size:15px;"><strong>Student Name:</strong> ${escapeHtml(fullName || 'N/A')}</p>
-              <p style="margin:0 0 8px;font-size:15px;"><strong>Date of Birth:</strong> ${formatDateDDMonYYYY(dateOfBirth)}</p>
-              <p style="margin:0;font-size:15px;"><strong>Questionnaire ID:</strong> ${escapeHtml(questionnaireId || 'N/A')}</p>
-            </div>
-
-            <h2 style="${headerStyle}">👤 Personal Information</h2>
-            ${personalTable}
-
-            <h2 style="${headerStyle}">🎓 Education History</h2>
-            ${educationTable}
-
-            <h2 style="${headerStyle}">🚨 Emergency Contact</h2>
-            ${emergencyTable}
-
-            <h2 style="${headerStyle}">🌍 Residency Information</h2>
-            ${residencyTable}
-
-            <h2 style="${headerStyle}">✈️ Travel History to Armenia (Lifetime)</h2>
-            ${travelTable}
-
-            <h2 style="${headerStyle}">✍️ Attestation</h2>
-            ${attestationTable}
-
-            <div style="margin-top:40px;padding-top:24px;border-top:2px solid #e2e8f0;text-align:center;">
-              <p style="color:#64748b;font-size:13px;margin:0 0 8px;">
-                <strong>This is an automated notification from ACNHS Student Records System</strong>
-              </p>
-              <p style="color:#94a3b8;font-size:12px;margin:0;">
-                Submitted on ${new Date().toLocaleString('en-US', { timeZone: 'Asia/Yerevan' })} (Yerevan Time)
-              </p>
-            </div>
-
-          </div>
-</body>
-        </html>
-      `;
-    }
-
-    function buildQuestionnairePdfHtml(payload) {
-      const formatDateForPdf = (dateString) => {
-        if (!dateString || dateString.trim() === '') return 'N/A';
-        const date = new Date(dateString);
-        if (isNaN(date.getTime())) return 'N/A';
-        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-        const day = String(date.getDate()).padStart(2, '0');
-        const month = months[date.getMonth()];
-        const year = date.getFullYear();
-        return `${day} ${month} ${year}`;
-      };
-      
-      const travelRows = (payload.residency_travel?.travel_history || []).map((row, index) => `
-        <tr>
-          <td>${formatDateForPdf(row.arrival)}</td>
-          <td>${formatDateForPdf(row.departure)}</td>
-          <td>${escapeHtml(row.duration || '')}</td>
-          <td>${escapeHtml(row.purpose || '')}</td>
-        </tr>
-      `).join('') || '<tr><td colspan="4">No travel history provided.</td></tr>';
-
-      return `
-        <div style="font-family: Inter, Arial, sans-serif; color: #0f172a; line-height: 1.6;">
-          <div style="text-align:center; margin-bottom: 16px;">
-            <img src="${document.getElementById('acnhsLogo')?.src || ''}" alt="ACNHS Logo" style="width:120px;height:120px;object-fit:contain;" />
-            <h1 style="margin:12px 0 4px;font-size:22px;">Armenian College of Nursing &amp; Health Sciences</h1>
-            <div style="font-size:14px;color:#475569;">Personal &amp; Residency Timeline Questionnaire</div>
-          </div>
-
-          <h2 style="font-size:18px;margin:18px 0 8px;">Submission Summary</h2>
-          <table style="width:100%;border-collapse:collapse;font-size:13px;">
-            <tr>
-              <td style="padding:6px 0;"><strong>Control Number:</strong></td>
-              <td style="padding:6px 0;">${escapeHtml(payload.control_number || '')}</td>
-            </tr>
-            <tr>
-              <td style="padding:6px 0;"><strong>Submitted At:</strong></td>
-              <td style="padding:6px 0;">${escapeHtml(payload.submitted_at || '')}</td>
-            </tr>
-          </table>
-
-          <h2 style="font-size:18px;margin:18px 0 8px;">Personal Information</h2>
-          <table style="width:100%;border-collapse:collapse;font-size:13px;">
-            <tr>
-              <td style="padding:6px 0;"><strong>Full Name:</strong></td>
-              <td style="padding:6px 0;">${escapeHtml(payload.personal_info?.full_name || '')}</td>
-            </tr>
-            <tr>
-              <td style="padding:6px 0;"><strong>Date of Birth:</strong></td>
-              <td style="padding:6px 0;">${formatDateForPdf(payload.personal_info?.date_of_birth)}</td>
-            </tr>
-          </table>
-
-          <h2 style="font-size:18px;margin:18px 0 8px;">Education History</h2>
-          <table style="width:100%;border-collapse:collapse;font-size:13px;">
-            <tr>
-              <td style="padding:6px 0;"><strong>High School Graduation:</strong></td>
-              <td style="padding:6px 0;">${formatDateForPdf(payload.education_history?.hs_grad_date)}</td>
-            </tr>
-            <tr>
-              <td style="padding:6px 0;"><strong>Applied in Armenia:</strong></td>
-              <td style="padding:6px 0;">${escapeHtml(payload.education_history?.armenian_edu || '')}</td>
-            </tr>
-            <tr>
-              <td style="padding:6px 0;"><strong>Institution:</strong></td>
-              <td style="padding:6px 0;">${escapeHtml(payload.education_history?.armenian_institution || '')}</td>
-            </tr>
-            <tr>
-              <td style="padding:6px 0;"><strong>Application Date:</strong></td>
-              <td style="padding:6px 0;">${formatDateForPdf(payload.education_history?.application_date)}</td>
-            </tr>
-            <tr>
-              <td style="padding:6px 0;"><strong>Graduation Date:</strong></td>
-              <td style="padding:6px 0;">${formatDateForPdf(payload.education_history?.graduation_date)}</td>
-            </tr>
-          </table>
-
-          <h2 style="font-size:18px;margin:18px 0 8px;">Residency &amp; Travel</h2>
-          <div style="font-size:13px;margin-bottom:8px;"><strong>Permanent Departure Date:</strong> ${formatDateForPdf(payload.residency_travel?.permanent_departure_date)}</div>
-          <table style="width:100%;border-collapse:collapse;font-size:12px;">
-            <thead>
-              <tr style="background:#e2e8f0;">
-                <th style="text-align:left;padding:8px;">Arrival</th>
-                <th style="text-align:left;padding:8px;">Departure</th>
-                <th style="text-align:left;padding:8px;">Duration (days)</th>
-                <th style="text-align:left;padding:8px;">Purpose</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${travelRows}
-            </tbody>
-          </table>
-
-          <h2 style="font-size:18px;margin:18px 0 8px;">Emergency Contact</h2>
-          <table style="width:100%;border-collapse:collapse;font-size:13px;">
-            <tr>
-              <td style="padding:6px 0;"><strong>Name:</strong></td>
-              <td style="padding:6px 0;">${escapeHtml(payload.emergency_contact?.name || '')}</td>
-            </tr>
-            <tr>
-              <td style="padding:6px 0;"><strong>Relationship:</strong></td>
-              <td style="padding:6px 0;">${escapeHtml(payload.emergency_contact?.relationship || '')}</td>
-            </tr>
-            <tr>
-              <td style="padding:6px 0;"><strong>Phone:</strong></td>
-              <td style="padding:6px 0;">${escapeHtml(payload.emergency_contact?.phone || '')}</td>
-            </tr>
-            <tr>
-              <td style="padding:6px 0;"><strong>Address:</strong></td>
-              <td style="padding:6px 0;">${escapeHtml(payload.emergency_contact?.address || '')}</td>
-            </tr>
-          </table>
-
-          <h2 style="font-size:18px;margin:18px 0 8px;">Attestation</h2>
-          <table style="width:100%;border-collapse:collapse;font-size:13px;">
-            <tr>
-              <td style="padding:6px 0;"><strong>Signature:</strong></td>
-              <td style="padding:6px 0;">${escapeHtml(payload.attestation?.signature || '')}</td>
-            </tr>
-            <tr>
-              <td style="padding:6px 0;"><strong>Date of Execution:</strong></td>
-              <td style="padding:6px 0;">${formatDateForPdf(payload.attestation?.date)}</td>
-            </tr>
-          </table>
-        </div>
-      `;
-    }
-
-    async function generateQuestionnairePdfFromPayload(payload, fileName) {
-      // Ensure DOM is ready
-      if (!document.body) {
-        await new Promise(resolve => {
-          if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', resolve, { once: true });
-          } else {
-            resolve();
-          }
-        });
-      }
-      
-      await loadScript('js/html2pdf.bundle.min.js');
-      const wrapper = document.createElement('div');
-      wrapper.style.position = 'fixed';
-      wrapper.style.left = '-9999px';
-      wrapper.style.top = '0';
-      wrapper.style.width = '1100px';
-      wrapper.style.background = '#ffffff';
-      wrapper.style.padding = '24px';
-      wrapper.innerHTML = buildQuestionnairePdfHtml(payload);
-      document.body.appendChild(wrapper);
-
-      const options = {
-        margin: 0.3,
-        filename: fileName,
-        html2canvas: { scale: 2, useCORS: true },
-        jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
-      };
-
-      try {
-        const dataUri = await html2pdf().set(options).from(wrapper).toPdf().output('datauristring');
-        return dataUri.split(',')[1] || '';
-      } finally {
-        wrapper.remove();
-      }
-    }
-
-    function buildPdfContainer() {
-      const wrapper = document.createElement('div');
-      wrapper.style.position = 'fixed';
-      wrapper.style.left = '-9999px';
-      wrapper.style.top = '0';
-      wrapper.style.width = '1100px';
-      wrapper.style.background = '#0a2540';
-      wrapper.style.padding = '24px';
-      const header = document.querySelector('.form-header');
-      const container = document.querySelector('.container');
-      if (header) wrapper.appendChild(header.cloneNode(true));
-      if (container) {
-        const clonedContainer = container.cloneNode(true);
-
-        const originalFields = container.querySelectorAll('input, select, textarea');
-        const clonedFields = clonedContainer.querySelectorAll('input, select, textarea');
-
-        originalFields.forEach((field, index) => {
-          const clone = clonedFields[index];
-          if (!clone) return;
-          if (field.type === 'checkbox' || field.type === 'radio') {
-            clone.checked = field.checked;
-          } else {
-            clone.value = field.value;
-          }
-        });
-
-        clonedContainer.querySelectorAll('.submit-section, .add-row-btn').forEach((el) => el.remove());
-
-        wrapper.appendChild(clonedContainer);
-      }
-      document.body.appendChild(wrapper);
-      return wrapper;
-    }
-
-    async function generateQuestionnairePdfBase64(fileName) {
-      // Ensure DOM is ready
-      if (!document.body) {
-        await new Promise(resolve => {
-          if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', resolve, { once: true });
-          } else {
-            resolve();
-          }
-        });
-      }
-      
-      await loadScript('js/html2pdf.bundle.min.js');
-      const wrapper = buildPdfContainer();
-      const options = {
-        margin: 0.3,
-        filename: fileName,
-        html2canvas: { scale: 2, useCORS: true },
-        jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
-      };
-      try {
-        const dataUri = await html2pdf().set(options).from(wrapper).toPdf().output('datauristring');
-        return dataUri.split(',')[1] || '';
-      } finally {
-        wrapper.remove();
-      }
-    }
-
-    async function updateStudentProfile(applicationId, formPayload, questionnaireId) {
-      const tableCandidates = ['students', 'acnhs_students'];
-      for (const table of tableCandidates) {
-        const { data: studentRecord, error } = await supabaseInstance
-          .from(table)
-          .select('id, metadata, full_name, date_of_birth')
-          .eq('application_id', applicationId)
-          .maybeSingle();
-
-        if (error) {
-          if (error?.code === 'PGRST205' || error?.message?.includes(`public.${table}`)) {
-            continue;
-          }
-          console.warn('Student lookup failed:', error);
-          return;
-        }
-
-        if (!studentRecord) return;
-
-        const metadata = parseMetadata(studentRecord.metadata);
-        const updatedMetadata = {
-          ...metadata,
-          enrollment_questionnaire: {
-            submitted: true,
-            submitted_at: new Date().toISOString(),
-            questionnaire_id: questionnaireId,
-            control_number: formPayload.control_number
-          }
-        };
-
-        const { error: updateError } = await supabaseInstance
-          .from(table)
-          .update({
-            full_name: formPayload.personal_info.full_name || studentRecord.full_name,
-            date_of_birth: formPayload.personal_info.date_of_birth || studentRecord.date_of_birth,
-            metadata: updatedMetadata,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', studentRecord.id);
-
-        if (updateError) {
-          console.warn('Student profile update failed:', updateError);
-        }
-        return;
-      }
-    }
-
-    async function updateGlobalStudentInfo(applicationId, formPayload) {
-      const fullName = formPayload.personal_info.full_name || '';
-      const dateOfBirth = formPayload.personal_info.date_of_birth || '';
-
-      try {
-        const { data: applicationRecord } = await supabaseInstance
-          .from('applications')
-          .select('payload')
-          .eq('id', applicationId)
-          .maybeSingle();
-
-        const payload = parseMetadata(applicationRecord?.payload);
-        const updatedPayload = {
-          ...payload,
-          full_name: fullName,
-          date_of_birth: dateOfBirth
-        };
-
-        const { error: applicationUpdateError } = await supabaseInstance
-          .from('applications')
-          .update({
-            applicant_name: fullName || null,
-            date_of_birth: dateOfBirth || null,
-            payload: updatedPayload
-          })
-          .eq('id', applicationId);
-
-        if (applicationUpdateError) {
-          console.warn('Application update failed:', applicationUpdateError);
-        }
-      } catch (error) {
-        console.warn('Application update error:', error);
-      }
-
-      const tableCandidates = ['students', 'acnhs_students'];
-      for (const table of tableCandidates) {
-        const { data: studentRecord, error } = await supabaseInstance
-          .from(table)
-          .select('id, metadata, full_name, date_of_birth')
-          .eq('application_id', applicationId)
-          .maybeSingle();
-
-        if (error) {
-          if (error?.code === 'PGRST205' || error?.message?.includes(`public.${table}`)) {
-            continue;
-          }
-          console.warn('Student lookup failed:', error);
-          break;
-        }
-
-        if (!studentRecord) break;
-
-        const metadata = parseMetadata(studentRecord.metadata);
-        const updatedMetadata = {
-          ...metadata,
-          full_name: fullName,
-          date_of_birth: dateOfBirth
-        };
-
-        const { error: updateError } = await supabaseInstance
-          .from(table)
-          .update({
-            full_name: fullName || studentRecord.full_name,
-            date_of_birth: dateOfBirth || studentRecord.date_of_birth,
-            metadata: updatedMetadata,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', studentRecord.id);
-
-        if (updateError) {
-          console.warn('Student profile update failed:', updateError);
-        }
-        break;
-      }
-    }
-
-    async function sendQuestionnaireEmail({ controlNumber, fullName, dateOfBirth, questionnaireId, payload }) {
-      const edgeFunctionUrl = `${SUPABASE_CONFIG.url}/functions/v1/send-email`;
-      
-      try {
-        const subject = `Enrollment Questionnaire Submitted - ${controlNumber || 'ACNHS Student'}`;
-        
-        // Build comprehensive HTML email with all questionnaire data
-        const html = buildQuestionnaireEmailHtml(payload, controlNumber, fullName, dateOfBirth, questionnaireId);
-        const text = `Enrollment Questionnaire Submitted\nControl Number: ${controlNumber || 'N/A'}\nFull Name: ${fullName || 'N/A'}\nDate of Birth: ${dateOfBirth || 'N/A'}\nQuestionnaire ID: ${questionnaireId || 'N/A'}`;
-
-        const payloadBody = {
-          from: 'documents@acnhs.am',
-          fromName: 'ACNHS Records',
-          to: 'acnhs.2026@gmail.com',
-          subject,
-          html,
-          text
-        };
-
-        let lastError = null;
-        for (let attempt = 1; attempt <= 2; attempt += 1) {
-          const response = await fetch(edgeFunctionUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`
-            },
-            body: JSON.stringify(payloadBody)
-          });
-
-          if (response.ok) {
-            return;
-          }
-
-          lastError = await response.text();
-        }
-
-        if (lastError) {
-          throw new Error(lastError);
-        }
-      } catch (error) {
-        console.warn('Email send error:', error);
-        throw error;
-      }
-    }
-
-    let lastAlertScrollY = null;
-
-    function showAlertModal({ title, message, type = 'success' }) {
-      const overlay = document.getElementById('alertOverlay');
-      const modal = document.getElementById('alertModal');
-      const icon = document.getElementById('alertIcon');
-      const titleEl = document.getElementById('alertTitle');
-      const body = document.getElementById('alertBody');
-
-      if (!overlay || !modal || !icon || !titleEl || !body) return;
-
-      const isError = type === 'error';
-      modal.classList.toggle('error', isError);
-      icon.textContent = isError ? '!' : '✓';
-      titleEl.textContent = title;
-      body.textContent = message;
-
-      lastAlertScrollY = window.scrollY || window.pageYOffset || 0;
-
-      overlay.classList.add('active');
-      overlay.setAttribute('aria-hidden', 'false');
-      modal.setAttribute('open', '');
-
-      if (lastAlertScrollY) {
-        requestAnimationFrame(() => window.scrollTo({ top: lastAlertScrollY, left: 0, behavior: 'auto' }));
-      }
-    }
-
-    function closeAlertModal() {
-      const overlay = document.getElementById('alertOverlay');
-      const modal = document.getElementById('alertModal');
-      if (!overlay || !modal) return;
-
-      overlay.classList.remove('active');
-      overlay.setAttribute('aria-hidden', 'true');
-      modal.removeAttribute('open');
-
-      if (typeof lastAlertScrollY === 'number') {
-        requestAnimationFrame(() => window.scrollTo({ top: lastAlertScrollY, left: 0, behavior: 'auto' }));
-      }
-    }
-
-    document.getElementById('alertCloseBtn')?.addEventListener('click', closeAlertModal);
-    document.getElementById('alertOverlay')?.addEventListener('click', (event) => {
-      if (event.target?.id === 'alertOverlay') {
-        closeAlertModal();
-      }
-    });
-
-    function markFieldValidity(field) {
-      if (!field || !field.required) return;
-      
-      if (field.type === 'radio') {
-        const groupName = field.name;
-        if (!groupName) return;
-        const groupFields = Array.from(document.querySelectorAll(`input[type="radio"][name="${groupName}"]`));
-        const groupValid = groupFields.some((radio) => radio.checked);
-        groupFields.forEach((radio) => radio.classList.toggle('field-error', !groupValid));
-        const groupContainer = field.closest('.radio-group');
-        if (groupContainer) {
-          groupContainer.classList.toggle('field-error', !groupValid);
-        }
-        return;
-      }
-
-      // Manually check if field is valid
-      let isValid = false;
-      if (field.type === 'checkbox') {
-        isValid = field.checked;
-      } else if (field.value && field.value.trim() !== '') {
-        isValid = true;
-      }
-      
-      field.classList.toggle('field-error', !isValid);
-    }
-
-    function wireRequiredFieldValidation() {
-      const requiredFields = document.querySelectorAll('input[required], select[required], textarea[required]');
-      requiredFields.forEach((field) => {
-        ['input', 'change', 'blur'].forEach((eventName) => {
-          field.addEventListener(eventName, () => markFieldValidity(field));
-        });
-      });
-    }
-
-    wireRequiredFieldValidation();
-
-    document.getElementById('enrollmentForm')?.addEventListener('invalid', (event) => {
-      event.preventDefault();
-      markFieldValidity(event.target);
-    }, true);
-
-    // Applicant session: the application is opened on the server with control number + date of birth (PortalAuth.openApplication).
-    // Afterwards js/supabase-config.js sends applications/students/enrollment_questionnaires requests through the gateway,
-    // which limits them to that one application.
+    const $ = id => document.getElementById(id);
+    const form = $('enrollmentForm');
+    const STEPS = ['Your application', 'About you', 'Education', 'Time in Armenia', 'Emergency contact', 'Check and sign'];
+    const LAST_STEP = STEPS.length;
     const CONTROL_PATTERN = /^ACN-\d{4}-\d{6}$/;
-    const CONTROL_HELPER_DEFAULT = 'Your unique student identification number assigned during admission';
-    const VERIFY_DOB_HELPER_DEFAULT = 'Used to confirm it is your application';
-    const APPLICANT_SESSION_MS = 110 * 60 * 1000; // server sessions last 2 hours; renew a little early
+    const APPLICANT_SESSION_MS = 110 * 60 * 1000;   // server sessions last 2 hours; renew a little early
+    const DRAFT_KEY = 'questionnaireDraft';         // this tab only, removed when the form is sent
+    const DRAFT_FIELDS = ['fullName', 'dateOfBirth', 'hsGradDate', 'armenianInstitution', 'applicationDate', 'graduationDate', 'departureDate',
+      'emergencyName', 'emergencyRelationship', 'emergencyPhone', 'emergencyAddress', 'signature'];
+    const db = initSupabase();
 
-    function normalizeControl(value) {
-      return String(value || '').trim().toUpperCase();
+    let step = 1;
+    let application = null;        // { id, document_id, applicant_name, date_of_birth }
+    let returnToReview = false;    // a section is being corrected from the last step
+    let isBusy = false;
+    let isDirty = false;
+    let lastAnswers = null;
+
+    // ----- small helpers -----
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
+    const valueOf = id => $(id).value.trim();
+    const chosen = name => form.querySelector(`input[name="${name}"]:checked`)?.value || '';
 
+    // Dates stay "2004-07-14" everywhere: that calendar day in every time zone
+    function localToday() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+    function showDate(iso) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+      if (!match || Number(match[1]) < 1000) return '';
+      return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+    }
+    function toIsoDate(value) {
+      const text = String(value || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+      const american = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+      if (american) return `${american[3]}-${american[1].padStart(2, '0')}-${american[2].padStart(2, '0')}`;
+      const date = text ? new Date(text) : null;
+      return date && !Number.isNaN(date.getTime()) ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` : '';
+    }
+    function daysBetween(from, to) {
+      return Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+    }
+    const dayCount = days => days === 0 ? 'Same day' : `${days} ${days === 1 ? 'day' : 'days'}`;
+
+    // ----- applicant session: the server opens one application for control number + date of birth (js/portal-auth.js) -----
     function hasApplicantSession(control) {
       try {
-        const c = normalizeControl(control);
-        return !!c
-          && !!sessionStorage.getItem('portalToken')
-          && sessionStorage.getItem('applicantControl') === c
-          && Number(sessionStorage.getItem('applicantSessionExpires') || 0) > Date.now();
-      } catch (_) {
-        return false;
-      }
+        return Boolean(control) && Boolean(sessionStorage.getItem('portalToken')) &&
+          sessionStorage.getItem('applicantControl') === control &&
+          Number(sessionStorage.getItem('applicantSessionExpires') || 0) > Date.now();
+      } catch (_) { return false; }
     }
-
     function forgetApplicantSession() {
+      try { ['applicantControl', 'applicantSessionExpires'].forEach(key => sessionStorage.removeItem(key)); } catch (_) { /* storage blocked */ }
+    }
+    async function openApplicantSession(control, dateOfBirth) {
+      const answer = await PortalAuth.openApplication({ control, dateOfBirth });
+      if (!answer?.ok) {
+        throw new Error(answer?.reason === 'not_found' || !answer?.message
+          ? 'We could not find an application with this control number and date of birth. Please check both.' : answer.message);
+      }
       try {
-        sessionStorage.removeItem('applicantControl');
-        sessionStorage.removeItem('applicantSessionExpires');
+        sessionStorage.setItem('applicantControl', control);
+        sessionStorage.setItem('applicantSessionExpires', String(Date.now() + APPLICANT_SESSION_MS));
       } catch (_) { /* storage blocked */ }
     }
 
-    async function openApplicantSession(control, dateOfBirth) {
-      if (typeof PortalAuth === 'undefined' || !PortalAuth.openApplication) {
-        return { ok: false, reason: 'not_configured', message: 'The verification service could not be loaded. Please refresh the page and try again.' };
+    // Opens the application, then fills the form: with what was being written in this tab, or with the answers sent earlier
+    async function loadApplication(control) {
+      if (!hasApplicantSession(control)) await openApplicantSession(control, valueOf('verifyDob'));
+      const { data, error } = await db.from('applications').select('id, document_id, applicant_name, date_of_birth').eq('control_number', control).single();
+      if (error || !data) {
+        forgetApplicantSession();
+        throw new Error('We could not load your application. Please try again.');
       }
-      const c = normalizeControl(control);
-      const res = await PortalAuth.openApplication({ control: c, dateOfBirth });
-      if (res && res.ok) {
-        try {
-          sessionStorage.setItem('applicantControl', c);
-          sessionStorage.setItem('applicantSessionExpires', String(Date.now() + APPLICANT_SESSION_MS));
-        } catch (_) { /* storage blocked */ }
-        return res;
+      application = data;
+      const { data: earlier } = await db.from('enrollment_questionnaires').select('created_at, questionnaire_data')
+        .eq('application_id', data.id).order('created_at', { ascending: false }).limit(1);
+
+      // Another application may have been open before: start clean
+      DRAFT_FIELDS.forEach(id => { $(id).value = ''; });
+      ['armenianEdu', 'visitedAfterLeaving'].forEach(name => setChoice(name, ''));
+      setTrips([]);
+      $('earlierNote').hidden = true;
+      $('fullName').value = data.applicant_name || '';
+      $('dateOfBirth').value = toIsoDate(data.date_of_birth) || valueOf('verifyDob');
+      const draft = readDraft();
+      if (earlier?.[0]) {
+        $('earlierNote').innerHTML = `<strong>You sent this questionnaire on ${escapeHtml(new Date(earlier[0].created_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))}.</strong> Your answers are filled in below. If something was wrong, correct it and send the form again.`;
+        $('earlierNote').hidden = false;
+        fillAnswers(earlier[0].questionnaire_data || {});
       }
+      if (draft?.control === control) fillDraft(draft);
+      refreshAll();
+      return draft?.control === control ? draft.step : 2;
+    }
+
+    function setChoice(name, value) {
+      form.querySelectorAll(`input[name="${name}"]`).forEach(input => { input.checked = input.value === value; });
+    }
+
+    function fillAnswers(data) {
+      const education = data.education_history || {}, travel = data.residency_travel || {}, contact = data.emergency_contact || {};
+      const trips = Array.isArray(travel.travel_history) ? travel.travel_history : [];
+      $('hsGradDate').value = toIsoDate(education.hs_grad_date);
+      setChoice('armenianEdu', education.armenian_edu || '');
+      $('armenianInstitution').value = education.armenian_institution || '';
+      $('applicationDate').value = toIsoDate(education.application_date);
+      $('graduationDate').value = toIsoDate(education.graduation_date);
+      $('departureDate').value = toIsoDate(travel.permanent_departure_date);
+      setChoice('visitedAfterLeaving', trips.length || travel.visited_armenia_after_leaving === true ? 'yes' : travel.visited_armenia_after_leaving === false ? 'no' : '');
+      setTrips(trips.map(trip => ({ arrival: toIsoDate(trip.arrival), departure: toIsoDate(trip.departure), purpose: trip.purpose || '' })));
+      $('emergencyName').value = contact.name || '';
+      $('emergencyRelationship').value = contact.relationship || '';
+      $('emergencyPhone').value = contact.phone || '';
+      $('emergencyAddress').value = contact.address || '';
+    }
+
+    // ----- draft: a reload or a wrong click never loses the answers -----
+    function readDraft() {
+      try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); } catch (_) { return null; }
+    }
+    function saveDraft() {
+      if (!application) return;
+      const draft = { control: valueOf('controlNumber'), step, armenianEdu: chosen('armenianEdu'), visited: chosen('visitedAfterLeaving'), trips: readTrips(), fields: {} };
+      DRAFT_FIELDS.forEach(id => { draft.fields[id] = $(id).value; });
+      try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch (_) { /* storage blocked */ }
+    }
+    function fillDraft(draft) {
+      DRAFT_FIELDS.forEach(id => { $(id).value = draft.fields?.[id] || ''; });
+      setChoice('armenianEdu', draft.armenianEdu);
+      setChoice('visitedAfterLeaving', draft.visited);
+      setTrips(draft.trips || []);
+      isDirty = true;
+    }
+
+    // ----- visits to Armenia -----
+    const tripCards = () => [...$('trips').children];
+    const tripInput = (card, name) => card.querySelector(`[data-trip="${name}"]`);
+
+    function readTrips() {
+      return tripCards().map(card => ({ arrival: tripInput(card, 'arrival').value, departure: tripInput(card, 'departure').value, purpose: tripInput(card, 'purpose').value.trim() }));
+    }
+    function setTrips(trips) {
+      $('trips').innerHTML = '';
+      (trips.length ? trips : [{}]).forEach(trip => addTrip(trip));
+    }
+    let tripNumber = 0;
+    function addTrip(trip = {}) {
+      const card = $('tripTemplate').content.firstElementChild.cloneNode(true);
+      tripNumber += 1;
+      card.querySelectorAll('.field').forEach(field => {
+        const input = field.querySelector('input');
+        input.id = `trip${tripNumber}-${input.dataset.trip}`;
+        field.querySelector('label').htmlFor = input.id;
+        input.value = trip[input.dataset.trip] || '';
+      });
+      $('trips').appendChild(card);
+      card.querySelectorAll('input[type="date"]').forEach(prepareDate);
+      refreshTrips();
+      return card;
+    }
+    function refreshTrips() {
+      const cards = tripCards();
+      const left = $('departureDate').value;
+      const trips = readTrips();
+      cards.forEach((card, index) => {
+        const { arrival, departure } = trips[index];
+        const isWhole = arrival && departure && departure >= arrival;
+        card.querySelector('h3').textContent = `Visit ${index + 1}`;
+        card.querySelector('[data-remove]').hidden = cards.length === 1;
+        const stay = card.querySelector('.stay');
+        stay.hidden = !isWhole;
+        stay.textContent = isWhole ? dayCount(daysBetween(arrival, departure)) : '';
+        // Unusual, but possible: point it out without stopping the student
+        const overlap = isWhole && trips.findIndex((other, at) => at !== index && other.arrival && other.departure && other.arrival < departure && other.departure > arrival);
+        const warning = arrival && left && arrival < left ? `This visit is before ${showDate(left)}, the day you left Armenia. Please check the dates.`
+          : overlap !== false && overlap >= 0 ? `These dates overlap with visit ${overlap + 1}. Please check them.` : '';
+        const note = card.querySelector('[data-warning]');
+        note.hidden = !warning;
+        note.textContent = warning;
+      });
+    }
+
+    // ----- what is shown depends on the answers -----
+    function prepareDate(input) {
+      if (input.dataset.ready) return;
+      input.dataset.ready = 'yes';
+      const echo = document.createElement('p');
+      echo.className = 'echo';
+      echo.setAttribute('aria-live', 'polite');
+      input.after(echo);
+      const show = () => { echo.textContent = showDate(input.value); echo.hidden = !echo.textContent; input.classList.toggle('no-date', !input.value); };
+      input.addEventListener('input', show);
+      input.addEventListener('refresh', show);
+      show();
+    }
+    function refreshAll() {
+      $('armenianEduSection').hidden = chosen('armenianEdu') !== 'yes';
+      $('travelHistorySection').hidden = chosen('visitedAfterLeaving') !== 'yes';
+      if (!$('trips').children.length) addTrip();
+      form.querySelectorAll('input[type="date"]').forEach(input => input.dispatchEvent(new Event('refresh')));
+      refreshTrips();
+    }
+
+    // ----- checking the answers -----
+    function clearError(target) {
+      const field = target.closest?.('.field') || target;
+      field.querySelectorAll('.error').forEach(error => error.remove());
+      [field, ...field.querySelectorAll('[aria-invalid]')].forEach(element => { element.removeAttribute('aria-invalid'); element.removeAttribute('aria-describedby'); });
+    }
+    function showError(target, message) {
+      const field = target.closest('.field');
+      clearError(field);
+      const error = document.createElement('p');
+      error.className = 'error';
+      error.id = `${target.id}-error`;
+      error.textContent = message;
+      field.appendChild(error);
+      target.setAttribute('aria-invalid', 'true');
+      target.setAttribute('aria-describedby', error.id);
+    }
+
+    // The problems of one step, in the order they appear on the page
+    function problemsIn(number) {
+      const problems = [];
+      const add = (element, message) => { if (message) problems.push([element, message]); return message; };
+      const text = (id, message) => add($(id), valueOf(id) ? '' : message);
+      const today = localToday();
+      const born = $('dateOfBirth').value;
+      const pastDate = (input, message, { after, afterMessage } = {}) => {
+        const value = input.value;
+        return add(input, !value || value < '1900' ? message : value > today ? 'This date is in the future.' : after && value < after ? afterMessage : '');
+      };
+      const beforeBirth = { after: born, afterMessage: 'This date is before you were born.' };
+
+      if (number === 1) {
+        add($('controlNumber'), CONTROL_PATTERN.test(valueOf('controlNumber')) ? '' : 'Please write it like this: ACN-2026-123456');
+        if (!hasApplicantSession(valueOf('controlNumber'))) pastDate($('verifyDob'), 'Please choose your date of birth.');
+      }
+      if (number === 2) {
+        add($('fullName'), valueOf('fullName').split(/\s+/).length > 1 ? '' : 'Please write your first and last name.');
+        pastDate($('dateOfBirth'), 'Please choose your date of birth.');
+      }
+      if (number === 3) {
+        pastDate($('hsGradDate'), 'Please choose the date you finished high school.', beforeBirth);
+        if (!chosen('armenianEdu')) add($('armenianEdu'), 'Please choose Yes or No.');
+        if (chosen('armenianEdu') === 'yes') {
+          text('armenianInstitution', 'Please write the name of the school.');
+          pastDate($('applicationDate'), 'Please choose the date you applied.', beforeBirth);
+          if ($('graduationDate').value) pastDate($('graduationDate'), '', { after: $('applicationDate').value, afterMessage: 'This date is before you applied.' });
+        }
+      }
+      if (number === 4) {
+        pastDate($('departureDate'), 'Please choose the date you left Armenia.', beforeBirth);
+        if (!chosen('visitedAfterLeaving')) add($('visitedAfterLeaving'), 'Please choose Yes or No.');
+        if (chosen('visitedAfterLeaving') === 'yes') tripCards().forEach(card => {
+          const arrival = tripInput(card, 'arrival'), departure = tripInput(card, 'departure'), purpose = tripInput(card, 'purpose');
+          pastDate(arrival, 'Please choose the day you arrived.');
+          add(departure, !departure.value || departure.value < '1900' ? 'Please choose the day you left.' : arrival.value && departure.value < arrival.value ? 'This date is before the day you arrived.' : '');
+          add(purpose, purpose.value.trim() ? '' : 'Please write the reason for this visit.');
+        });
+      }
+      if (number === 5) {
+        text('emergencyName', 'Please write their full name.');
+        text('emergencyRelationship', 'Please write who they are to you.');
+        add($('emergencyPhone'), valueOf('emergencyPhone').replace(/\D/g, '').length >= 8 ? '' : 'Please write the full phone number with the country code.');
+        text('emergencyAddress', 'Please write their address in Armenia.') || add($('emergencyAddress'), /\b(u\.?s\.?a\.?|united states|california|los angeles|glendale)\b/i.test(valueOf('emergencyAddress')) ? 'This looks like an address in the USA. Please write an address in Armenia.' : '');
+      }
+      if (number === 6) text('signature', 'Please sign by typing your full legal name.');
+      return problems;
+    }
+
+    function checkStep(number) {
+      const problems = problemsIn(number);
+      form.querySelectorAll(`[data-step="${number}"] .field`).forEach(clearError);
+      problems.forEach(([element, message]) => showError(element, message));
+      if (!problems.length) return true;
+      const [first] = problems[0];
+      const control = first.matches('input') ? first : first.querySelector('input');
+      control.focus({ preventScroll: true });
+      first.closest('.field').scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return false;
+    }
+
+    // ----- moving through the steps -----
+    function showStep(number, { fromHistory = false } = {}) {
+      step = number;
+      form.querySelectorAll('.step').forEach(section => { section.hidden = Number(section.dataset.step) !== number; });
+      $('stepName').textContent = STEPS[number - 1];
+      $('stepCount').textContent = `Step ${number} of ${LAST_STEP}`;
+      $('stepBar').innerHTML = STEPS.map((name, index) => `<li class="${index < number ? 'is-done' : ''}"></li>`).join('');
+      $('backButton').hidden = number === 1;
+      $('nextButton').textContent = number === LAST_STEP ? 'Sign and send' : returnToReview ? 'Save and go back' : 'Continue';
+      $('formError').hidden = true;
+      if (number === LAST_STEP) {
+        returnToReview = false;
+        $('review').innerHTML = answersHtml(readAnswers(), true);
+        $('signedOn').textContent = showDate(localToday());
+      }
+      // The Back button of the browser or phone goes one step back, not out of the form
+      if (!fromHistory) history.pushState({ step: number }, '');
+      saveDraft();
+      window.scrollTo({ top: 0 });
+      form.querySelector(`[data-step="${number}"] h2`).focus({ preventScroll: true });
+    }
+
+    function setBusy(busy, text) {
+      isBusy = busy;
+      $('nextButton').disabled = busy;
+      $('backButton').disabled = busy;
+      if (text) $('nextButton').textContent = text;
+    }
+    function showFormError(message) {
+      $('formError').textContent = message;
+      $('formError').hidden = false;
+      $('formError').scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+
+    async function findApplication() {
+      const control = valueOf('controlNumber');
+      setBusy(true, 'Looking…');
+      $('formError').hidden = true;
+      try {
+        const next = await loadApplication(control);
+        showStep(Math.min(Math.max(next, 2), LAST_STEP));
+      } catch (error) {
+        console.error('Application not opened:', error);
+        $('nextButton').textContent = 'Continue';
+        showFormError(error.message);
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (isBusy || !checkStep(step)) return;
+      if (step === 1) return findApplication();
+      if (step === LAST_STEP) return sendQuestionnaire();
+      showStep(returnToReview ? LAST_STEP : step + 1);
+    });
+    $('backButton').addEventListener('click', () => { returnToReview = false; showStep(step - 1); });
+    window.addEventListener('popstate', event => {
+      const target = event.state?.step || 1;
+      if (isBusy || $('finished').hidden === false) return;
+      returnToReview = false;
+      showStep(application ? Math.min(target, step) : 1, { fromHistory: true });
+    });
+
+    form.addEventListener('input', event => {
+      isDirty = true;
+      if (event.target.id === 'controlNumber') {
+        // Small letters and missing dashes are fine: acn2026123456 becomes ACN-2026-123456
+        const digits = /^\s*ACN[\s-]*(\d{4})[\s-]*(\d{6})\s*$/i.exec(event.target.value);
+        if (digits) event.target.value = `ACN-${digits[1]}-${digits[2]}`;
+      }
+      clearError(event.target);
+      if (event.target.type === 'radio') refreshAll();
+      if (event.target.dataset.trip || event.target.id === 'departureDate') refreshTrips();
+      saveDraft();
+    });
+    $('addTrip').addEventListener('click', () => { tripInput(addTrip(), 'arrival').focus(); saveDraft(); });
+    $('trips').addEventListener('click', event => {
+      const button = event.target.closest('[data-remove]');
+      if (!button) return;
+      button.closest('.trip').remove();
+      refreshTrips();
+      saveDraft();
+      $('addTrip').focus();
+    });
+    $('review').addEventListener('click', event => {
+      const target = event.target.closest('[data-edit]');
+      if (!target) return;
+      returnToReview = true;
+      showStep(Number(target.dataset.edit));
+    });
+    window.addEventListener('beforeunload', event => { if (isDirty && application) event.preventDefault(); });
+
+    // ----- the answers: as stored, and as shown in the review, the printed copy and the email -----
+    function readAnswers() {
+      const studied = chosen('armenianEdu') === 'yes';
+      const visited = chosen('visitedAfterLeaving') === 'yes';
       return {
-        ...(res || {}),
-        ok: false,
-        message: (res && res.message) || 'We could not confirm your application. Please check your control number and date of birth and try again.'
+        control_number: valueOf('controlNumber'),
+        personal_info: { full_name: valueOf('fullName'), date_of_birth: $('dateOfBirth').value },
+        education_history: {
+          hs_grad_date: $('hsGradDate').value,
+          armenian_edu: chosen('armenianEdu'),
+          armenian_institution: studied ? valueOf('armenianInstitution') || null : null,
+          application_date: studied ? $('applicationDate').value || null : null,
+          graduation_date: studied ? $('graduationDate').value || null : null
+        },
+        residency_travel: {
+          permanent_departure_date: $('departureDate').value,
+          visited_armenia_after_leaving: visited,
+          travel_history: visited ? readTrips().map(trip => ({ ...trip, duration: String(daysBetween(trip.arrival, trip.departure)) })) : []
+        },
+        emergency_contact: { name: valueOf('emergencyName'), relationship: valueOf('emergencyRelationship'), phone: valueOf('emergencyPhone'), address: valueOf('emergencyAddress') },
+        attestation: { signature: valueOf('signature'), date: localToday() },
+        submitted_at: new Date().toISOString()
       };
     }
 
-    // Opens the applicant session for this control number if the tab does not already have one (uses the date of birth field).
-    async function ensureApplicantSession(controlNumber) {
-      if (hasApplicantSession(controlNumber)) return { ok: true, reused: true };
-      const dob = document.getElementById('verifyDob').value;
-      if (!dob) {
-        return { ok: false, reason: 'missing_dob', message: 'Please enter your date of birth to confirm it is your application.' };
-      }
-      return openApplicantSession(controlNumber, dob);
+    function answerSections(data) {
+      const education = data.education_history, travel = data.residency_travel, contact = data.emergency_contact;
+      return [
+        { step: 2, title: 'About you', rows: [['Full legal name', data.personal_info.full_name], ['Date of birth', showDate(data.personal_info.date_of_birth)]] },
+        { step: 3, title: 'Education', rows: [
+          ['High school graduation', showDate(education.hs_grad_date)],
+          ['Applied to a school in Armenia', education.armenian_edu === 'yes' ? 'Yes' : 'No'],
+          ...(education.armenian_edu === 'yes' ? [['School in Armenia', education.armenian_institution], ['Applied on', showDate(education.application_date)], ['Graduated on', showDate(education.graduation_date) || 'Not graduated, or still studying']] : [])
+        ] },
+        { step: 4, title: 'Time in Armenia', rows: [
+          ['Left Armenia permanently', showDate(travel.permanent_departure_date)],
+          ['Visited Armenia since then', travel.visited_armenia_after_leaving ? 'Yes' : 'No'],
+          ...travel.travel_history.map((trip, index) => [`Visit ${index + 1}`, `${showDate(trip.arrival)} to ${showDate(trip.departure)} (${dayCount(Number(trip.duration)).toLowerCase()}), ${trip.purpose}`])
+        ] },
+        { step: 5, title: 'Emergency contact in Armenia', rows: [['Name', contact.name], ['Relationship', contact.relationship], ['Phone', contact.phone], ['Address', contact.address]] }
+      ];
     }
 
-    function setVerifyDobHelper(text, state) {
-      const dobHelper = document.getElementById('verifyDobHelper');
-      const dobInput = document.getElementById('verifyDob');
-      const color = state === 'error' ? '#ef4444' : state === 'success' ? '#2dd4bf' : state === 'loading' ? '#eab308' : '';
-      dobHelper.textContent = text || VERIFY_DOB_HELPER_DEFAULT;
-      dobHelper.style.color = color;
-      dobInput.style.borderColor = state === 'error' ? '#ef4444' : '';
+    function answersHtml(data, canEdit) {
+      return answerSections(data).map(section => `
+        <section>
+          <h3>${section.title}${canEdit ? `<button type="button" class="text-button" data-edit="${section.step}" aria-label="Change ${section.title}">Change</button>` : ''}</h3>
+          <dl>${section.rows.map(([label, value]) => `<dt>${label}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>
+        </section>`).join('');
     }
 
-    // Loads the applicant's data (only called once an applicant session for this control number is open)
-    async function loadApplicantRecord(controlNumber) {
-      const controlInput = document.getElementById('controlNumber');
-      const helper = document.getElementById('controlNumberHelper');
+    function buildQuestionnaireEmail(data, questionnaireId) {
+      const cell = 'padding:10px 14px;border-bottom:1px solid #e8e2d2;font-size:14px;line-height:1.5;vertical-align:top;';
+      const sections = [...answerSections(data), { title: 'Attestation', rows: [['Signed by', data.attestation.signature], ['Signed on', showDate(data.attestation.date)]] }];
+      return `<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:24px 12px;background:#f4f1e9;font-family:Arial,Helvetica,sans-serif;">
+<table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;background:#ffffff;border-radius:14px;overflow:hidden;">
+<tr><td style="background:#071b30;border-bottom:3px solid #c9a84c;padding:26px 32px;">
+<div style="font-size:13px;color:#d4b56a;">Armenian College of Nursing &amp; Health Sciences</div>
+<div style="font-family:Georgia,serif;font-size:23px;font-weight:700;color:#ffffff;margin-top:4px;">Enrollment questionnaire received</div>
+<div style="font-size:14px;color:#c8d3e4;margin-top:8px;">${escapeHtml(data.personal_info.full_name)} &middot; ${escapeHtml(data.control_number)}</div>
+</td></tr>
+<tr><td style="padding:10px 32px 28px;">
+${sections.map(section => `<h2 style="margin:22px 0 6px;font-family:Georgia,serif;font-size:17px;color:#04111f;">${section.title}</h2>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:2px solid #c9a84c;">${section.rows.map(([label, value]) => `<tr><td width="38%" style="${cell}color:#6a6250;">${label}</td><td style="${cell}color:#1d1b16;font-weight:600;">${escapeHtml(value)}</td></tr>`).join('')}</table>`).join('')}
+<p style="margin:22px 0 0;font-size:12.5px;color:#7b7462;">Sent ${escapeHtml(new Date().toLocaleString('en-US', { timeZone: 'Asia/Yerevan', dateStyle: 'long', timeStyle: 'short' }))} (Yerevan time). Questionnaire ID: ${escapeHtml(questionnaireId || '')}</p>
+</td></tr></table></body></html>`;
+    }
 
-      // Add loading state
-      controlInput.style.borderColor = '#eab308';
-      helper.textContent = '⏳ Looking up student data...';
-      helper.style.color = '#eab308';
+    // ----- sending -----
+    async function sendQuestionnaire() {
+      const wrong = STEPS.findIndex((name, index) => index > 0 && problemsIn(index + 1).length) + 1;
+      if (wrong) { returnToReview = wrong !== LAST_STEP; showStep(wrong); checkStep(wrong); return; }
 
+      const data = readAnswers();
+      setBusy(true, 'Sending…');
+      $('formError').hidden = true;
       try {
-        const { data: student, error } = await supabaseInstance
-          .from('applications')
-          .select('applicant_name, date_of_birth, email, payload')
-          .eq('control_number', controlNumber)
-          .single();
-        
-        if (error || !student) {
-          // The session is missing, expired or for another application: ask for the date of birth again
-          forgetApplicantSession();
-          controlInput.style.borderColor = '#ef4444';
-          helper.textContent = '⚠️ We could not load your application. Please confirm your date of birth and press "Find my application" again.';
-          helper.style.color = '#ef4444';
-          setVerifyDobHelper('', '');
-          console.log('Student not found with control number:', controlNumber);
-          
-          // Clear fields but leave them editable
-          document.getElementById('fullName').value = '';
-          document.getElementById('dateOfBirth').value = '';
-          
-          return false;
-        }
-        
-        // Success - auto-populate fields
-        controlInput.style.borderColor = '#2dd4bf';
-        helper.textContent = '✓ Student found! Data auto-populated (fields remain editable for corrections)';
-        helper.style.color = '#2dd4bf';
-        setVerifyDobHelper('✓ Your application is confirmed for this browser tab', 'success');
-        
-        // Populate full name
-        const fullName = student.applicant_name
-          || student.payload?.full_name
-          || student.payload?.fullName
-          || '';
-        const fullNameInput = document.getElementById('fullName');
-        fullNameInput.value = fullName;
-        
-        // Add subtle animation to show field was updated
-        fullNameInput.style.background = 'rgba(45, 212, 191, 0.15)';
-        setTimeout(() => {
-          fullNameInput.style.background = '';
-        }, 1500);
-        
-        // Populate date of birth if available (falls back to the date of birth just confirmed)
-        const rawDob = student.date_of_birth
-          || student.payload?.date_of_birth
-          || student.payload?.dob
-          || student.payload?.dateOfBirth
-          || document.getElementById('verifyDob').value;
-        const normalizedDob = normalizeDateToISO(rawDob);
-        if (normalizedDob) {
-          const dobInput = document.getElementById('dateOfBirth');
-          dobInput.value = normalizedDob;
-          
-          // Add animation
-          dobInput.style.background = 'rgba(45, 212, 191, 0.15)';
-          setTimeout(() => {
-            dobInput.style.background = '';
-          }, 1500);
-        }
-        
-        console.log('✓ Student data loaded:', student);
-        
-        // Reset helper text after 5 seconds
-        setTimeout(() => {
-          helper.textContent = CONTROL_HELPER_DEFAULT;
-          helper.style.color = '';
-          controlInput.style.borderColor = '';
-        }, 5000);
-        return true;
-        
-      } catch (err) {
-        console.error('Error fetching student data:', err);
-        controlInput.style.borderColor = '#ef4444';
-        helper.textContent = '❌ Error loading data. Please try again or enter manually.';
-        helper.style.color = '#ef4444';
-        return false;
-      }
-    }
+        if (!hasApplicantSession(data.control_number)) await openApplicantSession(data.control_number, valueOf('verifyDob') || toIsoDate(application.date_of_birth));
+        const { data: saved, error } = await db.from('enrollment_questionnaires').insert([{
+          application_id: application.id,
+          control_number: data.control_number,
+          document_id: application.document_id,
+          questionnaire_data: data,
+          created_at: data.submitted_at
+        }]).select('id');
+        if (error) throw error;
 
-    // "Find my application": confirm control number + date of birth on the server, then load the record
-    async function findApplication() {
-      const controlInput = document.getElementById('controlNumber');
-      const helper = document.getElementById('controlNumberHelper');
-      const btn = document.getElementById('findApplicationBtn');
-      const controlNumber = controlInput.value.trim();
-
-      clearTimeout(controlNumberTimeout);
-      if (!CONTROL_PATTERN.test(controlNumber)) {
-        controlInput.style.borderColor = '#ef4444';
-        helper.textContent = '⚠️ Format should be ACN-YYYY-XXXXXX (e.g., ACN-2026-677250)';
-        helper.style.color = '#ef4444';
-        controlInput.focus();
-        return false;
-      }
-
-      btn.disabled = true;
-      setVerifyDobHelper('⏳ Confirming your application...', 'loading');
-      let session;
-      try {
-        session = await ensureApplicantSession(controlNumber);
-      } finally {
-        btn.disabled = false;
-      }
-      if (!session.ok) {
-        setVerifyDobHelper('⚠️ ' + session.message, 'error');
-        if (session.reason === 'missing_dob') document.getElementById('verifyDob').focus();
-        return false;
-      }
-      return loadApplicantRecord(controlNumber);
-    }
-
-    // Control number entered: check the format; the record is loaded after the date of birth is confirmed
-    let controlNumberTimeout;
-    document.getElementById('controlNumber').addEventListener('input', function(e) {
-      const controlNumber = e.target.value.trim();
-      const helper = document.getElementById('controlNumberHelper');
-      
-      // Clear previous timeout
-      clearTimeout(controlNumberTimeout);
-      
-      if (CONTROL_PATTERN.test(controlNumber)) {
-        if (hasApplicantSession(controlNumber)) {
-          // Already confirmed in this tab: no need to ask for the date of birth again
-          controlNumberTimeout = setTimeout(() => loadApplicantRecord(controlNumber), 500);
-        } else {
-          e.target.style.borderColor = '';
-          helper.textContent = 'Now enter your date of birth below and press "Find my application".';
-          helper.style.color = '';
-          setVerifyDobHelper('', '');
-        }
-      } else if (controlNumber.length > 0) {
-        // Invalid format - show red border
-        e.target.style.borderColor = '#ef4444';
-        helper.textContent = '⚠️ Format should be ACN-YYYY-XXXXXX (e.g., ACN-2026-677250)';
-        helper.style.color = '#ef4444';
-      } else {
-        // Empty - reset to default
-        e.target.style.borderColor = '';
-        helper.textContent = CONTROL_HELPER_DEFAULT;
-        helper.style.color = '';
-      }
-    });
-
-    document.getElementById('findApplicationBtn').addEventListener('click', () => { findApplication(); });
-    ['controlNumber', 'verifyDob'].forEach((id) => {
-      document.getElementById(id).addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          findApplication();
-        }
-      });
-    });
-    document.getElementById('verifyDob').addEventListener('input', () => setVerifyDobHelper('', ''));
-
-    // Show/hide Armenian education section
-    document.getElementById('armenianEduYes').addEventListener('change', function() {
-      if (this.checked) {
-        document.getElementById('armenianEduSection').classList.add('active');
-        document.getElementById('armenianInstitution').required = true;
-        document.getElementById('applicationDate').required = true;
-      }
-    });
-
-    document.getElementById('armenianEduNo').addEventListener('change', function() {
-      if (this.checked) {
-        document.getElementById('armenianEduSection').classList.remove('active');
-        document.getElementById('armenianInstitution').required = false;
-        document.getElementById('applicationDate').required = false;
-        // Clear fields
-        document.getElementById('armenianInstitution').value = '';
-        document.getElementById('applicationDate').value = '';
-      }
-    });
-
-    // Show/hide Travel History section based on "visited after leaving" selection
-    document.getElementById('visitedYes')?.addEventListener('change', function() {
-      if (this.checked) {
-        const section = document.getElementById('travelHistorySection');
-        section.classList.add('active');
-        
-        // Make travel history fields required
-        const travelInputs = section.querySelectorAll('[data-required-if-visited="true"]');
-        travelInputs.forEach(input => {
-          input.required = true;
-        });
-        
-        // Scroll to the section smoothly
-        setTimeout(() => {
-          section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }, 100);
-      }
-    });
-
-    document.getElementById('visitedNo')?.addEventListener('change', function() {
-      if (this.checked) {
-        const section = document.getElementById('travelHistorySection');
-        
-        // Optional: Ask for confirmation if they have data
-        const hasData = Array.from(section.querySelectorAll('input[type="date"], input[type="text"]'))
-          .some(input => input.value && input.value.trim() !== '');
-        
-        if (hasData) {
-          const confirmHide = confirm('Hide travel history? Your entries will be kept unless you clear them manually.');
-          if (!confirmHide) {
-            // User cancelled - switch back to Yes
-            document.getElementById('visitedYes').checked = true;
-            return;
-          }
-        }
-        
-        section.classList.remove('active');
-        
-        // Remove required attribute from travel history fields
-        const travelInputs = section.querySelectorAll('[data-required-if-visited="true"]');
-        travelInputs.forEach(input => {
-          input.required = false;
-          input.classList.remove('field-error');
-        });
-      }
-    });
-
-    // Calculate duration automatically
-    function calculateDuration(row) {
-      const arrivalInput = row.querySelector('.arrival-date');
-      const departureInput = row.querySelector('.departure-date');
-      const durationInput = row.querySelector('.duration');
-
-      if (arrivalInput.value && departureInput.value) {
-        const arrival = new Date(arrivalInput.value);
-        const departure = new Date(departureInput.value);
-        const diffTime = Math.abs(departure - arrival);
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-        durationInput.value = diffDays;
-      }
-    }
-
-    // Add event listeners to initial row
-    document.querySelectorAll('.arrival-date, .departure-date').forEach(input => {
-      input.addEventListener('change', function() {
-        calculateDuration(this.closest('tr'));
-      });
-    });
-
-    // Add travel row function
-    function addTravelRow() {
-      const tbody = document.getElementById('travelTableBody');
-      const newRow = document.createElement('tr');
-      
-      // Check if visited after leaving is YES
-      const visitedYes = document.getElementById('visitedYes');
-      const shouldBeRequired = visitedYes && visitedYes.checked;
-      
-      newRow.innerHTML = `
-        <td><input type="date" name="arrivalDate[]" class="arrival-date" data-required-if-visited="true" ${shouldBeRequired ? 'required' : ''}></td>
-        <td><input type="date" name="departureDate[]" class="departure-date" data-required-if-visited="true" ${shouldBeRequired ? 'required' : ''}></td>
-        <td><input type="number" name="duration[]" class="duration" readonly></td>
-        <td><input type="text" name="purpose[]" placeholder="e.g., Family visit, vacation, business" data-required-if-visited="true" ${shouldBeRequired ? 'required' : ''}></td>
-      `;
-      tbody.appendChild(newRow);
-
-      // Add event listeners to new row
-      newRow.querySelectorAll('.arrival-date, .departure-date').forEach(input => {
-        input.addEventListener('change', function() {
-          calculateDuration(this.closest('tr'));
-        });
-      });
-    }
-
-    // Set today's date as default for attestation
-    document.getElementById('attestationDate').valueAsDate = new Date();
-
-    // Form submission
-    const enrollmentForm = document.getElementById('enrollmentForm');
-    
-    if (enrollmentForm) {
-      enrollmentForm.addEventListener('submit', async function(e) {
-        e.preventDefault();
-        
-        // Get all required fields in DOM order
-        const allRequiredFields = Array.from(this.querySelectorAll('input[required], select[required], textarea[required]'));      let firstInvalidField = null;
-      const processedRadioGroups = new Set();
-      const invalidFields = [];
-      
-      // Check each field manually to ensure we get the first one in DOM order
-      for (const field of allRequiredFields) {
-        let isFieldInvalid = false;
-        
-        // Handle radio buttons - only check once per group
-        if (field.type === 'radio') {
-          const groupName = field.name;
-          
-          // Skip if already checked this group
-          if (processedRadioGroups.has(groupName)) {
-            continue;
-          }
-          processedRadioGroups.add(groupName);
-          
-          // Check if any radio in group is selected
-          const groupRadios = Array.from(document.querySelectorAll(`input[type="radio"][name="${groupName}"]`));
-          const anyChecked = groupRadios.some(r => r.checked);
-          
-          if (!anyChecked) {
-            isFieldInvalid = true;
-            if (!firstInvalidField) {
-              firstInvalidField = field;
-            }
-            groupRadios.forEach(r => invalidFields.push(r));
-          }
-        }
-        // Handle all other field types
-        else {
-          let isEmpty = false;
-          
-          if (field.type === 'checkbox') {
-            isEmpty = !field.checked;
-          } else {
-            isEmpty = !field.value || field.value.trim() === '';
-          }
-          
-          if (isEmpty) {
-            isFieldInvalid = true;
-            if (!firstInvalidField) {
-              firstInvalidField = field;
-            }
-            invalidFields.push(field);
-          }
-        }
-      }
-      
-      // If there are invalid fields, show errors and scroll
-      if (firstInvalidField) {
-        // Mark all invalid fields
-        invalidFields.forEach(field => markFieldValidity(field));
-        
-        // Determine what element to scroll to
-        const elementToScroll = firstInvalidField.type === 'radio' 
-          ? firstInvalidField.closest('.radio-group') || firstInvalidField
-          : firstInvalidField;
-        
-        // Scroll with offset
-        const yOffset = -120;
-        const y = elementToScroll.getBoundingClientRect().top + window.pageYOffset + yOffset;
-        
-        window.scrollTo({
-          top: y,
-          behavior: 'smooth'
-        });
-        
-        // Focus after scroll
-        setTimeout(() => {
-          if (firstInvalidField.type !== 'radio') {
-            firstInvalidField.focus();
-          }
-        }, 500);
-        
-        showAlertModal({
-          title: 'Missing Required Information',
-          message: 'Please fill in all required fields marked with * before submitting the questionnaire. The page has scrolled to the first missing field.',
-          type: 'error'
-        });
-        return;
-      }
-
-      // Show loading state
-      const submitBtn = this.querySelector('.btn-primary');
-      const originalText = submitBtn.innerHTML;
-      submitBtn.disabled = true;
-      submitBtn.innerHTML = '⏳ Submitting...';
-
-      try {
-        // Use the already initialized Supabase client
-        // (initialized at the top of the script)
-
-        // Collect form data
-        const formData = new FormData(this);
-        const controlNumber = formData.get('controlNumber');
-
-        // The applicant session for this control number must be open before any read or write
-        const session = await ensureApplicantSession(controlNumber);
-        if (!session.ok) {
-          setVerifyDobHelper('⚠️ ' + session.message, 'error');
-          document.getElementById('verifyDobGroup').scrollIntoView({ behavior: 'smooth', block: 'center' });
-          throw new Error(session.message);
-        }
-        
-        // Get visited after leaving status
-        const visitedAfterLeaving = formData.get('visitedAfterLeaving') === 'yes';
-        
-        const data = {
-          control_number: controlNumber,
-          personal_info: {
-            full_name: formData.get('fullName'),
-            date_of_birth: formData.get('dateOfBirth')
-          },
-          education_history: {
-            hs_grad_date: formData.get('hsGradDate'),
-            armenian_edu: formData.get('armenianEdu'),
-            armenian_institution: formData.get('armenianInstitution') || null,
-            application_date: formData.get('applicationDate') || null,
-            graduation_date: formData.get('graduationDate') || null
-          },
-          residency_travel: {
-            permanent_departure_date: formData.get('departureDate'),
-            visited_armenia_after_leaving: visitedAfterLeaving,
-            travel_history: []
-          },
-          emergency_contact: {
-            name: formData.get('emergencyName'),
-            relationship: formData.get('emergencyRelationship'),
-            phone: formData.get('emergencyPhone'),
-            address: formData.get('emergencyAddress')
-          },
-          attestation: {
-            signature: formData.get('signature'),
-            date: formData.get('attestationDate')
-          },
-          submitted_at: new Date().toISOString()
-        };
-
-        // Collect travel history ONLY if user selected YES
-        if (visitedAfterLeaving) {
-          const arrivalDates = formData.getAll('arrivalDate[]');
-          const departureDates = formData.getAll('departureDate[]');
-          const durations = formData.getAll('duration[]');
-          const purposes = formData.getAll('purpose[]');
-
-          for (let i = 0; i < arrivalDates.length; i++) {
-            if (arrivalDates[i]) {
-              data.residency_travel.travel_history.push({
-                arrival: arrivalDates[i],
-                departure: departureDates[i],
-                duration: durations[i],
-                purpose: purposes[i]
-              });
-            }
-          }
-          
-          // Validate that at least one visit is provided if they said YES
-          if (data.residency_travel.travel_history.length === 0) {
-            showAlertModal({
-              title: 'Travel History Required',
-              message: 'You selected YES to visiting Armenia after leaving permanently. Please add at least one visit in the travel history table.',
-              type: 'error'
-            });
-            
-            // Scroll to travel history section
-            const travelSection = document.getElementById('travelHistorySection');
-            travelSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            travelSection.classList.add('field-error');
-            setTimeout(() => travelSection.classList.remove('field-error'), 3000);
-            
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = originalText;
-            return;
-          }
-        }
-
-        // First, verify the student exists
-        const { data: student, error: studentError } = await supabaseInstance
-          .from('applications')
-          .select('id, control_number, document_id, uploaded_documents')
-          .eq('control_number', controlNumber)
-          .single();
-
-        if (studentError || !student) {
-          // Session expired or for another application: the date of birth will be asked again
-          forgetApplicantSession();
-          setVerifyDobHelper('', '');
-          throw new Error('Student not found with control number: ' + controlNumber + '. Please confirm your date of birth and submit again.');
-        }
-
-        // Save enrollment questionnaire data
-        const { data: savedData, error: saveError } = await supabaseInstance
-          .from('enrollment_questionnaires')
-          .insert([{
-            application_id: student.id,
-            control_number: controlNumber,
-            document_id: student.document_id,
-            questionnaire_data: data,
-            created_at: new Date().toISOString()
-          }])
-          .select();
-
-        if (saveError) {
-          console.error('Save error:', saveError);
-          throw new Error('Failed to save questionnaire: ' + saveError.message);
-        }
-
-        // Update application's uploaded_documents with questionnaire reference
-        if (student.document_id) {
-          const { error: updateError } = await supabaseInstance
-            .from('applications')
-            .update({
-              uploaded_documents: {
-                ...(student.uploaded_documents || {}),
-                enrollment_questionnaire: {
-                  submitted: true,
-                  submitted_at: new Date().toISOString(),
-                  questionnaire_id: savedData[0].id
-                }
-              }
-            })
-            .eq('control_number', controlNumber);
-
-          if (updateError) {
-            console.warn('Could not update application documents:', updateError);
-          }
-        }
-
-        const questionnaireId = savedData?.[0]?.id;
-
-        await updateGlobalStudentInfo(student.id, data);
-        await updateStudentProfile(student.id, data, questionnaireId);
-        let emailWarning = '';
-        try {
-          await sendQuestionnaireEmail({
-            controlNumber,
-            fullName: data.personal_info.full_name,
-            dateOfBirth: data.personal_info.date_of_birth,
-            questionnaireId,
-            payload: data
-          });
-        } catch (emailError) {
-          emailWarning = '\n\n⚠️ We could not deliver the confirmation email. Please contact admissions@acnhs.am to confirm receipt.';
-        }
-
-        console.log('Questionnaire saved successfully:', savedData);
-        
-        // Success message
-        showAlertModal({
-          title: 'Questionnaire Submitted',
-          message: `Your enrollment questionnaire has been submitted successfully.\n\nControl Number: ${controlNumber}\nSubmission ID: ${savedData[0].id}\n\nYour submission has been linked to your student profile. Thank you for providing accurate information.${emailWarning}`,
-          type: 'success'
-        });
-        
-        // Reset form
-        this.reset();
-        document.getElementById('attestationDate').valueAsDate = new Date();
-        
+        // Saved. Nothing after this may look like a failure to the student
+        const questionnaireId = saved?.[0]?.id;
+        const [, mail] = await Promise.allSettled([updateRecords(data, questionnaireId), notifyOffice(data, questionnaireId)]);
+        if (mail.status === 'rejected') console.warn('Office email not sent:', mail.reason);
+        showFinished(data);
       } catch (error) {
-        console.error('Submission error:', error);
-        showAlertModal({
-          title: 'Submission Error',
-          message: `We could not submit your questionnaire.\n\n${error.message}\n\nPlease verify your control number and try again. If the issue persists, contact admissions@acnhs.am.`,
-          type: 'error'
-        });
+        console.error('Questionnaire not sent:', error);
+        $('nextButton').textContent = 'Sign and send';
+        showFormError('Your questionnaire was not sent. Your answers are still here, so please try again. If it happens again, write to admissions@acnhs.am.');
       } finally {
-        // Restore button
-        submitBtn.disabled = false;
-        submitBtn.innerHTML = originalText;
+        setBusy(false);
       }
-    });
     }
+
+    function showFinished(data) {
+      isDirty = false;
+      try { sessionStorage.removeItem(DRAFT_KEY); } catch (_) { /* storage blocked */ }
+      form.hidden = true;
+      $('progress').hidden = true;
+      $('doneTitle').textContent = `Thank you, ${data.personal_info.full_name.split(/\s+/)[0]}`;
+      $('doneNote').textContent = `Control number ${data.control_number}, sent on ${showDate(data.attestation.date)}`;
+      $('copy').innerHTML = `<p>${escapeHtml($('doneNote').textContent)}</p>${answersHtml(data, false)}<section><h3>Attestation</h3><dl><dt>Signed by</dt><dd>${escapeHtml(data.attestation.signature)}</dd><dt>Signed on</dt><dd>${showDate(data.attestation.date)}</dd></dl></section>`;
+      $('finished').hidden = false;
+      window.scrollTo({ top: 0 });
+      $('doneTitle').focus({ preventScroll: true });
+    }
+
+    // Corrected name or date of birth goes to the application and the student record; the student record also notes the questionnaire
+    async function updateRecords(data, questionnaireId) {
+      const { full_name, date_of_birth } = data.personal_info;
+      const changes = {
+        ...(full_name !== (application.applicant_name || '').trim() && { name: full_name }),
+        ...(date_of_birth !== toIsoDate(application.date_of_birth) && { born: date_of_birth })
+      };
+      if (changes.name || changes.born) {
+        const { data: record, error } = await db.from('applications').select('payload').eq('id', application.id).single();
+        if (error) console.warn('Application not updated:', error);
+        else {
+          const result = await db.from('applications').update({
+            applicant_name: full_name, date_of_birth, payload: { ...(record.payload || {}), full_name, date_of_birth }
+          }).eq('id', application.id);
+          if (result.error) console.warn('Application not updated:', result.error);
+        }
+      }
+      const { data: student } = await db.from('students').select('id, metadata').eq('application_id', application.id).maybeSingle();
+      if (!student) return;
+      const metadata = student.metadata && typeof student.metadata === 'object' ? student.metadata : {};
+      const { error } = await db.from('students').update({
+        ...(changes.name && { full_name }),
+        ...(changes.born && { date_of_birth }),
+        metadata: {
+          ...metadata, full_name, date_of_birth,
+          enrollment_questionnaire: { submitted: true, submitted_at: data.submitted_at, questionnaire_id: questionnaireId, control_number: data.control_number }
+        },
+        updated_at: new Date().toISOString()
+      }).eq('id', student.id);
+      if (error) console.warn('Student record not updated:', error);
+    }
+
+    async function notifyOffice(data, questionnaireId) {
+      const body = JSON.stringify({
+        from: 'documents@acnhs.am',
+        fromName: 'ACNHS Records',
+        to: 'acnhs.2026@gmail.com',
+        subject: `Enrollment Questionnaire Submitted - ${data.control_number}`,
+        html: buildQuestionnaireEmail(data, questionnaireId),
+        text: answerSections(data).map(({ title, rows }) => `${title}\n${rows.map(([label, value]) => `${label}: ${value}`).join('\n')}`).join('\n\n')
+      });
+      for (let attempt = 1; ; attempt += 1) {
+        const response = await fetch(`${SUPABASE_CONFIG.url}/functions/v1/send-email`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}` },
+          body
+        });
+        if (response.ok) return;
+        if (attempt === 2) throw new Error(await response.text());
+      }
+    }
+
+    // ----- start: ?control=… from the email, or the application already open in this tab -----
+    (function start() {
+      form.querySelectorAll('input[type="date"]').forEach(prepareDate);
+      form.querySelectorAll('input[type="date"]').forEach(input => { input.max = input.id === 'graduationDate' ? '' : localToday(); input.min = '1900-01-01'; });
+      let control = (new URLSearchParams(location.search).get('control') || '').trim().toUpperCase();
+      if (!control) {
+        try { control = sessionStorage.getItem('applicantControl') || ''; } catch (_) { /* storage blocked */ }
+        if (!hasApplicantSession(control)) control = '';
+      }
+      $('controlNumber').value = control;
+      history.replaceState({ step: 1 }, '');
+      showStep(1, { fromHistory: true });
+      if (CONTROL_PATTERN.test(control)) {
+        if (hasApplicantSession(control)) findApplication();
+        else $('verifyDob').focus({ preventScroll: true });
+      }
+    })();
   </script>
 <script src="js/accreditation-carousel.js"></script>
 </body>
