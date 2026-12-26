@@ -208,16 +208,92 @@ function acnhsPortalToken() {
   try { return sessionStorage.getItem('portalToken') || localStorage.getItem('portalToken') || ''; } catch (_) { return ''; }
 }
 
-// Used when the page has no AdminAuth library (student pages): drop the stale session and go to the login page
-function acnhsSessionExpired(message) {
+// ── Expired sign-in ──
+// The server refuses the session (it lasts 12 hours): say so in one window over the page, instead of the page's own "no connection" message.
+// "Sign in" comes back to this page afterwards (login.html reads 'returnAfterLogin'). When something was typed or was being saved, it opens
+// in a new tab instead, and this page takes over the new session, so nothing is lost.
+const ACNHS_SESSION_KEYS = ['isLoggedIn', 'isAdmin', 'primaryAdmin', 'userEmail', 'userName', 'userId', 'userRole', 'userSignature', 'userTitle',
+  'userPhoneExt', 'userPermissions', 'userEmailPermissions', 'isStudentViewer', 'viewerAccountEmail', 'studentRecordId', 'studentApplicationId',
+  'studentInstitutionalEmail', 'studentPersonalEmail', 'isApplicationLogin', 'adminToken', 'portalToken', 'demoStudent'];
+const ACNHS_LOGIN_PAGE = (function () {
+  try { return new URL('../login.html', document.currentScript.src).href; } catch (_) { return 'login.html'; }
+})();
+// Open to everybody (an old session must not send a visitor to the login page), or must not be interrupted (a live class, a test)
+const ACNHS_NO_SESSION_NOTICE = new Set(['', 'login.html', 'index.html', 'admission-form.html', 'application-status.html', 'final-form.html', 'info-form.html',
+  'info-form.backup.html', 'payment.html', 'verify.html', 'verify-transcript.html', 'videocall-student.html', 'test.html', 'question.html']);
+const acnhsPageName = function () { try { return decodeURIComponent(location.pathname.split('/').pop()); } catch (_) { return ''; } };
+
+// The same person signed in again in another tab: use that session here
+function acnhsAdoptSession(refusedToken) {
   try {
-    ['isLoggedIn', 'isAdmin', 'primaryAdmin', 'userEmail', 'userName', 'userId', 'userRole', 'isStudentViewer', 'viewerAccountEmail',
-      'studentRecordId', 'studentApplicationId', 'studentInstitutionalEmail', 'studentPersonalEmail', 'isApplicationLogin',
-      'adminToken', 'portalToken', 'demoStudent'].forEach(function (k) { sessionStorage.removeItem(k); localStorage.removeItem(k); });
-  } catch (_) { /* ignore */ }
-  if (message) { try { alert(message); } catch (_) { /* ignore */ } }
-  location.href = 'login.html';
+    const key = sessionStorage.getItem('isAdmin') === 'true' ? 'adminToken' : 'portalToken';
+    const fresh = localStorage.getItem(key);
+    const email = function (store) { return (store.getItem('userEmail') || '').trim().toLowerCase(); };
+    if (!fresh || fresh === refusedToken || !email(sessionStorage) || email(sessionStorage) !== email(localStorage)) return false;
+    if ((sessionStorage.getItem('isAdmin') === 'true') !== (localStorage.getItem('isAdmin') === 'true')) return false;
+    sessionStorage.setItem(key, fresh);
+    return true;
+  } catch (_) { return false; }
 }
+
+function acnhsHasTypedText() {
+  return Array.from(document.querySelectorAll('textarea, input:not([type]), input[type="text"], input[type="email"], input[type="tel"], input[type="number"], input[type="date"]'))
+    .some(function (field) { return field.value !== field.defaultValue && field.value.trim() && field.offsetParent && !/search/i.test(field.id + field.className + field.placeholder); });
+}
+
+function acnhsSessionExpired(message, isSaving) {
+  if (window.parent !== window) { // a window inside another page: that page shows the notice
+    window.parent.postMessage({ action: 'acnhsSessionExpired', isSaving: !!isSaving || acnhsHasTypedText() }, location.protocol === 'file:' ? '*' : location.origin);
+    return;
+  }
+  if (document.getElementById('acnhsSessionNotice')) return;
+  if (!document.body) { document.addEventListener('DOMContentLoaded', function () { acnhsSessionExpired(message, isSaving); }); return; }
+  let refused = '';
+  try { refused = sessionStorage.getItem(sessionStorage.getItem('isAdmin') === 'true' ? 'adminToken' : 'portalToken') || ''; } catch (_) { /* storage blocked */ }
+  const keepsWork = !!isSaving || acnhsHasTypedText();
+  const notice = document.createElement('div');
+  notice.id = 'acnhsSessionNotice';
+  notice.setAttribute('role', 'alertdialog');
+  notice.setAttribute('aria-modal', 'true');
+  notice.setAttribute('aria-labelledby', 'acnhsSessionTitle');
+  notice.setAttribute('aria-describedby', 'acnhsSessionText');
+  notice.style.cssText = 'position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(3,8,18,.88);font-family:Inter,system-ui,sans-serif;';
+  notice.innerHTML = '<div style="box-sizing:border-box;width:100%;max-width:430px;padding:34px 32px 30px;border:1px solid rgba(201,168,76,.4);border-radius:18px;background:#0d1a33;color:#e8edf6;text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.6)">' +
+    '<svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#dcc17a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>' +
+    '<h2 id="acnhsSessionTitle" style="margin:14px 0 10px;font:600 24px/1.3 \'Playfair Display\',Georgia,serif;color:#fff;letter-spacing:0;text-transform:none">Please sign in again</h2>' +
+    '<p id="acnhsSessionText" style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#b9c4d8"></p>' +
+    '<a style="display:block;box-sizing:border-box;padding:14px 20px;border-radius:11px;background:linear-gradient(135deg,#dcc17a,#c9a84c);color:#0a1529;font-weight:700;font-size:15px;text-decoration:none">Sign in</a></div>';
+  notice.querySelector('p').textContent = keepsWork
+    ? 'Your session has ended for security reasons. What you typed is still here. Sign in in the new tab, then come back to this one and save again.'
+    : 'Your session has ended for security reasons. After you sign in, you will come back to this page.';
+  const link = notice.querySelector('a');
+  link.href = ACNHS_LOGIN_PAGE;
+  if (keepsWork) { link.target = '_blank'; link.rel = 'noopener'; }
+  else link.addEventListener('click', function () {
+    try {
+      const email = sessionStorage.getItem('userEmail') || localStorage.getItem('userEmail') || '';
+      const isRootPage = new URL('.', location.href).href === new URL('.', ACNHS_LOGIN_PAGE).href;
+      ACNHS_SESSION_KEYS.forEach(function (key) { sessionStorage.removeItem(key); });
+      if (isRootPage && email) sessionStorage.setItem('returnAfterLogin', JSON.stringify({ page: acnhsPageName() + location.search + location.hash, email: email.trim().toLowerCase() }));
+    } catch (_) { /* storage blocked */ }
+  });
+  const resume = function () {
+    if (!acnhsAdoptSession(refused)) return;
+    window.removeEventListener('storage', resume);
+    window.removeEventListener('focus', resume);
+    notice.remove();
+    if (!keepsWork && !acnhsHasTypedText()) location.reload();
+  };
+  window.addEventListener('storage', resume);
+  window.addEventListener('focus', resume);
+  document.body.appendChild(notice);
+  link.focus();
+}
+if (typeof window !== 'undefined') window.addEventListener('message', function (event) {
+  if (!event.data || event.data.action !== 'acnhsSessionExpired' || event.source === window) return;
+  if (location.protocol !== 'file:' && event.origin !== location.origin) return;
+  acnhsSessionExpired('', event.data.isSaving);
+});
 
 // A tab signed in as a student, applicant or viewer never uses the admin session of another tab (localStorage is shared by all tabs)
 function acnhsAdminToken() {
@@ -274,9 +350,7 @@ async function acnhsRestFetch(input, init) {
 
   if (!token && !portalToken) {
     // A session opened before the security update has no token: sign in again
-    const expiredMessage = 'Please sign in again to continue (security update).';
-    if (typeof window !== 'undefined' && window.AdminAuth && typeof window.AdminAuth.sessionExpired === 'function') window.AdminAuth.sessionExpired(expiredMessage);
-    else acnhsSessionExpired(expiredMessage);
+    acnhsSessionExpired('', !isRead);
     return new Response(JSON.stringify({ code: 'unauthorized', message: 'Session required', details: null, hint: null }), { status: 401, headers: { 'Content-Type': 'application/json' } });
   }
 
@@ -285,12 +359,15 @@ async function acnhsRestFetch(input, init) {
   if (token) headers.set('x-admin-token', token);
   if (portalToken) headers.set('x-portal-token', portalToken);
   const body = init && 'body' in init ? init.body : undefined;
-  const res = await fetch(target, { method, headers, body, signal: init && init.signal });
-  if (res.status === 401 && window.AdminAuth && typeof window.AdminAuth.sessionExpired === 'function') {
-    try {
-      const j = await res.clone().json();
-      if (j && j.code === 'unauthorized') window.AdminAuth.sessionExpired('Your session has expired. Please sign in again.');
-    } catch (_) { /* not JSON */ }
+  const send = function () { return fetch(target, { method, headers, body, signal: init && init.signal }); };
+  let res = await send();
+  if (res.status === 401) {
+    const isRefused = await res.clone().json().then(function (j) { return !!j && j.code === 'unauthorized'; }, function () { return false; });
+    if (isRefused && acnhsAdoptSession(token || portalToken)) {
+      if (acnhsAdminToken()) headers.set('x-admin-token', acnhsAdminToken());
+      if (acnhsPortalToken()) headers.set('x-portal-token', acnhsPortalToken());
+      res = await send();
+    } else if (isRefused && (window.AdminAuth || !ACNHS_NO_SESSION_NOTICE.has(acnhsPageName()))) acnhsSessionExpired('', !isRead);
   }
   return res;
 }

@@ -73,6 +73,7 @@
 
   // The session has no valid token (for instance it was opened before this security update): sign in again
   function sessionExpired(message) {
+    if (typeof acnhsSessionExpired === 'function') { acnhsSessionExpired(message); return; } // js/supabase-config.js: one notice for all pages
     try { ADMIN_SESSION_KEYS.forEach(k => { sessionStorage.removeItem(k); localStorage.removeItem(k); }); } catch (_) { /* ignore */ }
     if (message) { try { alert(message); } catch (_) { /* ignore */ } }
     location.href = 'login.html';

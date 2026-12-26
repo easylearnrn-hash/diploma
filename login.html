@@ -693,6 +693,17 @@ function switchLoginType(type) {
   }
 }
 
+// The page that asked for a new sign-in (js/supabase-config.js): only for the same person, and only a page of this site
+function pageAfterLogin(standard) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('returnAfterLogin') || 'null');
+    sessionStorage.removeItem('returnAfterLogin');
+    const email = (sessionStorage.getItem('userEmail') || '').trim().toLowerCase();
+    if (saved && saved.email === email && /^[\w-]+\.html([?#].*)?$/.test(saved.page) && !saved.page.startsWith('login.html')) return saved.page;
+  } catch (_) { /* use the standard page */ }
+  return standard;
+}
+
 // Check if already logged in on page load
 // NOTE: Only check sessionStorage here — localStorage persists across browser
 // sessions and causes redirect loops when stale auth keys are still present.
@@ -831,7 +842,7 @@ document.getElementById('loginForm').addEventListener('submit', async function(e
           submitBtn.textContent = 'Redirecting to dashboard...';
           showLoginAlert('Welcome back, ' + adminUser.name + '!', 'success');
           setTimeout(() => {
-            window.location.href = 'admin-home.html';
+            window.location.href = pageAfterLogin('admin-home.html');
           }, 1000);
           return;
         } else {
@@ -950,7 +961,7 @@ document.getElementById('loginForm').addEventListener('submit', async function(e
         
         showLoginAlert('Welcome back, ' + adminUser.name + '!', 'success');
         setTimeout(() => {
-          window.location.href = 'admin-home.html';
+          window.location.href = pageAfterLogin('admin-home.html');
         }, 1000);
         return;
       }
@@ -1212,7 +1223,7 @@ async function authenticateStudentPortalLogin(supabase, email, password, submitB
 
   showLoginAlert('Welcome to ACNHS! Redirecting you to the student portal...', 'success');
   setTimeout(() => {
-    window.location.href = 'Student-page.html';
+    window.location.href = pageAfterLogin('Student-page.html');
   }, 900);
 
   return true;
