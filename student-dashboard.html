@@ -36,6 +36,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;0,800;0,900;1,400;1,600&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="js/supabase.min.js"></script>
 <script src="js/supabase-config.js"></script>
+<script src="js/grade-scale.js"></script>
 <script src="js/hub-access.js"></script>
 <script src="js/acnhs-logo-base64.js"></script>
 
@@ -1283,13 +1284,7 @@ function renderHero(fullName, avg, tierKey, ownerId, total, passRate, best) {
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────
-function gradeFromPct(p) {
-  if (p >= 90) return 'A';
-  if (p >= 80) return 'B';
-  if (p >= 70) return 'C';
-  if (p >= 60) return 'D';
-  return 'F';
-}
+const gradeFromPct = ACNHS_GRADES.letter;
 function fmtDate(iso) {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
@@ -1432,8 +1427,8 @@ function renderTeacherClassbook(rows) {
   const totalAttempts = rows.length;
   const allScores     = rows.filter(r => typeof r.score_percent === 'number');
   const classAvg      = allScores.length
-    ? Math.round(allScores.reduce((s, r) => s + r.score_percent, 0) / allScores.length) : 0;
-  const classPass     = allScores.filter(r => r.score_percent >= 70).length;
+    ? ACNHS_GRADES.average(allScores.map(r => r.score_percent)) : 0;
+  const classPass     = allScores.filter(r => r.score_percent >= ACNHS_GRADES.PASS).length;
   const classPassRate = allScores.length ? Math.round((classPass / allScores.length) * 100) : 0;
 
   // ── KPI tiles ─────────────────────────────────────────────────────────
@@ -1441,7 +1436,7 @@ function renderTeacherClassbook(rows) {
     { label: 'Total Students',  value: totalStudents,       sub: 'with recorded grades'           },
     { label: 'Total Attempts',  value: totalAttempts,       sub: 'all sessions combined'          },
     { label: 'Class Average',   value: classAvg + '%',      sub: gradeFromPct(classAvg) + ' class grade' },
-    { label: 'Class Pass Rate', value: classPassRate + '%', sub: '≥ 70% to pass'                  },
+    { label: 'Class Pass Rate', value: classPassRate + '%', sub: `≥ ${ACNHS_GRADES.PASS}% to pass`                  },
   ].map(k => `
     <div class="kpi-card anim-1">
       <div class="kpi-label">${k.label}</div>
@@ -1515,8 +1510,8 @@ function renderTeacherClassbook(rows) {
     </div>
     ${students.map((s, idx) => {
       const scored = s.rows.filter(r => typeof r.score_percent === 'number');
-      const avg    = scored.length ? Math.round(scored.reduce((a, r) => a + r.score_percent, 0) / scored.length) : null;
-      const passes = scored.filter(r => r.score_percent >= 70).length;
+      const avg    = scored.length ? ACNHS_GRADES.average(scored.map(r => r.score_percent)) : null;
+      const passes = scored.filter(r => r.score_percent >= ACNHS_GRADES.PASS).length;
       const passR  = scored.length ? Math.round((passes / scored.length) * 100) : 0;
       const letter = avg !== null ? gradeFromPct(avg) : '—';
       const initials = s.name.trim().split(/\s+/).map(p => p[0] || '').join('').toUpperCase().slice(0, 2) || '?';
@@ -1628,8 +1623,8 @@ function renderDashboard(selfRows, coldRows, ccResponses) {
   const coldScored  = coldRows.filter(r => typeof r.score_percent === 'number');
 
   const total       = allScored.length;
-  const avg         = total ? Math.round(allScored.reduce((s, r) => s + r.score_percent, 0) / total) : 0;
-  const passCount   = allScored.filter(r => r.score_percent >= 70).length;
+  const avg         = total ? ACNHS_GRADES.average(allScored.map(r => r.score_percent)) : 0;
+  const passCount   = allScored.filter(r => r.score_percent >= ACNHS_GRADES.PASS).length;
   const failCount   = total - passCount;
   const passRate    = total ? Math.round((passCount / total) * 100) : 0;
   const best        = total ? Math.max(...allScored.map(r => r.score_percent)) : 0;
@@ -1666,7 +1661,7 @@ function renderKPIs(selfTotal, avg, passRate, best, coldSessions, ccCorrect, ccT
       sub: ccTotal ? `${ccCorrect}/${ccTotal} questions correct` : 'appearances by teacher'
     },
     { label: 'Avg Score',    value: avg + '%',       sub: gradeFromPct(avg) + ' overall average' },
-    { label: 'Pass Rate',    value: passRate + '%',  sub: '≥ 70% to pass'                        },
+    { label: 'Pass Rate',    value: passRate + '%',  sub: `≥ ${ACNHS_GRADES.PASS}% to pass`                        },
     { label: 'Best Score',   value: best + '%',      sub: 'personal record'                      },
   ];
   document.getElementById('kpiRow').innerHTML = items.map(k => `
@@ -1714,7 +1709,7 @@ function renderTrend(rows) {
 
   const labels = chrono.map((r, i) => '#' + (i + 1));
   const scores = chrono.map(r => r.score_percent);
-  const colors = scores.map(s => s >= 70 ? 'rgba(16,185,129,0.85)' : 'rgba(239,68,68,0.75)');
+  const colors = scores.map(s => s >= ACNHS_GRADES.PASS ? 'rgba(16,185,129,0.85)' : 'rgba(239,68,68,0.75)');
 
   if (_trendChart) { _trendChart.destroy(); }
 
@@ -1798,7 +1793,7 @@ function renderTopics(rows) {
   }
 
   document.getElementById('topicGrid').innerHTML = entries.map((e, i) => {
-    const barColor = e.avg >= 70 ? '#10b981' : e.avg >= 60 ? '#f59e0b' : '#ef4444';
+    const barColor = e.avg >= ACNHS_GRADES.PASS ? '#10b981' : e.avg >= 60 ? '#f59e0b' : '#ef4444';
     return `
     <div class="topic-item">
       <div class="topic-rank">${i + 1}</div>
@@ -1840,8 +1835,8 @@ function renderColdCallSection(coldRows, ccResponses) {
   const rows = [...coldRows].sort((a, b) => new Date(b.taken_at) - new Date(a.taken_at));
 
   body.innerHTML = rows.map((row, idx) => {
-    const letter  = row.letter_grade || gradeFromPct(row.score_percent);
-    const passed  = row.score_percent >= 70;
+    const letter  = ACNHS_GRADES.letterOf(row);
+    const passed  = row.score_percent >= ACNHS_GRADES.PASS;
     const takenMs = new Date(row.taken_at).getTime();
 
     // Find responses within ±90 minutes of this grade row's taken_at
@@ -1920,8 +1915,8 @@ function renderTableRows(rows) {
   empty.style.display = 'none';
 
   tbody.innerHTML = rows.map((r, idx) => {
-    const letter  = r.letter_grade || gradeFromPct(r.score_percent);
-    const passed  = r.score_percent >= 70;
+    const letter  = ACNHS_GRADES.letterOf(r);
+    const passed  = r.score_percent >= ACNHS_GRADES.PASS;
     const isFirst = idx === 0;
     return `
     <tr class="${isFirst ? 'latest-row' : ''}">
@@ -2013,8 +2008,8 @@ function openTestsDetailModal() {
   }
 
   body.innerHTML = rows.map((r, idx) => {
-    const letter = r.letter_grade || gradeFromPct(r.score_percent);
-    const passed = r.score_percent >= 70;
+    const letter = ACNHS_GRADES.letterOf(r);
+    const passed = r.score_percent >= ACNHS_GRADES.PASS;
     const topicsLine = buildTopicsLine(r);
 
     return `
@@ -2082,8 +2077,8 @@ function openStudentDrillDown(ownerKey) {
 
   // Compute per-student stats
   const scored    = student.rows.filter(r => typeof r.score_percent === 'number');
-  const avg       = scored.length ? Math.round(scored.reduce((a, r) => a + r.score_percent, 0) / scored.length) : null;
-  const passes    = scored.filter(r => r.score_percent >= 70).length;
+  const avg       = scored.length ? ACNHS_GRADES.average(scored.map(r => r.score_percent)) : null;
+  const passes    = scored.filter(r => r.score_percent >= ACNHS_GRADES.PASS).length;
   const passRate  = scored.length ? Math.round((passes / scored.length) * 100) : null;
   const bestScore = scored.length ? Math.max(...scored.map(r => r.score_percent)) : null;
   const avgLetter = avg !== null ? gradeFromPct(avg) : '—';
@@ -2122,8 +2117,8 @@ function openStudentDrillDown(ownerKey) {
     </div>`;
 
   const rowsHtml = sortedRows.map((r, idx) => {
-    const letter  = r.letter_grade || gradeFromPct(r.score_percent);
-    const passed  = r.score_percent >= 70;
+    const letter  = ACNHS_GRADES.letterOf(r);
+    const passed  = r.score_percent >= ACNHS_GRADES.PASS;
     const correct = typeof r.correct_count  === 'number' ? r.correct_count  : null;
     const total   = typeof r.total_questions === 'number' ? r.total_questions : null;
     const pct     = typeof r.score_percent   === 'number' ? r.score_percent   : null;

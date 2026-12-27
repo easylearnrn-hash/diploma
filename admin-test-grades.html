@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="css/admin-sidebar.css">
   <script src="js/supabase.min.js"></script>
   <script src="js/supabase-config.js"></script>
+  <script src="js/grade-scale.js"></script>
   <script src="js/acnhs-logo-base64.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 
@@ -489,9 +490,8 @@
           <option value="">All Grades</option>
           <option value="A">A (90–100%)</option>
           <option value="B">B (80–89%)</option>
-          <option value="C">C (70–79%)</option>
-          <option value="D">D (60–69%)</option>
-          <option value="F">F (&lt;60%)</option>
+          <option value="C">C (75–79%)</option>
+          <option value="F">F (&lt;75%)</option>
         </select>
         <select id="statusFilter" class="filter-select" onchange="applyFilters()">
           <option value="">All Statuses</option>
@@ -575,10 +575,7 @@
 })();
 
 // ── Helpers ───────────────────────────────────────────────────────────────
-function gradeFromPct(p) {
-  if (p >= 90) return 'A'; if (p >= 80) return 'B';
-  if (p >= 70) return 'C'; if (p >= 60) return 'D'; return 'F';
-}
+const gradeFromPct = ACNHS_GRADES.letter;
 function escHtml(s) {
   return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
@@ -643,8 +640,8 @@ async function loadAll() {
 function renderKPIs(rows) {
   const total     = rows.length;
   const students  = new Set(rows.map(r => r.owner_id)).size;
-  const avg       = total ? Math.round(rows.reduce((s,r)=>s+r.score_percent,0)/total) : 0;
-  const passCount = rows.filter(r=>r.score_percent>=70).length;
+  const avg       = total ? ACNHS_GRADES.average(rows.map(r => r.score_percent)) : 0;
+  const passCount = rows.filter(r=>r.score_percent >= ACNHS_GRADES.PASS).length;
   const passRate  = total ? Math.round(passCount/total*100) : 0;
   const best      = total ? Math.max(...rows.map(r=>r.score_percent)) : 0;
 
@@ -652,7 +649,7 @@ function renderKPIs(rows) {
     { icon:'📝', label:'Total Attempts',   value: total,       sub: 'all time'          },
     { icon:'👩‍🎓', label:'Students',          value: students,    sub: 'unique learners'   },
     { icon:'📊', label:'Class Average',    value: avg+'%',     sub: gradeFromPct(avg)+' avg' },
-    { icon:'✅', label:'Pass Rate',         value: passRate+'%',sub: '≥70% threshold'    },
+    { icon:'✅', label:'Pass Rate',         value: passRate+'%',sub: `≥${ACNHS_GRADES.PASS}% threshold`    },
     { icon:'🏆', label:'Top Score',        value: best+'%',    sub: 'class best'         },
   ];
 
@@ -667,7 +664,7 @@ function renderKPIs(rows) {
 
 // ── Charts ────────────────────────────────────────────────────────────────
 function renderCharts(rows) {
-  const passCount = rows.filter(r=>r.score_percent>=70).length;
+  const passCount = rows.filter(r=>r.score_percent >= ACNHS_GRADES.PASS).length;
   const failCount = rows.length - passCount;
 
   // Donut
@@ -694,19 +691,19 @@ function renderCharts(rows) {
   ].join('');
 
   // Grade distribution
-  const gradeCounts = {A:0,B:0,C:0,D:0,F:0};
-  rows.forEach(r => gradeCounts[r.letter_grade || gradeFromPct(r.score_percent)]++);
+  const gradeCounts = {A:0,B:0,C:0,F:0};
+  rows.forEach(r => gradeCounts[ACNHS_GRADES.letterOf(r)]++);
   if (_barChart) _barChart.destroy();
   const bCtx = document.getElementById('gradeBarCanvas').getContext('2d');
   _barChart = new Chart(bCtx, {
     type: 'bar',
     data: {
-      labels: ['A','B','C','D','F'],
+      labels: ['A','B','C','F'],
       datasets: [{
         label: 'Students',
-        data: [gradeCounts.A, gradeCounts.B, gradeCounts.C, gradeCounts.D, gradeCounts.F],
-        backgroundColor: ['rgba(16,185,129,0.6)','rgba(56,189,248,0.55)','rgba(245,158,11,0.55)','rgba(251,146,60,0.55)','rgba(239,68,68,0.5)'],
-        borderColor: ['#10b981','#38bdf8','#f59e0b','#fb923c','#ef4444'],
+        data: [gradeCounts.A, gradeCounts.B, gradeCounts.C, gradeCounts.F],
+        backgroundColor: ['rgba(16,185,129,0.6)','rgba(56,189,248,0.55)','rgba(245,158,11,0.55)','rgba(239,68,68,0.5)'],
+        borderColor: ['#10b981','#38bdf8','#f59e0b','#ef4444'],
         borderWidth: 1.5, borderRadius: 6,
       }]
     },
@@ -800,10 +797,10 @@ function applyFilters() {
       if (!hay.includes(q)) return false;
     }
     if (grade) {
-      if ((r.letter_grade || gradeFromPct(r.score_percent)) !== grade) return false;
+      if (ACNHS_GRADES.letterOf(r) !== grade) return false;
     }
-    if (status === 'pass' && r.score_percent < 70) return false;
-    if (status === 'fail' && r.score_percent >= 70) return false;
+    if (status === 'pass' && r.score_percent < ACNHS_GRADES.PASS) return false;
+    if (status === 'fail' && r.score_percent >= ACNHS_GRADES.PASS) return false;
     return true;
   });
 
@@ -823,8 +820,9 @@ function sortBy(col) {
 function sortAndRender() {
   const col = _sortCol;
   const dir = _sortDir === 'asc' ? 1 : -1;
+  const value = r => col === 'letter_grade' ? ACNHS_GRADES.letterOf(r) : r[col] ?? '';
   _filtered.sort((a,b) => {
-    let va = a[col] ?? '', vb = b[col] ?? '';
+    let va = value(a), vb = value(b);
     if (typeof va === 'string') va = va.toLowerCase();
     if (typeof vb === 'string') vb = vb.toLowerCase();
     return va < vb ? -dir : va > vb ? dir : 0;
@@ -841,9 +839,9 @@ function renderTable(rows) {
   empty.style.display='none';
 
   tbody.innerHTML = rows.map((r, i) => {
-    const letter   = r.letter_grade || gradeFromPct(r.score_percent);
-    const passed   = r.score_percent >= 70;
-    const barColor = r.score_percent >= 70 ? '#10b981' : r.score_percent >= 60 ? '#f59e0b' : '#ef4444';
+    const letter   = ACNHS_GRADES.letterOf(r);
+    const passed   = r.score_percent >= ACNHS_GRADES.PASS;
+    const barColor = r.score_percent >= ACNHS_GRADES.PASS ? '#10b981' : r.score_percent >= 60 ? '#f59e0b' : '#ef4444';
     const name     = escHtml(r.student_name || r.owner_id || '—');
     const email    = escHtml(r.student_email || '');
     return `
@@ -897,8 +895,8 @@ async function openDrawer(ownerId, name, email) {
       return;
     }
 
-    const avg    = Math.round(rows.reduce((s,r)=>s+r.score_percent,0)/rows.length);
-    const pass   = rows.filter(r=>r.score_percent>=70).length;
+    const avg    = ACNHS_GRADES.average(rows.map(r => r.score_percent));
+    const pass   = rows.filter(r=>r.score_percent >= ACNHS_GRADES.PASS).length;
     const letter = gradeFromPct(avg);
 
     document.getElementById('drawerBody').innerHTML = `
@@ -913,8 +911,8 @@ async function openDrawer(ownerId, name, email) {
       </div>
       <!-- History list -->
       ${rows.map((r,i) => {
-        const gl = r.letter_grade || gradeFromPct(r.score_percent);
-        const ok = r.score_percent >= 70;
+        const gl = ACNHS_GRADES.letterOf(r);
+        const ok = r.score_percent >= ACNHS_GRADES.PASS;
         return `
         <div style="padding:12px 0;border-bottom:1px solid rgba(255,255,255,0.05)">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
@@ -997,8 +995,8 @@ function exportCSV() {
   const rows = _filtered.map(r => [
     r.student_name||'', r.student_email||'', r.owner_id||'',
     r.test_title||'', r.topics||'',
-    r.score_percent, r.letter_grade||gradeFromPct(r.score_percent),
-    r.score_percent>=70?'Pass':'Fail',
+    r.score_percent, ACNHS_GRADES.letterOf(r),
+    r.score_percent >= ACNHS_GRADES.PASS?'Pass':'Fail',
     r.correct_count||'', r.total_questions||'',
     r.taken_at ? new Date(r.taken_at).toLocaleDateString() : ''
   ].map(v => '"' + String(v).replace(/"/g,'""') + '"').join(','));

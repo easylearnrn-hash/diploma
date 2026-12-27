@@ -72,6 +72,7 @@ QUICK START GUIDE:
 <!-- Supabase Client -->
 <script src="js/supabase.min.js"></script>
 <script src="js/supabase-config.js"></script>
+<script src="js/grade-scale.js"></script>
 <script src="js/hub-access.js"></script>
 <script src="js/acnhs-logo-base64.js"></script>
 
@@ -4580,7 +4581,7 @@ const TEST_CONFIG = {
   shuffleOptions: true,   // Default: enabled (can be toggled via Mix Q/A checkbox)
   showBackButton: true,
   allowReview: true,
-  passingScorePercent: 70,
+  passingScorePercent: ACNHS_GRADES.PASS,
   testId: null, // Will be loaded from Supabase or URL parameter
   categoryFilter: null, // Optional: filter questions by category
   selectedTopicIds: [],   // Topic UUIDs chosen by the user
@@ -4694,7 +4695,7 @@ async function loadTestConfiguration(testId) {
     TEST_CONFIG.shuffleOptions = config.shuffle_options;
     TEST_CONFIG.showBackButton = config.show_back_button;
     TEST_CONFIG.allowReview = config.allow_review;
-    TEST_CONFIG.passingScorePercent = config.passing_score_percent;
+    TEST_CONFIG.passingScorePercent = Math.max(ACNHS_GRADES.PASS, config.passing_score_percent || 0);
     TEST_CONFIG.testId = testId;
     
     testState.testConfig = config;
@@ -8249,10 +8250,7 @@ async function submitColdCallGrades() {
       if (total === 0) continue;
 
       const percentage = Math.round((correct / total) * 100);
-      let letterGrade = 'F';
-      if (percentage >= 90) letterGrade = 'A';
-      else if (percentage >= 80) letterGrade = 'B';
-      else if (percentage >= 70) letterGrade = 'C';
+      const letterGrade = ACNHS_GRADES.letter(percentage);
 
       // Insert record — owner_id is the student's own ID, not the teacher's
       gradePayloads.push({
@@ -9155,7 +9153,7 @@ function coldCallShowStats() {
       table.innerHTML = entries.map((e, idx) => {
         const total = e.correct + e.wrong;
         const pct = total > 0 ? Math.round(e.correct / total * 100) : 0;
-        const barColor = pct >= 70 ? '#34d399' : pct >= 40 ? '#f59e0b' : '#f87171';
+        const barColor = pct >= ACNHS_GRADES.PASS ? '#34d399' : pct >= 40 ? '#f59e0b' : '#f87171';
         return `
           <div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.05)">
             <div style="width:22px;text-align:center;font-size:11px;font-weight:700;color:#475569">${idx + 1}</div>
@@ -9207,16 +9205,10 @@ function coldCallStartNewSession() {
 // ═══════════════════════════════════════════════════════════════
 
 // ─── Grade scale ─────────────────────────────────────────────
-function gradeFromPercent(pct) {
-  if (pct >= 90) return 'A';
-  if (pct >= 80) return 'B';
-  if (pct >= 70) return 'C';
-  if (pct >= 60) return 'D';
-  return 'F';
-}
+const gradeFromPercent = ACNHS_GRADES.letter;
 
 function gradeColor(letter) {
-  return { A: '#34d399', B: '#38bdf8', C: '#fbbf24', D: '#fb923c', F: '#f87171' }[letter] || '#94a3b8';
+  return { A: '#34d399', B: '#38bdf8', C: '#fbbf24', F: '#f87171' }[letter] || '#94a3b8';
 }
 
 // ─── Build the test title from available config ───────────────
@@ -9328,7 +9320,7 @@ function renderGradesCard(history, currentPercent) {
   }
 
   // Cumulative average of ALL recorded percentages
-  const avg = Math.round(history.reduce((s, r) => s + r.score_percent, 0) / history.length);
+  const avg = ACNHS_GRADES.average(history.map(r => r.score_percent));
   const avgLetter = gradeFromPercent(avg);
 
   // Format date helper
@@ -9364,7 +9356,7 @@ function renderGradesCard(history, currentPercent) {
 
   history.forEach((row, idx) => {
     const isCurrent = (idx === 0); // newest = just submitted
-    const gl = row.letter_grade;
+    const gl = ACNHS_GRADES.letterOf(row);
     html += `
       <tr class="${isCurrent ? 'current-attempt' : ''}">
         <td style="color:#475569;font-size:11px">${history.length - idx}</td>
@@ -9522,7 +9514,7 @@ function renderGradeModalTable(rows) {
 
   let html = '';
   sortedStudents.forEach(student => {
-    const avg = Math.round(student.rows.reduce((s, r) => s + r.score_percent, 0) / student.rows.length);
+    const avg = ACNHS_GRADES.average(student.rows.map(r => r.score_percent));
     const avgL = gradeFromPercent(avg);
     const isAnon = student.name === 'Anonymous Student' || student.name === 'Unknown Student';
     const latestDate = new Date(student.rows[0].taken_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -9533,8 +9525,8 @@ function renderGradeModalTable(rows) {
     // Per-attempt score chips (newest first, cap at 6 visible)
     const chipRows = [...student.rows].slice(0, 6);
     const chipsHtml = chipRows.map(r => {
-      const gl = r.letter_grade || gradeFromPercent(r.score_percent);
-      const passed = r.score_percent >= 70;
+      const gl = ACNHS_GRADES.letterOf(r);
+      const passed = r.score_percent >= ACNHS_GRADES.PASS;
       const dateStr = new Date(r.taken_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       return `<span class="gh-attempt-chip ${passed ? 'pass' : 'fail'}" title="${escapeHtml(r.test_title || '')} · ${dateStr}">${r.score_percent}% <span class="gh-attempt-grade">${gl}</span></span>`;
     }).join('');
@@ -9566,7 +9558,7 @@ function showGradeDetail(studentKey) {
   const student = byStudent[studentKey];
   if (!student) return;
 
-  const avg = Math.round(student.rows.reduce((s, r) => s + r.score_percent, 0) / student.rows.length);
+  const avg = ACNHS_GRADES.average(student.rows.map(r => r.score_percent));
   const avgL = gradeFromPercent(avg);
   const best = Math.max(...student.rows.map(r => r.score_percent));
   const bestL = gradeFromPercent(best);
@@ -9576,7 +9568,7 @@ function showGradeDetail(studentKey) {
 
   let rowsHtml = '';
   student.rows.forEach(row => {
-    const gl = row.letter_grade || gradeFromPercent(row.score_percent);
+    const gl = ACNHS_GRADES.letterOf(row);
     rowsHtml += `
       <tr>
         <td>

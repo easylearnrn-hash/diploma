@@ -131,10 +131,9 @@
   function thumb(title, hue) {
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">' +
       '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0c2444"/><stop offset="1" stop-color="#04111f"/></linearGradient></defs>' +
-      '<rect width="640" height="360" fill="url(#g)"/><circle cx="320" cy="150" r="46" fill="none" stroke="' + hue + '" stroke-width="4"/>' +
-      '<path d="M306 128l34 22-34 22z" fill="' + hue + '"/>' +
-      '<text x="320" y="262" text-anchor="middle" font-family="Georgia,serif" font-size="24" font-weight="700" fill="#f0e3bc">' + title.replace(/&/g, '&amp;') + '</text>' +
-      '<text x="320" y="296" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="#8a8070">ACNHS Sample Lecture</text></svg>';
+      '<rect width="640" height="360" fill="url(#g)"/><rect x="290" y="290" width="60" height="3" fill="' + hue + '"/>' +
+      '<text x="320" y="72" text-anchor="middle" font-family="Georgia,serif" font-size="24" font-weight="700" fill="#f0e3bc">' + title.replace(/&/g, '&amp;') + '</text>' +
+      '<text x="320" y="320" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="#8a8070">ACNHS Sample Lecture</text></svg>';
     return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
   }
   function video(n, title, desc, cat, dur, daysAgo, hue) {
@@ -160,7 +159,7 @@
 
   // ── Hub grades: practice-test history and end-of-semester calculator results ──
   function testRow(n, title, topics, pct, correct, total, daysAgo) {
-    var letter = pct >= 90 ? 'A' : pct >= 80 ? 'B' : pct >= 70 ? 'C' : pct >= 60 ? 'D' : 'F';
+    var letter = pct >= 90 ? 'A' : pct >= 80 ? 'B' : pct >= 75 ? 'C' : 'F';
     return { id: uid('11', n), owner_id: A.email, test_title: title, topics: topics, score_percent: pct, letter_grade: letter,
       correct_count: correct, total_questions: total, taken_at: ts(addDays(NOW, -daysAgo)) };
   }
@@ -298,7 +297,7 @@
   });
   T.test_subjects = subjects; T.test_topics = topics; T.test_questions = questions;
   T.test_configs = [{ id: TEST_ID, title: 'ACNHS Practice Test (Sample)', is_active: true, duration_minutes: 45, shuffle_questions: true,
-    shuffle_options: false, show_back_button: true, allow_review: true, passing_score_percent: 70, question_count: 10 }];
+    shuffle_options: false, show_back_button: true, allow_review: true, passing_score_percent: 75, question_count: 10 }];
   T.test_attempts = []; T.saved_test_sessions = []; T.teacher_sessions = [];
   D.rpc.get_topic_question_counts = function () {
     var counts = {};
