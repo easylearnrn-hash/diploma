@@ -1,6 +1,6 @@
 // Learning, finance, alert and video-call tables through the admin-data gateway (phase 2D, DATA-LOCKDOWN-SETUP.md).
 //
-// Admins reach every table below unchanged (handler.ts). Students, teachers and the read-only viewer get the access listed in RULES:
+// Admins reach every table below unchanged (handler.ts), except invoices: only the owner account (owner-access.ts). Students, teachers and the read-only viewer get the access listed in RULES:
 //   read  'own'  rows whose owner column holds one of the person's own identifiers (gateway adds <owner>=in.(...))
 //         'all'  every row (staff views such as cold-call results)
 //   write methods allowed (POST = insert/upsert, PATCH, DELETE). With own (the default) inserted rows must name the person themselves,
@@ -27,8 +27,8 @@ interface Rule { owner?: string; uuid?: boolean; student?: Access; teacher?: Acc
 const OFFICE_FIELDS = ['status', 'reviewed_at', 'reviewed_by', 'admin_notes']
 
 export const RULES: Record<string, Rule> = {
-  // finance: a student sees their invoices and attaches receipts; payments are recorded by create-payment-intent after Stripe confirms them
-  invoices: { owner: 'student_id', student: { read: 'own', write: ['PATCH'], columns: ['payment_receipts', 'receipts_last_uploaded_at', 'receipts_viewed_at'] }, viewer: 'read' },
+  // finance: a student sees their own invoices (nobody else's; the test viewer none) and attaches receipts; payments are recorded by create-payment-intent after Stripe confirms them
+  invoices: { owner: 'student_id', student: { read: 'own', write: ['PATCH'], columns: ['payment_receipts', 'receipts_last_uploaded_at', 'receipts_viewed_at'] } },
   profile_update_requests: {
     owner: 'student_id',
     student: { read: 'own', write: ['POST'], columns: ['student_id', 'student_email', 'description', 'update_type', 'urgency', 'reason', 'form_data', 'supporting_documents_files', 'submitted_at', 'created_at', 'updated_at', 'status'], values: { status: ['pending', 'submitted'] } },

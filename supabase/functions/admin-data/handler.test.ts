@@ -6,6 +6,7 @@ import { handleAdminData } from './handler.ts'
 import { clearGradeCaches } from './grade-access.ts'
 import { clearStorageCache } from './storage-access.ts'
 import { clearAppCache } from './app-access.ts'
+import { FINANCE_OWNER_ID as OWNER, FINANCE_TABLES } from './owner-access.ts'
 
 const SECRET = 'test-secret-test-secret-test-secret-0123456789'
 const BASE = 'https://db.example'
@@ -33,7 +34,7 @@ function db(path: string, q: URLSearchParams): unknown[] | undefined {
   const custom = lookupRows(path, q)
   if (custom) return custom
   const id = (q.get('id') || '').replace(/^eq\./, '')
-  if (path === 'admin_users') return id === ADMIN ? [{ id }] : []
+  if (path === 'admin_users') return id === ADMIN || id === OWNER ? [{ id }] : []
   if (path === 'teachers') {
     const all: Record<string, unknown> = {
       [T1]: { id: T1, full_name: 'Արմեն Teacher', email: 't1@acnhs.am', active: true },
@@ -82,9 +83,9 @@ const fetchFn: typeof fetch = async (input, init) => {
 
 const deps = { env: (n: string) => ({ ADMIN_TOKEN_SECRET: SECRET, SUPABASE_URL: BASE, SUPABASE_SERVICE_ROLE_KEY: 'service' } as Record<string, string>)[n], fetchFn, now: () => Date.now() }
 
-async function send(table: string, opts: { method?: string; query?: string; body?: unknown; teacher?: string; student?: string; viewer?: string; admin?: boolean; headers?: Record<string, string> } = {}) {
+async function send(table: string, opts: { method?: string; query?: string; body?: unknown; teacher?: string; student?: string; viewer?: string; admin?: boolean | { id: string; email?: string; role?: string }; headers?: Record<string, string> } = {}) {
   const headers = new Headers({ origin: 'https://www.acnhs.am', accept: 'application/json', ...(opts.headers || {}) })
-  if (opts.admin) headers.set('x-admin-token', await signAdminToken(SECRET, { id: ADMIN, email: 'admin@acnhs.am', role: 'admin' }))
+  if (opts.admin) headers.set('x-admin-token', await signAdminToken(SECRET, { id: ADMIN, email: 'admin@acnhs.am', role: 'admin', ...(typeof opts.admin === 'object' ? opts.admin : {}) }))
   if (opts.teacher) headers.set('x-portal-token', await signPortalToken(SECRET, { id: opts.teacher, role: 'teacher' }))
   if (opts.student) headers.set('x-portal-token', await signPortalToken(SECRET, { id: opts.student, role: 'student' }))
   if (opts.viewer) headers.set('x-portal-token', await signPortalToken(SECRET, { id: opts.viewer, role: 'viewer' }))
@@ -446,7 +447,7 @@ Deno.test('learning/finance tables: own rows for students, staff views for teach
   assertEquals((await send('profile_update_requests', { student: APP1, method: 'POST', body: { student_id: 'ACNHS-1000001', status: 'approved' } })).res.status, 403)
   assertEquals((await send('profile_update_requests', { student: APP1, method: 'POST', body: { student_id: 'ACNHS-1000001', status: 'pending', description: 'x' } })).res.status, 200)
   // viewer reads, never writes; nobody without a session
-  assertEquals((await send('invoices', { viewer: APP1 })).res.status, 200)
+  assertEquals((await send('module_progress', { viewer: APP1 })).upstream.length, 1)
   assertEquals((await send('module_progress', { viewer: APP1, method: 'POST', body: { student_id: S1 } })).res.status, 403)
   assertEquals((await send('published_notes')).res.status, 401)
   // a uuid owner column is only compared with uuid-shaped ids (the student code would break the query)
@@ -500,4 +501,75 @@ Deno.test('inserts as supabase-js sends them (?columns=) work; a listed column m
   lookupRows = (path) => path === 'applications' ? [{ control_number: 'ACN-2026-1', questionnaire_invited_at: '2026-02-08T10:00:00Z' }] : undefined
   const q = await send('enrollment_questionnaires', { headers: { 'x-portal-token': await signPortalToken(SECRET, { id: APP1, role: 'applicant' }) }, method: 'POST', query: 'columns=%22application_id%22%2C%22questionnaire_data%22', body: [{ application_id: APP1, questionnaire_data: {} }] })
   assertEquals(q.res.status, 200)
+})
+
+Deno.test('payments and invoices: of all administrators only the owner account, whatever the token or the request claims', async () => {
+  clearGradeCaches(); clearAppCache()
+  const refused = async (what: string, table: string, opts: Parameters<typeof send>[1]) => {
+    const r = await send(table, opts)
+    assertEquals([what, r.res.status, r.json?.code], [what, 403, 'owner_only'])
+    assert(!r.upstream.some((c) => c.url.pathname.endsWith('/' + table)), what)
+  }
+  for (const table of FINANCE_TABLES) {
+    for (const method of ['GET', 'POST', 'PATCH', 'PUT', 'DELETE']) {
+      const body = method === 'GET' ? undefined : { id: 'x' }
+      await refused(`${method} ${table}`, table, { admin: true, method, query: 'id=eq.x', body })
+      // a super admin, and an account that carries the owner's address and role in its token
+      await refused(`${method} ${table} as super admin`, table, { admin: { id: ADMIN, email: 'hrachfilm@gmail.com', role: 'super_admin' }, method, query: 'id=eq.x', body })
+      const own = await send(table, { admin: { id: OWNER, email: 'hrachfilm@gmail.com' }, method, query: 'id=eq.x', body })
+      assertEquals([table, method, own.res.status, own.upstream.length], [table, method, 200, 1])
+    }
+    assertEquals((await send(table, { admin: true, method: 'HEAD' })).res.status, 403)
+    // nobody without a session, a forged or altered token, or a request that only says who it is
+    assertEquals((await send(table)).res.status, 401)
+    const forged = await signAdminToken('another-secret-another-secret-0123456789', { id: OWNER, email: 'hrachfilm@gmail.com', role: 'super_admin' })
+    const real = await signAdminToken(SECRET, { id: ADMIN, email: 'admin@acnhs.am', role: 'admin' })
+    const altered = btoa(JSON.stringify({ sub: OWNER, email: 'hrachfilm@gmail.com', role: 'super_admin', iat: 1, exp: 9999999999 })).replace(/=+$/, '') + '.' + real.split('.')[1]
+    const expired = await signAdminToken(SECRET, { id: OWNER, email: 'hrachfilm@gmail.com', role: 'super_admin' }, 60, Date.now() - 3_600_000)
+    for (const token of [forged, altered, expired, OWNER]) assertEquals((await send(table, { headers: { 'x-admin-token': token } })).res.status, 401)
+    for (const headers of [{ 'x-owner-id': OWNER, 'x-owner-role': 'super_admin' }, { authorization: 'Bearer service' }] as Record<string, string>[]) assertEquals((await send(table, { headers })).res.status, 401)
+    await refused(`${table} with owner headers`, table, { admin: true, headers: { 'x-owner-id': OWNER, 'x-owner-role': 'super_admin' } })
+    // teachers and the test viewer never receive a row
+    for (const who of [{ teacher: T1 }, { viewer: APP1 }]) {
+      const r = await send(table, who)
+      assert(!r.upstream.some((c) => c.url.pathname.endsWith('/' + table)), table)
+      assert(r.res.status === 401 || (r.res.status === 200 && r.json.length === 0), table)
+    }
+  }
+  // other tables stay as they were for administrators, but cannot be used to reach finance data
+  assertEquals((await send('students', { admin: true, query: 'select=*,application:applications(id)' })).res.status, 200)
+  for (const select of ['*,invoices(*)', '*,inv:invoices!inner(total)', '*, "invoices" (*)', 'id,applications(id,monthly_expenses(*))']) {
+    assertEquals((await send('students', { admin: true, query: 'select=' + encodeURIComponent(select) })).res.status, 403, select)
+  }
+})
+
+Deno.test('payments and invoices: the owner is looked up for every request, and no answer means no', async () => {
+  let lookups = 0
+  let rows: unknown[] = [{ id: OWNER }]
+  lookupRows = (path, q) => {
+    if (path !== 'admin_users' || !q.has('is_primary')) return undefined
+    lookups++
+    assertEquals([q.get('id'), q.get('status'), q.get('is_primary')], [`eq.${OWNER}`, 'eq.active', 'is.true'])
+    return rows
+  }
+  const owner = { admin: { id: OWNER } }
+  assertEquals((await send('invoices', owner)).res.status, 200)
+  assertEquals((await send('invoices', owner)).res.status, 200)
+  assertEquals(lookups, 4)   // one per request (this test database is read twice for every lookup)
+  rows = []   // switched off, or no longer the owner: closed at once, without waiting for the cached session check
+  assertEquals((await send('invoices', owner)).res.status, 403)
+  rows = [{ id: ADMIN }]
+  assertEquals((await send('invoices', owner)).res.status, 403)
+  const down = { ...deps, fetchFn: (async (input: string | URL | Request) => String(input).includes('is_primary') ? new Response('', { status: 500 }) : deps.fetchFn(input as string)) as typeof fetch }
+  const token = await signAdminToken(SECRET, { id: OWNER, email: 'hrachfilm@gmail.com', role: 'super_admin' })
+  assertEquals((await handleAdminData(new Request('https://fn.example/functions/v1/admin-data/invoices', { headers: { 'x-admin-token': token } }), down)).status, 503)
+  lookupRows = () => undefined
+})
+
+Deno.test('payments and invoices: a student still sees their own, also in a browser where an administrator was signed in', async () => {
+  clearGradeCaches(); clearAppCache()
+  const r = await send('invoices', { student: APP1, admin: true, query: 'select=*' })
+  assertEquals(r.res.status, 200)
+  assert(r.upstream[0].url.searchParams.get('student_id')!.startsWith('in.('))
+  assertEquals((await send('monthly_expenses', { student: APP1 })).res.status, 401)
 })

@@ -166,3 +166,16 @@ session (admin token, or a teacher/student portal token; `js/supabase-config.js`
 (`video_call_sessions.room_code`), and for students a lobby entry the host has admitted. The token's identity is one of the caller's
 own ids (the one the page uses), never someone else's.
 
+## Payments and invoices: the owner account only
+`invoices`, `invoice_drafts`, `invoice_templates` and `monthly_expenses` belong to one administrator, hrachfilm@gmail.com. Other administrators
+(super administrators included), teachers and the test viewer are refused; a student still reads their own invoices in the student portal.
+
+- **Server** (`admin-data/owner-access.ts`): the account id in the signed session must be the owner's id, and that account is looked up again for
+  every request (active and `is_primary`); no answer means no. E-mail, role and permissions are not looked at. Refusals: `403 owner_only`.
+- **Database** (`supabase/finance-owner-only.sql`): no rights and no policies for the public keys; a trigger keeps the owner's account row (id, address,
+  status, owner mark) from being changed or deleted and stops any other account from becoming the owner; a trigger copies a changed study program to
+  the student's invoices, because other administrators can no longer write there.
+- **Pages**: `js/owner-only.js` first in `<head>` keeps `admin-payments.html` and `invoice.html` hidden until the server has confirmed the account.
+  `acnhsIsFinanceOwner()` (supabase-config.js) leaves out the menu item, balances and invoice links for everybody else. This is tidiness, not protection.
+- **Tests**: `deno test --allow-net=jsr.io supabase/functions/admin-data` ("payments and invoices").
+- To hand the finances over: change the id in `owner-access.ts` and in the SQL file, and the address in the pages above.

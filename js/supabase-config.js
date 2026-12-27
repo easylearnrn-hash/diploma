@@ -303,6 +303,16 @@ function acnhsAdminToken() {
   } catch (_) { return ''; }
 }
 
+// Payments and invoices belong to one account. The server decides that by account id (supabase/functions/admin-data/owner-access.ts); pages
+// only use this to leave out what the server would refuse.
+function acnhsIsFinanceOwner() {
+  try {
+    const store = sessionStorage.getItem('isLoggedIn') || sessionStorage.getItem('isAdmin') ? sessionStorage : localStorage;
+    return store.getItem('isAdmin') === 'true' && (store.getItem('userEmail') || '').trim().toLowerCase() === 'hrachfilm@gmail.com';
+  } catch (_) { return false; }
+}
+if (typeof window !== 'undefined') window.acnhsIsFinanceOwner = acnhsIsFinanceOwner;
+
 // Storage calls made with supabase-js: signing a private file or removing files goes through the gateway; uploads go straight to Storage
 async function acnhsStorageFetch(rest, input, init) {
   const method = String((init && init.method) || (typeof input !== 'string' && input && input.method) || 'GET').toUpperCase();

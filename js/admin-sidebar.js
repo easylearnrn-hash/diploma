@@ -108,7 +108,7 @@
       ] },
       { title: 'Admissions', items: [
         { href: 'admin-applications.html', icon: 'clipboard', text: 'Applications', permission: 'view_applications' },
-        { href: 'admin-payments.html', icon: 'card', text: 'Payments', permission: 'view_applications' }
+        { href: 'admin-payments.html', icon: 'card', text: 'Payments', permission: null, allowedEmails: ['hrachfilm@gmail.com'] }   // refused to everybody else by the server (js/owner-only.js)
       ] },
       { title: 'Students', items: [
         { href: 'admin-students.html', icon: 'graduation', text: 'Students', permission: 'view_applications' },

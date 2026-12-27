@@ -19,6 +19,7 @@ import { IDENTITY_TABLES, identityAccess, READ_ONLY_VIEWS } from './identity-acc
 import { OWNED_TABLES, type OwnedRole, ownedAccess } from './owned-access.ts'
 import { storageAccess } from './storage-access.ts'
 import { APP_TABLES, type AppRole, appAccess } from './app-access.ts'
+import { embedsFinance, FINANCE_TABLES, isFinanceOwner } from './owner-access.ts'
 
 export type Env = (name: string) => string | undefined
 
@@ -96,6 +97,7 @@ export const ADMIN_WRITE_TABLES = new Set(['courses', 'course_enrollments', 'stu
 // applications / students (IDENTITY_TABLES in identity-access.ts): admins everything, students their own record, viewer read, teachers their rosters
 // enrollment_questionnaires / student_form_submissions (OWNED_TABLES in owned-access.ts): admins everything, students/applicants their own
 // Learning, finance, alert and video-call tables (APP_TABLES in app-access.ts): admins everything, others per RULES
+// Finance tables (FINANCE_TABLES in owner-access.ts): of the admins only the owner account
 // Portal token roles: student, teacher, viewer, and applicant (a 2-hour session for one application, from portal-auth applicant-open)
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024
@@ -259,13 +261,20 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
   let role: 'admin' | 'student' | 'viewer' | 'teacher' | 'applicant' | null = null
   let subject = ''
   let adminEmail = ''
+  let ownerOnly = false
   const adminToken = req.headers.get('x-admin-token')
   if (adminToken) {
     const claims = await verifyAdminToken(secret, adminToken, now)
     if (claims && UUID_RE.test(claims.sub)) {
       const active = await isActiveAdmin(claims.sub, deps, now)
       if (active === null) return fail(503, 'auth_unavailable', 'Could not verify the admin session', cors)
-      if (active) { role = 'admin'; subject = claims.sub; adminEmail = String(claims.email || '') }
+      if (active) {
+        // Payments and invoices: one administrator only, checked again for every request (owner-access.ts)
+        const owner = FINANCE_TABLES.has(table) || embedsFinance(u.searchParams) ? await isFinanceOwner(claims.sub, deps) : true
+        if (owner === null) return fail(503, 'auth_unavailable', 'Could not verify the admin session', cors)
+        if (owner) { role = 'admin'; subject = claims.sub; adminEmail = String(claims.email || '') }
+        else { ownerOnly = true; console.warn(`Refused: admin ${claims.sub} asked for ${req.method} ${table}`) }
+      }
     }
   }
   if (!role && (PORTAL_TABLES.has(table) || GRADE_TABLES.has(table) || IDENTITY_TABLES.has(table) || OWNED_TABLES.has(table) || APP_TABLES.has(table) || logWrite || storagePath !== null)) {
@@ -274,7 +283,7 @@ export async function handleAdminData(req: Request, deps: Deps): Promise<Respons
       : GRADE_TABLES.has(table) || APP_TABLES.has(table) ? ['student', 'viewer', 'teacher'] : ['student', 'viewer']
     if (p && UUID_RE.test(p.sub) && roles.includes(p.role)) { role = p.role as 'student' | 'viewer' | 'teacher' | 'applicant'; subject = p.sub }
   }
-  if (!role) return fail(401, 'unauthorized', 'Session required', cors)
+  if (!role) return ownerOnly ? fail(403, 'owner_only', 'Only the owner account can open payments and invoices', cors) : fail(401, 'unauthorized', 'Session required', cors)
 
   const declared = Number(req.headers.get('content-length') || 0)
   if (declared > MAX_BODY_BYTES) return fail(413, 'too_large', 'Request too large', cors)

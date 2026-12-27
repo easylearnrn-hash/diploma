@@ -6457,18 +6457,14 @@
       }
     }
 
-    // A new program or term also goes to the student record and its invoices
+    // A new program or term also goes to the student record (and from there to the invoices: supabase/finance-owner-only.sql)
     async function updateLinkedStudent(supabase, applicationId, { program, start_term }) {
       try {
-        const { data: student, error } = await supabase.from('students').select('id, student_id').eq('application_id', applicationId).maybeSingle();
+        const { data: student, error } = await supabase.from('students').select('id').eq('application_id', applicationId).maybeSingle();
         if (error) throw error;
         if (!student) return;
         const { error: studentError } = await supabase.from('students').update({ ...(program && { program }), ...(start_term && { start_term }) }).eq('id', student.id);
         if (studentError) throw studentError;
-        if (program && student.student_id) {
-          const { error: invoiceError } = await supabase.from('invoices').update({ program }).eq('student_id', student.student_id);
-          if (invoiceError) throw invoiceError;
-        }
       } catch (error) {
         console.error('Linked student not updated:', error);
         showNotification('Student record not updated', 'The application was saved, but the linked student record still has the old program or term.', 'error');

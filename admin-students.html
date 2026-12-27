@@ -114,6 +114,7 @@
     .actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .window-body { flex: 1; overflow-y: auto; padding: 22px 28px 32px; scrollbar-width: thin; scrollbar-color: rgba(157,176,207,0.3) transparent; }
     .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .facts:not(:has(> :nth-child(4))) { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
     .fact { padding: 14px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
     .fact span { display: block; font-size: 14px; color: var(--muted); }
     .fact strong { display: block; margin-top: 2px; font-size: 21px; font-weight: 700; color: #fff; }
@@ -261,7 +262,7 @@
       <header class="head">
         <div>
           <h1>Students</h1>
-          <p>Every enrolled student, with grades, attendance, payments and records in one place.</p>
+          <p>Every enrolled student, with grades, attendance<span data-payments>, payments</span> and records in one place.</p>
         </div>
         <div class="refresh">
           <span id="updated"></span>
@@ -283,13 +284,13 @@
             <option value="name">Name A–Z</option>
             <option value="newest">Newest first</option>
             <option value="attendance">Lowest attendance</option>
-            <option value="balance">Highest balance</option>
+            <option value="balance" data-payments>Highest balance</option>
             <option value="gpa">Highest GPA</option>
           </select>
         </div>
         <div class="result"><span id="result" role="status"></span><button type="button" class="link" id="clear" hidden>Clear filters</button></div>
         <div class="scroll"><table class="list" id="list" hidden>
-          <thead><tr><th scope="col">Student</th><th scope="col" class="is-extra">Contact</th><th scope="col">Program</th><th scope="col">GPA</th><th scope="col">Attendance</th><th scope="col">Balance</th><th scope="col">Final exam</th><th scope="col">Status</th></tr></thead>
+          <thead><tr><th scope="col">Student</th><th scope="col" class="is-extra">Contact</th><th scope="col">Program</th><th scope="col">GPA</th><th scope="col">Attendance</th><th scope="col" data-payments>Balance</th><th scope="col">Final exam</th><th scope="col">Status</th></tr></thead>
           <tbody></tbody>
         </table></div>
         <div id="state"></div>
@@ -378,6 +379,8 @@
     'use strict';
 
     const $ = id => document.getElementById(id);
+    const SEES_PAYMENTS = Boolean(window.acnhsIsFinanceOwner?.());   // the server refuses invoices to every other account
+    if (!SEES_PAYMENTS) document.querySelectorAll('[data-payments]').forEach(element => element.remove());
     const REQUIRED_ATTENDANCE = 90;   // the same limit as AT_REQUIRED in admin-hub.html
     const PROGRAMS = { 'Associate Degree in Nursing (ADN)': 'ADN', 'Bachelor of Science in Nursing (BSN)': 'BSN', 'RN Bridge Program': 'RN Bridge' };
     const STATUSES = { active: ['Active', 'good'], inactive: ['On leave', 'wait'], graduated: ['Graduated', 'gold'], withdrawn: ['Withdrawn', 'bad'] };
@@ -465,7 +468,7 @@
           source('Grades', readAll('student_grades', 'id, student_id, course_code, course_name, credits, grade, letter_grade, grade_points, term')),
           source('Transfer credits', readAll('transfer_credits', 'id, student_id, institution_name, course_code, course_name, credits, grade, letter_grade, grade_points, status')),
           source('Attendance', readAll('attendance_records', 'id, student_id, course_code, session_date, status')),
-          source('Invoices', readAll('invoices', 'id, student_id, invoice_number, invoice_date, due_date, items, notes, total, status, payment_receipts, receipts_viewed_at, receipts_last_uploaded_at')),
+          !SEES_PAYMENTS ? [] : source('Invoices', readAll('invoices', 'id, student_id, invoice_number, invoice_date, due_date, items, notes, total, status, payment_receipts, receipts_viewed_at, receipts_last_uploaded_at')),
           source('Questionnaires', readAll('enrollment_questionnaires', 'id, application_id, created_at')),
           source('Certificates', readAll('certificates', 'id, student_id, cert_number, exam_title, issue_date, status')),
           source('Student Services requests', readAll('student_form_submissions', 'id, student_id, reference_number, form_title, status, submitted_at')),
@@ -608,8 +611,8 @@
     const QUICK = [
       ['', 'All students', 'gold', real],
       ['attendance', `Attendance below ${REQUIRED_ATTENDANCE}%`, 'bad', entry => real(entry) && entry.attendance.rate !== null && entry.attendance.rate < REQUIRED_ATTENDANCE],
-      ['balance', 'With a balance', 'wait', entry => real(entry) && entry.finance.left > 0],
-      ['receipts', 'New receipts', 'info', entry => real(entry) && entry.finance.hasNew],
+      ...!SEES_PAYMENTS ? [] : [['balance', 'With a balance', 'wait', entry => real(entry) && entry.finance.left > 0],
+      ['receipts', 'New receipts', 'info', entry => real(entry) && entry.finance.hasNew]],
       ['exam', 'Exam result missing', 'wait', entry => real(entry) && entry.exam.isMissing],
       ['requests', 'Open requests', 'info', entry => real(entry) && entry.requests.some(isWaiting)],
       ['test', 'Test accounts', 'none', entry => entry.isTest]
@@ -676,7 +679,7 @@
         <td data-label="Program">${esc(PROGRAMS[entry.program] || entry.program || '–')}<small>${esc([entry.term, entry.group].filter(Boolean).join(' · '))}</small></td>
         <td class="number" data-label="GPA">${academics.gpa === null ? missing('Grades', 'No grades') : `<strong>${academics.gpa.toFixed(2)}</strong><small>${plural(academics.credits, 'credit')}</small>`}</td>
         <td class="number" data-label="Attendance">${attendance.rate === null ? missing('Attendance', 'No records') : `<span class="tone" data-tone="${rateTone(attendance.rate)}">${attendance.rate}%</span><small>${attendance.absent ? plural(attendance.absent, 'absence') : 'No absences'}</small>`}</td>
-        <td class="number" data-label="Balance">${!finance.invoices.length ? missing('Invoices', 'No invoice') : finance.left > 0 ? `<span class="tone" data-tone="wait">${money(finance.left)}</span><small>of ${money(finance.total)}${finance.hasNew ? ' · new receipt' : ''}</small>` : `<span class="tone" data-tone="good">Paid</span><small>${money(finance.total)}</small>`}</td>
+        ${SEES_PAYMENTS ? `<td class="number" data-label="Balance">${!finance.invoices.length ? missing('Invoices', 'No invoice') : finance.left > 0 ? `<span class="tone" data-tone="wait">${money(finance.left)}</span><small>of ${money(finance.total)}${finance.hasNew ? ' · new receipt' : ''}</small>` : `<span class="tone" data-tone="good">Paid</span><small>${money(finance.total)}</small>`}</td>` : ''}
         <td class="number" data-label="Final exam"><span class="${exam.tone ? 'tone' : 'none'}" data-tone="${exam.tone}">${exam.label}</span>${exam.date ? `<small>${esc(showDate(exam.date))}</small>` : ''}</td>
         <td data-label="Status">${badge(statusOf(entry.status))}</td>
       </tr>`;
@@ -723,7 +726,7 @@
       const facts = [
         academics.gpa === null ? fact('GPA', '–', failed.includes('Grades') ? 'Not available' : 'No grades recorded') : fact('GPA', academics.gpa.toFixed(2), `${plural(academics.credits, 'credit')} earned`),
         attendance.rate === null ? fact('Attendance', '–', failed.includes('Attendance') ? 'Not available' : 'No records') : fact('Attendance', `${attendance.rate}%`, `${attendance.attended} of ${attendance.counted} classes; ${REQUIRED_ATTENDANCE}% required`, rateTone(attendance.rate)),
-        !finance.invoices.length ? fact('Balance', '–', failed.includes('Invoices') ? 'Not available' : 'No invoice') : fact('Balance', finance.left > 0 ? money(finance.left) : 'Paid', `${money(finance.paid)} of ${money(finance.total)} paid`, finance.left > 0 ? 'wait' : 'good'),
+        !SEES_PAYMENTS ? '' : !finance.invoices.length ? fact('Balance', '–', failed.includes('Invoices') ? 'Not available' : 'No invoice') : fact('Balance', finance.left > 0 ? money(finance.left) : 'Paid', `${money(finance.paid)} of ${money(finance.total)} paid`, finance.left > 0 ? 'wait' : 'good'),
         fact('Final exam', exam.label, exam.date ? esc(showDate(exam.date)) : 'No date set', exam.tone)
       ];
 
@@ -771,7 +774,7 @@
 
       $('studentBody').innerHTML = `<div class="facts">${facts.join('')}</div><div class="cards">
         <div class="column">${card('user', 'Contact', contact)}${card('school', 'Courses and grades', studies, tab('grades', 'Open grades'))}${card('award', 'Final examination', examCard, tab('overview', 'Set date or result'))}${card('doc', 'Records', records, tab('documents', 'Documents'))}</div>
-        <div class="column">${card('id', 'Record numbers', numbers)}${card('calendar', 'Attendance', classes)}${card('card', 'Payments', payments, openLink('admin-payments.html', 'Open Payments'))}${card('globe', 'Enrollment', enrollment)}${card('list', 'Requests', requests, openLink('admin-forms.html', 'Student Services'))}</div>
+        <div class="column">${card('id', 'Record numbers', numbers)}${card('calendar', 'Attendance', classes)}${SEES_PAYMENTS ? card('card', 'Payments', payments, openLink('admin-payments.html', 'Open Payments')) : ''}${card('globe', 'Enrollment', enrollment)}${card('list', 'Requests', requests, openLink('admin-forms.html', 'Student Services'))}</div>
       </div>`;
     }
 
