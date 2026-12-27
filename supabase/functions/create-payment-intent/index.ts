@@ -2,16 +2,17 @@
 // Deploy: supabase functions deploy create-payment-intent
 // Secret:  supabase secrets set STRIPE_SECRET_KEY=sk_live_...
 
-// Action 'record-invoice-payment' (student portal, x-portal-token): records a succeeded payment on the invoice (invoice-payment.ts)
+// Invoice payments (invoice-payment.ts): 'record-invoice-payment' (student portal, x-portal-token) puts a payment on the invoice: settled, or
+// pending while a bank transfer is on its way. 'refresh-invoice-payments' asks Stripe again about pending ones. See STRIPE-PAYMENTS.md.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { recordInvoicePayment } from "./invoice-payment.ts"
+import { itemMetadata, recordInvoicePayment, refreshInvoicePayments } from "./invoice-payment.ts"
 
 const STRIPE_SECRET_KEY = Deno.env.get('STRIPE_SECRET_KEY')!
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-portal-token',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-portal-token, x-admin-token',
 }
 
 interface PaymentIntentRequest {
@@ -41,6 +42,10 @@ serve(async (req) => {
     const raw = await req.json()
     if (raw && raw.action === 'record-invoice-payment') {
       const r = await recordInvoicePayment(raw, req.headers.get('x-portal-token'), { env: (n) => Deno.env.get(n), fetchFn: fetch })
+      return new Response(JSON.stringify(r.body), { status: r.status, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } })
+    }
+    if (raw && raw.action === 'refresh-invoice-payments') {
+      const r = await refreshInvoicePayments(raw, { portal: req.headers.get('x-portal-token'), admin: req.headers.get('x-admin-token') }, { env: (n) => Deno.env.get(n), fetchFn: fetch })
       return new Response(JSON.stringify(r.body), { status: r.status, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } })
     }
     const body: PaymentIntentRequest = raw
@@ -79,6 +84,9 @@ serve(async (req) => {
     for (const k of ['invoice_id', 'student_id', 'student_name', 'payment_month']) {
       if (extra[k] != null && String(extra[k]) !== '') stripeParams.append(`metadata[${k}]`, String(extra[k]).slice(0, 200))
     }
+
+    // What the payment is for, so that it can be recorded when a bank transfer settles days later
+    if (extra.invoice_id) for (const [k, v] of Object.entries(itemMetadata(raw.items))) stripeParams.append(`metadata[${k}]`, v)
 
     // Call Stripe API
     const stripeRes = await fetch('https://api.stripe.com/v1/payment_intents', {

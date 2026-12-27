@@ -1,5 +1,13 @@
 # Invoice System with Mandatory Disclaimer - Complete Setup
 
+> **Current design (December 2026):** the invoice is drawn by one component, `js/invoice-card.js` with `css/invoice-card.css`. The Financial tab of
+> `Student-page.html` shows it directly (no iframe), `invoice-view.html` shows the same component on its own page for administrators and links in
+> e-mails, and *Print or save as PDF* prints a separate A4 copy (`paper()`), which contains the full disclaimer. The figures come from `read()`, which
+> the payment window uses too. On screen the statement "All tuition payments are final and non-refundable under any circumstances." is always visible and
+> the full text opens below it. Terms, payment instructions and disclaimer are constants at the top of `js/invoice-card.js`.
+
+`invoice.html` (finance office; opened from the "Invoices" button on `admin-payments.html`) uses the same component for its preview, the window of one invoice and the printed copy. Its pages are `#invoices`, `#summary`, `#revenue` and `#new`; `?id=<invoice number>` opens one invoice. Recorded payments stay text blocks in `invoices.notes` and are always changed on a freshly read row, because a student can pay by card at the same moment.
+
 ## Overview
 Each generated invoice now has:
 1. **Unique invoice URL** - `invoice-view.html?id={uuid}`

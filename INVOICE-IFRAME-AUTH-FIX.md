@@ -1,5 +1,7 @@
 # Invoice iFrame Authentication Fix - URGENT
 
+> **Outdated:** the Financial tab no longer uses an iframe. See the note at the top of `INVOICE-DISCLAIMER-SYSTEM.md`.
+
 **Date:** February 17, 2026  
 **Issue:** Students unable to view invoices - page stuck in infinite loop  
 **Root Cause:** Invoice loaded in iframe without authentication credentials
