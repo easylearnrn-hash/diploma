@@ -24,6 +24,7 @@
 <!-- Supabase -->
 <script src="js/supabase.min.js"></script>
 <script src="js/supabase-config.js"></script>
+<script src="js/grade-scale.js?v=2"></script>
 
 <!-- Fonts -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1055,16 +1056,14 @@ body.capture-mode .cert-watermark {
       <div class="form-group">
         <label class="form-label">Letter Grade</label>
         <select class="form-select" id="fieldGrade">
-          <option value="A+">A+ — Exceptional (97–100%)</option>
-          <option value="A" selected>A — Excellent (93–96%)</option>
-          <option value="A-">A- — Near Excellent (90–92%)</option>
-          <option value="B+">B+ — Very Good (87–89%)</option>
-          <option value="B">B — Good (83–86%)</option>
-          <option value="B-">B- — Above Average (80–82%)</option>
-          <option value="C+">C+ — Average (77–79%)</option>
-          <option value="C">C — Satisfactory (70–76%)</option>
-          <option value="D">D — Below Average (55–69%)</option>
-          <option value="F">F — Failing (0–54%)</option>
+          <option value="A" selected>A — Excellent (93.0–100)</option>
+          <option value="A-">A- — Excellent (90.0–92.9)</option>
+          <option value="B+">B+ — Good (87.0–89.9)</option>
+          <option value="B">B — Good (83.0–86.9)</option>
+          <option value="B-">B- — Good (80.0–82.9)</option>
+          <option value="C+">C+ — Satisfactory (77.0–79.9)</option>
+          <option value="C">C — Satisfactory (75.0–76.9)</option>
+          <option value="F">F — Not passed (below 75.0)</option>
           <option value="Pass">Pass</option>
         </select>
       </div>
@@ -1375,21 +1374,16 @@ async function persistCertificateRecord(certData) {
 }
 
 // ── Grade auto-calculation from score ────────────────────────────
-// Scale: A=90-100, B=80-89, C=70-79, D=55-69, F=0-54
 function scoreToGrade(raw) {
-  // Strip anything that isn't a digit or dot (handles "91%", "91 %", "91.5%", etc.)
-  const num = parseFloat(raw.replace(/[^0-9.]/g, ''));
-  if (isNaN(num)) return null;
-  if (num >= 97) return 'A+';
-  if (num >= 93) return 'A';
-  if (num >= 90) return 'A-';
-  if (num >= 87) return 'B+';
-  if (num >= 83) return 'B';
-  if (num >= 80) return 'B-';
-  if (num >= 77) return 'C+';
-  if (num >= 70) return 'C';
-  if (num >= 55) return 'D';  // maps to closest available option
-  return 'F';                 // < 55 — not in select, falls back gracefully
+  const num = parseFloat(raw.replace(/[^0-9.]/g, '')); // handles "91%" and "91.5 %"
+  return isNaN(num) ? null : ACNHS_GRADES.course(num).letter;
+}
+
+// A certificate issued with a letter that is no longer in use (A+, D) keeps it
+function setGrade(letter) {
+  const select = document.getElementById('fieldGrade');
+  if (![...select.options].some(option => option.value === letter)) select.add(new Option(letter + ' (earlier scale)', letter));
+  select.value = letter;
 }
 
 function autoSetGrade(scoreVal) {
@@ -1577,7 +1571,7 @@ function populateFromData(d) {
   set('fieldOfficerTitle',   d.officerTitle);
   set('fieldSignatory2',     d.signatory2);
   set('fieldSignatory2Title',d.signatory2Title);
-  if (d.grade) document.getElementById('fieldGrade').value = d.grade;
+  if (d.grade) setGrade(d.grade);
   if (d.studentName || d.fullName)
     document.getElementById('studentSearch').value = d.studentName || d.fullName;
 }
@@ -2027,7 +2021,7 @@ async function loadCertificateRecord(certNumber) {
     set('fieldOfficerTitle',   data.officer_title);
     set('fieldSignatory2',     data.signatory2);
     set('fieldSignatory2Title',data.signatory2_title);
-    if (data.grade) document.getElementById('fieldGrade').value = data.grade;
+    if (data.grade) setGrade(data.grade);
 
     // Semester and academic year selects
     const semEl = document.getElementById('fieldSemester');

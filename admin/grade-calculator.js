@@ -202,16 +202,17 @@ export class GradeCalculator {
   }
 
   /**
-   * Get letter grade based on ACNHS hard scale (NO ROUNDING)
+   * Letter grade on the ACNHS scale (js/grade-scale.js)
    */
   getLetterGrade(pct) {
-    if (pct >= 93.00) return "A";
-    if (pct >= 90.00) return "A-";
-    if (pct >= 87.00) return "B+";
-    if (pct >= 83.00) return "B";
-    if (pct >= 80.00) return "B-";
-    if (pct >= 78.00) return "C+";
-    if (pct >= 75.00) return "C";
+    const score = Math.round((pct + 1e-9) * 10) / 10; // rounded once, to one decimal
+    if (score >= 93) return "A";
+    if (score >= 90) return "A-";
+    if (score >= 87) return "B+";
+    if (score >= 83) return "B";
+    if (score >= 80) return "B-";
+    if (score >= 77) return "C+";
+    if (score >= 75) return "C";
     return "F";
   }
 

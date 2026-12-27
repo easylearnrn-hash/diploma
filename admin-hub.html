@@ -13,6 +13,7 @@
   <!-- Supabase Client -->
   <script src="js/supabase.min.js"></script>
   <script src="js/supabase-config.js"></script>
+  <script src="js/grade-scale.js?v=2"></script>
   <script src="js/admin-auth.js"></script>
   <script src="js/acnhs-logo-base64.js"></script>
   <script src="js/email-template.js?v=3"></script>
@@ -1608,7 +1609,7 @@
             <div class="gm-modal-head">
               <div>
                 <h2 id="gmScaleTitle">ACNHS grading scale</h2>
-                <p>Identical to the grading keys printed on the Standard, Ministry and U.S. evaluation transcripts.</p>
+                <p>The same scale as in the Student Handbook and on the transcripts.</p>
               </div>
               <button type="button" class="gm-icon-btn" onclick="gmCloseOverlays()" aria-label="Close">&times;</button>
             </div>
@@ -1620,7 +1621,8 @@
               <ul class="gm-scale-notes">
                 <li>GPA = quality points ÷ graded credits. <b>IP</b> carries no grade points and is left out of the GPA.</li>
                 <li>Approved transfer credit counts in the Overall GPA and is left out of the Institution GPA.</li>
-                <li>Clinical courses require at least <b>B (83%)</b> to pass. C is the minimum passing grade for non-clinical courses.</li>
+                <li><b>C (75.0)</b> is the lowest passing grade. In a course with a clinical component, that component must also be passed.</li>
+                <li>A course stays <b>IP</b> until every score is entered. Enter 0 for work that was not submitted.</li>
               </ul>
             </div>
           </div>
@@ -3571,27 +3573,19 @@
       flash:             null
     };
 
-    // ACNHS grading scale: the same letters, grade points and national (5-point) equivalents as the official
-    // transcripts (Student-page.html grading keys). Percent cut-offs are used only to turn component scores into a letter.
-    const GM_GRADE_SCALE = [
-      { letter: 'A',  min: 93, range: '93–100%', pts: 4.0, national: 5, desc: 'Excellent',      color: '#c9a84c' },
-      { letter: 'A-', min: 90, range: '90–92%',  pts: 3.7, national: 5, desc: 'Excellent',      color: '#c9a84c' },
-      { letter: 'B+', min: 87, range: '87–89%',  pts: 3.3, national: 4, desc: 'Good',           color: '#d4b56a' },
-      { letter: 'B',  min: 83, range: '83–86%',  pts: 3.0, national: 4, desc: 'Good',           color: '#d4b56a' },
-      { letter: 'B-', min: 80, range: '80–82%',  pts: 2.7, national: 4, desc: 'Good',           color: '#d4b56a' },
-      { letter: 'C+', min: 77, range: '77–79%',  pts: 2.3, national: 3, desc: 'Satisfactory',   color: '#e2cc92' },
-      { letter: 'C',  min: 73, range: '73–76%',  pts: 2.0, national: 3, desc: 'Satisfactory',   color: '#e2cc92' },
-      { letter: 'C-', min: 70, range: '70–72%',  pts: 1.7, national: 3, desc: 'Satisfactory',   color: '#e2cc92' },
-      { letter: 'D+', min: 67, range: '67–69%',  pts: 1.3, national: 3, desc: 'Satisfactory',   color: '#f97316' },
-      { letter: 'D',  min: 60, range: '60–66%',  pts: 1.0, national: 3, desc: 'Satisfactory',   color: '#f97316' },
-      { letter: 'F',  min: 0,  range: 'Below 60%', pts: 0.0, national: 2, desc: 'Unsatisfactory', color: '#ef4444' }
-    ];
+    // The scale is in js/grade-scale.js; only the colors belong to the grade book
+    const GM_COLORS = { 5: '#c9a84c', 4: '#d4b56a', 3: '#e2cc92', 2: '#ef4444' };
+    const GM_GRADE_SCALE = ACNHS_GRADES.SCALE.map(g => ({ ...g, color: GM_COLORS[g.national] }));
     const GM_IP = { letter: 'IP', pts: 0, color: '#cbd5e1', inProgress: true };
     const GM_NATIONAL_HY = { 5: 'Գերազանց', 4: 'Լավ', 3: 'Բավարար', 2: 'Անբավարար' };
 
     function _gmLetterGrade(pct) {
-      const g = GM_GRADE_SCALE.find(s => pct >= s.min) || GM_GRADE_SCALE[GM_GRADE_SCALE.length - 1];
+      const g = GM_GRADE_SCALE.find(s => s.letter === ACNHS_GRADES.course(pct).letter);
       return { letter: g.letter, pts: g.pts, color: g.color };
+    }
+    // Letter from the weighted scores. A missing score is not a zero: the course stays in progress until every score is entered
+    function _gmCalc(total, wt, wtAll) {
+      return wt <= 0 ? null : wt < wtAll ? GM_IP : _gmLetterGrade(total);
     }
     function _gmGradeFromLetter(letter) {
       const l = String(letter || '').trim().toUpperCase();
@@ -4224,16 +4218,17 @@
     function _gmCourseState(course) {
       const saved = gmState.studentGrades[course.key];
       const items = saved?.items || {};
-      let total = 0, wt = 0;
+      let total = 0, wt = 0, wtAll = 0;
       _gmAllItems(course).forEach(item => {
+        wtAll += Number(item.weight) || 0;
         const v = parseFloat(items[item.id || item.name] ?? '');
         if (!isNaN(v) && v >= 0) { total += (v / 100) * item.weight; wt += item.weight; }
       });
       const pct = wt > 0 ? total : null;
-      const calc = pct == null ? null : _gmLetterGrade(pct);
+      const calc = _gmCalc(total, wt, wtAll);
       const recLetter = saved ? _gmRowLetter(saved) : '';
       let mode = 'auto';
-      if (saved && recLetter && (!calc || calc.letter !== recLetter)) mode = recLetter === 'IN PROGRESS' ? 'IP' : recLetter;
+      if (saved && recLetter && (!calc || calc.letter !== (recLetter === 'IN PROGRESS' ? 'IP' : recLetter))) mode = recLetter === 'IN PROGRESS' ? 'IP' : recLetter;
       return { saved, items, pct, calc, recLetter, mode };
     }
 
@@ -4364,17 +4359,17 @@
     }
 
     // Big preview of what will print on the transcript
-    function _gmSummaryHtml(mode, pct) {
-      const calc = pct == null ? null : _gmLetterGrade(pct);
+    function _gmSummaryHtml(mode, { total, wt, wtAll }) {
+      const calc = _gmCalc(total, wt, wtAll), pct = wt > 0 ? total : null;
       const g = mode === 'auto' ? calc : (_gmGradeFromLetter(mode) || { letter: mode, pts: 0, color: '#cbd5e1' });
       let sumHtml;
       if (!g) {
         sumHtml = `<div class="gm-prev-letter">—</div><div class="gm-prev-main"><b>No grade yet</b><br>Enter the component scores below, or choose a letter.</div>`;
       } else if (g.inProgress) {
-        sumHtml = `<div class="gm-prev-letter" style="--c:#cbd5e1">IP</div><div class="gm-prev-main"><b>In progress</b><br>No grade points · not counted in the GPA${pct != null ? ` · scores so far ${pct.toFixed(1)}%` : ''}</div>`;
+        sumHtml = `<div class="gm-prev-letter" style="--c:#cbd5e1">IP</div><div class="gm-prev-main"><b>In progress</b><br>${mode === 'auto' ? `Scores entered for ${_gmFc(wt)}% of the grade (average ${(total / wt * 100).toFixed(1)}%). The letter is set when every score is entered; enter 0 for work that was not submitted.` : 'No grade points · not counted in the GPA'}</div>`;
       } else {
         const src = mode === 'auto' ? `${pct.toFixed(1)}% from the weighted scores`
-          : calc && calc.letter !== g.letter ? `Entered directly · the scores give ${calc.letter} (${pct.toFixed(1)}%)` : 'Entered directly';
+          : calc && calc.inProgress ? `Entered directly · scores are entered for only ${_gmFc(wt)}% of the grade` : calc && calc.letter !== g.letter ? `Entered directly · the scores give ${calc.letter} (${pct.toFixed(1)}%)` : 'Entered directly';
         sumHtml = `<div class="gm-prev-letter" style="--c:${g.color}">${_gmEsc(g.letter)}</div><div class="gm-prev-main"><b>${g.pts.toFixed(2)} grade points</b><br>${src}</div>`;
       }
       return { sumHtml, totHtml: '' };
@@ -4607,8 +4602,8 @@
       if (m === 'auto') sel.value = 'auto';
       else if (m === 'ip') sel.value = 'IP';
       else if (sel.value === 'auto' || sel.value === 'IP') {
-        const { total, wt } = _gmDomScores(courseCode);
-        sel.value = wt > 0 ? _gmLetterGrade(total).letter : 'A';
+        const { total, wt, wtAll } = _gmDomScores(courseCode);
+        sel.value = wt > 0 && wt >= wtAll ? _gmLetterGrade(total).letter : 'A';
       }
       gmLiveCalc(courseCode);
     }
@@ -4655,7 +4650,7 @@
       const sel = document.querySelector(`select.gm-grade-sel[data-course="${CSS.escape(courseCode)}"]`);
       const mode = sel?.value || 'auto';
       const sumEl = document.getElementById(`gm-sum-${sid}`);
-      if (sumEl) sumEl.innerHTML = _gmSummaryHtml(mode, wt > 0 ? total : null).sumHtml;
+      if (sumEl) sumEl.innerHTML = _gmSummaryHtml(mode, { total, wt, wtAll }).sumHtml;
       const seg = mode === 'auto' ? 'auto' : mode === 'IP' ? 'ip' : 'letter';
       document.querySelectorAll(`#gm-seg-${sid} button`).forEach(b => { const on = b.dataset.m === seg; b.classList.toggle('is-active', on); b.setAttribute('aria-checked', on); });
       const letters = document.getElementById(`gm-letters-${sid}`);
@@ -4696,7 +4691,7 @@
         const mode = document.querySelector(`select.gm-grade-sel[data-course="${courseCode}"]`)?.value || 'auto';
         const hasScores = Object.keys(items).some(k => k !== '__customDefs');
         if (mode === 'auto' && !hasScores) { showToast('Enter at least one score, or pick the transcript grade, before saving.', 'warn'); return; }
-        const lg   = mode === 'auto' ? _gmLetterGrade(total) : _gmGradeFromLetter(mode);
+        const lg   = mode === 'auto' ? _gmCalc(total, wt, _gmDomScores(courseCode).wtAll) : _gmGradeFromLetter(mode);
         if (!lg) { showToast(`"${mode}" is not on the ACNHS grading scale.`, 'warn'); return; }
         // An offering grade takes its term (and course, credits, group, instructor) from the offering, in the database
         const term = course.offeringId ? course.term : (document.querySelector(`select.gm-term-sel[data-course="${courseCode}"]`)?.value || _gmCurrentTerm());
@@ -5043,8 +5038,9 @@
                     `;
                   });
 
-                  const letterGrade = getLetterGrade(totalScore);
-                  const gradeColor = totalScore >= 83 ? '#c9a84c' : totalScore >= 70 ? '#d4b56a' : totalScore >= 60 ? '#e2cc92' : '#ef4444';
+                  const complete = (course.gradeItems || []).every(item => String(studentGrades[item.id] ?? '') !== '');
+                  const letterGrade = complete ? getLetterGrade(totalScore) : 'IP';
+                  const gradeColor = !complete ? '#cbd5e1' : _gmLetterGrade(totalScore).color;
                   const rowBg = si % 2 === 0 ? 'rgba(4,17,31,0.35)' : 'rgba(7,27,48,0.20)';
 
                   return `
@@ -5076,18 +5072,19 @@
       const course = COURSE_CATALOG[semester]?.find(c => c.code === courseCode);
       if (!course) return;
 
-      let totalScore = 0;
+      let totalScore = 0, complete = true;
 
       course.gradeItems.forEach(item => {
         const input = document.querySelector(`input[data-student="${studentId}"][data-item="${item.id}"][data-gradekey="${gradeKey}"]`);
         const score = parseFloat(input?.value) || 0;
+        if (!input?.value) complete = false;
         totalScore += (score / 100) * item.weight;
       });
 
       const finalEl = document.getElementById(`final-${gradeKey}-${studentId}`);
       const letterEl = document.getElementById(`letter-${gradeKey}-${studentId}`);
-      const letterGrade = getLetterGrade(totalScore);
-      const gradeColor = totalScore >= 70 ? '#c9a84c' : totalScore >= 60 ? '#d4b56a' : '#ef4444';
+      const letterGrade = complete ? getLetterGrade(totalScore) : 'IP';
+      const gradeColor = !complete ? '#cbd5e1' : _gmLetterGrade(totalScore).color;
 
       if (finalEl) {
         finalEl.textContent = `${totalScore.toFixed(1)}%`;

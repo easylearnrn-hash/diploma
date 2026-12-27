@@ -2,7 +2,7 @@
      It fills help-handbook.html, help-appeals.html and js/policies-data.js (Policies tab of the student portal).
      version / effective: shown to students. A new version asks every student to confirm the policy again.
      effective: draft  = shown as a draft that is not in force yet. -->
-version: 2027.1
+version: 2027.2
 effective: 2026-12-27
 
 # Governance and Fair Decisions {#policy-governance}
@@ -163,12 +163,16 @@ Assessments are based on the published learning outcomes. The syllabus states th
 ## Grading scale
 | Final grade | Letter | Grade points | Standing |
 |---|---|---|---|
-| 90.0–100 | A | 4.0 | Excellent |
-| 80.0–89.9 | B | 3.0 | Satisfactory |
-| 75.0–79.9 | C | 2.0 | Minimum passing grade |
+| 93.0–100 | A | 4.0 | Excellent |
+| 90.0–92.9 | A- | 3.7 | Excellent |
+| 87.0–89.9 | B+ | 3.3 | Good |
+| 83.0–86.9 | B | 3.0 | Good |
+| 80.0–82.9 | B- | 2.7 | Good |
+| 77.0–79.9 | C+ | 2.3 | Satisfactory |
+| 75.0–76.9 | C | 2.0 | Satisfactory; lowest passing grade |
 | Below 75.0 | F | 0.0 | Not passed |
 
-The final grade is rounded once, to one decimal place. It is not rounded again: 74.9 is not a passing grade.
+The final grade is rounded once, to one decimal place. It is not rounded again: 74.9 is not a passing grade. Until every component has been assessed, the course is shown as in progress (IP); it carries no grade points and does not affect the grade point average.
 
 ## Components
 | Component | Weight |
