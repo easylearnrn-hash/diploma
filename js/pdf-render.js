@@ -7,7 +7,7 @@
  *   Console switch for testing: localStorage.setItem('acnhs-render-backend', 'cloud' | 'local' | 'auto')  (default auto).
  * - pdfDocToDocx(): builds the Word file (one full-page image per PDF page) in the browser from the cloud PDF.
  *
- * Editing and live pagination never call this: it is only used for the exact page preview and for exports.
+ * Editing, live pagination and the page preview never call this: it is only used for the PDF and Word buttons.
  */
 (function () {
   'use strict';

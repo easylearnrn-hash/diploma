@@ -1,15 +1,15 @@
 # Cloud PDF rendering (Supabase Edge Function + Browserless)
 
-PDF previews, PDF exports and Word exports are rendered in the cloud, so nothing depends on `localhost:8001` or on
+PDF exports and Word exports are rendered in the cloud, so nothing depends on `localhost:8001` or on
 running `pdf-server.js` any more.
 
 ```
 documents.html  ──►  js/pdf-render.js  ──►  Supabase Edge Function `render-pdf`  ──►  Browserless (cloud Chromium)
-   (editing and live pagination stay 100% in the browser and never call this)
+   (editing, live pagination and the page preview stay 100% in the browser and never call this)
 ```
 
-* **Editing, live page cuts, undo, Live preview**: client side only, instant.
-* **"Pages" preview, PDF button**: the same print HTML is rendered by Browserless; the returned PDF is shown with pdf.js / downloaded.
+* **Editing, live page cuts, undo, "Pages" and "Live" preview**: client side only, instant, no cost.
+* **PDF button**: the print HTML is rendered by Browserless and the returned PDF is downloaded.
 * **Word button**: built in the browser from that same PDF (one full-page image per page).
 * The Browserless token only exists as a Supabase secret. It is never sent to, or stored in, any page or script.
 
@@ -33,7 +33,7 @@ supabase functions deploy render-pdf --project-ref eyhksbiceueoiamwnqpr
 |---|---|---|---|
 | `BROWSERLESS_TOKEN` | yes | – | Browserless API token |
 | `BROWSERLESS_URL` | no | `https://production-ams.browserless.io` | Browserless region endpoint (`production-sfo`, `production-lon`, `production-ams`) |
-| `SITE_ORIGIN` | no | `https://www.acnhs.am` | Where `/assets/fonts` is fetched from while rendering |
+| `SITE_ORIGIN` | no | `https://www.acnhs.am` | Base address for images and other files while rendering |
 | `ALLOWED_ORIGINS` | no | site + `acnhs.am` + localhost + `null` (file://) | Comma list of origins allowed to call the function. Set it to only `https://www.acnhs.am,https://acnhs.am` once testing is done |
 | `RENDER_RATE_PER_MINUTE` | no | `20` | Per-admin limit |
 
@@ -44,7 +44,7 @@ supabase functions deploy render-pdf --project-ref eyhksbiceueoiamwnqpr
 1. Open `documents.html` locally (`python3 start-server.py`, or the file directly).
 2. In the browser console force cloud-only (no silent local fallback):
    `localStorage.setItem('acnhs-render-backend', 'cloud')`
-3. Press **PDF** and **Word**, and open the **Pages** preview. Compare with a PDF made the old way
+3. Press **PDF** and **Word**. Compare with a PDF made the old way
    (`localStorage.setItem('acnhs-render-backend', 'local')` + `node pdf-server.js`): page count, text and layout should match.
 4. Check logs if something fails: `supabase functions logs render-pdf --project-ref eyhksbiceueoiamwnqpr`
 
@@ -73,11 +73,26 @@ depends on font loading.
 
 ## Cost and behaviour to know
 
-* Every Pages-preview refresh and every export is one Browserless render (the browser time counts against your plan). The
-  preview waits for **2.5 s without typing** before rendering; switch to **Live** to stop previews entirely.
+* Only the PDF and Word buttons use a Browserless render (the browser time counts against your plan). Pressing Word after PDF, with no
+  change in between, reuses the same file.
 * The live page cuts inside the editors are measured by the browser you are using; the PDF is always made by the same cloud
   Chromium, so exports look identical on every device.
-* Fonts and the stylesheet are fetched from `https://www.acnhs.am/assets/fonts`. If you add or change fonts, deploy the site before exporting.
+* The print fonts travel inside the request (`js/print-fonts.js`, loaded only when a document is exported or previewed), so a PDF looks the
+  same even when the website is unreachable. After adding or changing a font in `assets/fonts/fonts.css`, run `python3 scripts/build_print_fonts.py`.
+
+## How pages are divided
+
+All document types use the same code in `documents.html`, so a new template needs nothing extra if it is built from the same classes
+(`.doc-letter`, `.doc-section`, `.doc-list`, `.doc-sig-wrapper` / `.doc-signature-section`) and goes through `setDocContent()`.
+
+* `buildPrintHtml()` holds the page style: margins, repeated space at the top and bottom, and the "keep together" rules.
+* `prepareForPages()` measures the content in a hidden frame and marks what CSS alone cannot know: short paragraphs and clauses that stay whole,
+  tables that are too wide, and the closing text that travels with the signature (`.sig-group`).
+* `buildExportHtml()` produces the one print file used by the PDF button and the Word button.
+* `showPages()` draws the Pages preview from the same measured layout, in a frame that has the print stylesheet and the print fonts.
+  Its footer copies `buildFooterTemplate()` in `supabase/functions/render-pdf/handler.ts`: change both together.
+* The text area is exactly 210 mm wide in both, and font sizes go through `printSize()`, so lines break at the same word everywhere.
+* `settlePages()` applies the same rules to the preview and the live page cuts in Safari, whose own column layout ignores some of them. It never changes an export.
 
 ## Local development without the cloud
 

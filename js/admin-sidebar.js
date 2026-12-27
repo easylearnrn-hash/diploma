@@ -8,6 +8,18 @@
   // A page shown as a pop-up over another admin page has no menu of its own
   if (window.parent !== window && new URLSearchParams(location.search).get('window') === '1') return;
 
+  // <script src="js/admin-sidebar.js" data-beside>: for pages with a design of their own (Admin Hub, certificates, public pages).
+  // The menu lives in a shadow root, so its styles and ids and those of the page never meet, and the page is only moved aside.
+  // data-beside="over": the open menu covers the page's own menu instead of pushing it. Only for a signed-in administrator, never in a frame.
+  const beside = document.currentScript?.getAttribute('data-beside') ?? null;
+  const isBeside = beside !== null;
+  if (isBeside) {
+    const isAdminHere = sessionStorage.getItem('isAdmin') === 'true' || (!sessionStorage.getItem('isLoggedIn') && localStorage.getItem('isAdmin') === 'true');
+    if (window.parent !== window || !isAdminHere) return;
+  }
+  let root = document;   // where the menu is: the page, or its shadow root
+  const byId = id => root.getElementById(id);
+
   // Get user permissions from localStorage/sessionStorage
   function getUserPermissions() {
     try {
@@ -48,9 +60,40 @@
     return ADMIN_EMAILS.some(email => email.toLowerCase() === userEmail?.toLowerCase());
   }
 
+  // Menu icons: one hand-drawn line set on a 24px grid, coloured by the link (currentColor).
+  // Size and stroke are attributes so the icons hold up even with an old cached stylesheet.
+  const TINT = 'fill="currentColor" fill-opacity="0.14"';
+  const NAV_ICONS = {
+    dashboard: `<rect x="3.5" y="3.5" width="7" height="8.5" rx="1.8" ${TINT}/><rect x="13.5" y="3.5" width="7" height="5" rx="1.8"/><rect x="13.5" y="12" width="7" height="8.5" rx="1.8" ${TINT}/><rect x="3.5" y="15.5" width="7" height="5" rx="1.8"/>`,
+    trend: `<path d="M3.5 3.5v14.8a2.2 2.2 0 0 0 2.2 2.2h14.8"/><path d="M7.5 15.2l3.6-4.5 3.2 2.7L20 6.5"/><path d="M15.8 6.5H20v4.2"/>`,
+    clipboard: `<path d="M8.75 4.5H7.2A2.2 2.2 0 0 0 5 6.7v12.1A2.2 2.2 0 0 0 7.2 21h9.6a2.2 2.2 0 0 0 2.2-2.2V6.7a2.2 2.2 0 0 0-2.2-2.2h-1.55" ${TINT}/><rect x="8.75" y="2.75" width="6.5" height="3.5" rx="1.2"/><path d="M8.2 11.2l1.1 1.1 1.9-2.1M13.8 11.3h2.2M8.2 16.2l1.1 1.1 1.9-2.1M13.8 16.3h2.2"/>`,
+    registry: `<circle cx="8.5" cy="8" r="3.3" ${TINT}/><path d="M2.8 19.5v-.7a5.7 5.7 0 0 1 11.4 0v.7"/><path d="M15.8 7h5.4M15.8 11.5h5.4M17.6 16h3.6"/>`,
+    card: `<rect x="2.75" y="5" width="18.5" height="14" rx="2.4" ${TINT}/><path d="M2.75 9.75h18.5M6.5 15H10M15.5 15h2"/>`,
+    graduation: `<path d="M12 4.5L2.5 9l9.5 4.5L21.5 9z" ${TINT}/><path d="M6.5 11v4.7c0 1.5 2.5 2.8 5.5 2.8s5.5-1.3 5.5-2.8V11M21.5 9v5.5"/>`,
+    request: `<path d="M12.5 3.5H6.7a2.2 2.2 0 0 0-2.2 2.2v12.6a2.2 2.2 0 0 0 2.2 2.2h10.1a2.2 2.2 0 0 0 2.2-2.2V12.5"/><path d="M18.2 3.3a1.9 1.9 0 0 1 2.7 2.7l-7.5 7.5-3.6.9.9-3.6z" ${TINT}/><path d="M8.3 17.2h6.4"/>`,
+    scales: `<path d="M12 3.5v17M8 20.5h8M5.5 7h13"/><path d="M2.5 14a3 3 0 0 0 6 0l-3-7z" ${TINT}/><path d="M15.5 14a3 3 0 0 0 6 0l-3-7z" ${TINT}/>`,
+    institution: `<path d="M12 3L3.5 7.6v1.9h17V7.6z" ${TINT}/><path d="M6 9.5V17M10 9.5V17M14 9.5V17M18 9.5V17M4.8 17h14.4M3.5 20.5h17"/>`,
+    grade: `<rect x="4" y="3.5" width="16" height="17" rx="2.4" ${TINT}/><path d="M7 16.2l3.1-8.4 3.1 8.4M8.1 13.4h4M15.9 7.6v3.6M14.1 9.4h3.6"/>`,
+    calculator: `<rect x="5" y="3" width="14" height="18" rx="2.4" ${TINT}/><rect x="8" y="6" width="8" height="3.5" rx=".8"/><path stroke-width="2" d="M8.6 13.2h.01M12 13.2h.01M15.4 13.2h.01M8.6 17h.01M12 17h.01M15.4 17h.01"/>`,
+    book: `<path d="M12 6.5c-1.8-1.5-4.4-2.2-7.7-2.2a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1c3.3 0 5.9.6 7.7 2.2 1.8-1.6 4.4-2.2 7.7-2.2a1 1 0 0 0 1-1v-12a1 1 0 0 0-1-1c-3.3 0-5.9.7-7.7 2.2z" ${TINT}/><path d="M12 6.5v14M6.3 8.7c1.2.1 2.1.3 3 .7M6.3 12.5c1.2.1 2.1.3 3 .7M17.7 8.7c-1.2.1-2.1.3-3 .7M17.7 12.5c-1.2.1-2.1.3-3 .7"/>`,
+    document: `<path d="M13.5 3H7a2.2 2.2 0 0 0-2.2 2.2v13.6A2.2 2.2 0 0 0 7 21h10a2.2 2.2 0 0 0 2.2-2.2V8.7z" ${TINT}/><path d="M13.5 3v3.7a2 2 0 0 0 2 2h3.7M8.5 12.8h7M8.5 16.5H13"/>`,
+    award: `<circle cx="12" cy="9" r="5.9" ${TINT}/><circle cx="12" cy="9" r="2.4"/><path d="M8.4 13.7L7 21.2l5-2.8 5 2.8-1.4-7.5"/>`,
+    shield: `<path d="M12 3L4.8 5.7v5.6c0 4.5 3 8 7.2 9.7 4.2-1.7 7.2-5.2 7.2-9.7V5.7z" ${TINT}/><path d="M8.7 12l2.3 2.3 4.4-4.6"/>`,
+    export: `<path d="M12 15.2V3.5M7.8 7.6L12 3.4l4.2 4.2"/><path d="M4 14v4.3a2.2 2.2 0 0 0 2.2 2.2h11.6a2.2 2.2 0 0 0 2.2-2.2V14"/>`,
+    mail: `<rect x="2.75" y="5" width="18.5" height="14" rx="2.4" ${TINT}/><path d="M3.4 7.2l7.3 5.3a2.2 2.2 0 0 0 2.6 0l7.3-5.3"/>`,
+    userSettings: `<circle cx="9.5" cy="7.6" r="3.7" ${TINT}/><path d="M3 19.8v-.6a6.5 6.5 0 0 1 8.4-6.2"/><circle cx="17" cy="17" r="2.3"/><path d="M17.00 14.70L17.00 13.00M18.63 15.37L19.83 14.17M19.30 17.00L21.00 17.00M18.63 18.63L19.83 19.83M17.00 19.30L17.00 21.00M15.37 18.63L14.17 19.83M14.70 17.00L13.00 17.00M15.37 15.37L14.17 14.17"/>`,
+    gear: `<path d="M10.39 5.29L10.62 2.80L13.38 2.80L13.61 5.29L15.61 6.12L17.53 4.52L19.48 6.47L17.88 8.39L18.71 10.39L21.20 10.62L21.20 13.38L18.71 13.61L17.88 15.61L19.48 17.53L17.53 19.48L15.61 17.88L13.61 18.71L13.38 21.20L10.62 21.20L10.39 18.71L8.39 17.88L6.47 19.48L4.52 17.53L6.12 15.61L5.29 13.61L2.80 13.38L2.80 10.62L5.29 10.39L6.12 8.39L4.52 6.47L6.47 4.52L8.39 6.12z" ${TINT}/><circle cx="12" cy="12" r="2.9"/>`,
+    logout: `<path d="M13.5 3.5H7a2.2 2.2 0 0 0-2.2 2.2v12.6A2.2 2.2 0 0 0 7 20.5h6.5"/><path d="M10.5 12h10M16.6 8l4 4-4 4"/>`
+  };
+  const navIcon = (name) => `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${NAV_ICONS[name]}</svg>`;
+  window.acnhsNavIcon = navIcon;   // also used by admin-home.html
+
   // Create sidebar HTML
   function createAdminSidebar() {
-    const currentPage = window.location.pathname.split('/').pop();
+    const page = window.location.pathname.split('/').pop();
+    // Pages without a menu item of their own light up the item they belong to
+    const currentPage = { 'alert.html': 'admin-hub.html', 'admin-video-library.html': 'admin-hub.html', 'admin-student-page.html': 'admin-students.html', 'VID.html': 'admin-students.html',
+      'invoice.html': 'admin-payments.html', 'info.html': 'admin-applications.html', 'email.html': 'email-system.html' }[page] || page;
     const userEmail = sessionStorage.getItem('userEmail') || localStorage.getItem('userEmail') || 'Admin';
     const userName = sessionStorage.getItem('userName') || localStorage.getItem('userName') || userEmail;
     const userRole = sessionStorage.getItem('userRole') || localStorage.getItem('userRole') || 'Administrator';
@@ -60,35 +103,34 @@
     const ADMIN_HUB_EMAILS = ['hrachfilm@gmail.com', 's.gharibyan@acnhs.am'];
     const menuSections = [
       { title: 'Overview', items: [
-        { href: 'admin-home.html', icon: '🏠', text: 'Dashboard', permission: null },
-        { href: 'admin-analytics.html', icon: '📈', text: 'Analytics', permission: null, allowedEmails: ADMIN_HUB_EMAILS }
+        { href: 'admin-home.html', icon: 'dashboard', text: 'Dashboard', permission: null },
+        { href: 'admin-analytics.html', icon: 'trend', text: 'Analytics', permission: null, allowedEmails: ADMIN_HUB_EMAILS }
       ] },
       { title: 'Admissions', items: [
-        { href: 'admin-applications.html', icon: '📋', text: 'Applications', permission: 'view_applications' },
-        { href: 'info.html', icon: '🗂️', text: 'All Applicants', permission: 'view_applications' },
-        { href: 'admin-payments.html', icon: '💳', text: 'Payments', permission: 'view_applications' }
+        { href: 'admin-applications.html', icon: 'clipboard', text: 'Applications', permission: 'view_applications' },
+        { href: 'admin-payments.html', icon: 'card', text: 'Payments', permission: 'view_applications' }
       ] },
       { title: 'Students', items: [
-        { href: 'admin-students.html', icon: '📖', text: 'Students', permission: 'view_applications' },
-        { href: 'admin-forms.html', icon: '📝', text: 'Student Services', permission: 'view_applications' },
-        { href: 'help-appeals.html', icon: '⚖️', text: 'Appeals', permission: 'edit_applications' }
+        { href: 'admin-students.html', icon: 'graduation', text: 'Students', permission: 'view_applications' },
+        { href: 'admin-forms.html', icon: 'request', text: 'Student Services', permission: 'view_applications' },
+        { href: 'help-appeals.html', icon: 'scales', text: 'Appeals', permission: 'edit_applications' }
       ] },
       { title: 'Academics', items: [
-        { href: 'admin-hub.html', icon: '🎯', text: 'Admin Hub', permission: null, allowedEmails: ADMIN_HUB_EMAILS },
-        { href: 'admin-test-grades.html', icon: '🏆', text: 'Test Grades', permission: 'view_reports' },
-        { href: 'help-grading.html', icon: '📊', text: 'Grading Calc', permission: 'view_reports' },
-        { href: 'notes.html', icon: '📚', text: 'All Notes', permission: null, allowedEmails: ['hrachfilm@gmail.com'] }
+        { href: 'admin-hub.html', icon: 'institution', text: 'Admin Hub', permission: null, allowedEmails: ADMIN_HUB_EMAILS },
+        { href: 'admin-test-grades.html', icon: 'grade', text: 'Test Grades', permission: 'view_reports' },
+        { href: 'help-grading.html', icon: 'calculator', text: 'Grading Calc', permission: 'view_reports' },
+        { href: 'notes.html', icon: 'book', text: 'All Notes', permission: null, allowedEmails: ['hrachfilm@gmail.com'] }
       ] },
       { title: 'Records & Documents', items: [
-        { href: 'documents.html', icon: '📜', text: 'Documents', permission: 'view_reports' },
-        { href: 'certificate.html', icon: '🏅', text: 'Certificates', permission: 'view_reports' },
-        { href: 'verify-transcript.html', icon: '✓', text: 'Verification', permission: 'view_applications' },
-        { href: 'Export.html', icon: '📤', text: 'Export', permission: 'view_reports' }
+        { href: 'documents.html', icon: 'document', text: 'Documents', permission: 'view_reports' },
+        { href: 'certificate.html', icon: 'award', text: 'Certificates', permission: 'view_reports' },
+        { href: 'verify-transcript.html', icon: 'shield', text: 'Verification', permission: 'view_applications' },
+        { href: 'Export.html', icon: 'export', text: 'Export', permission: 'view_reports' }
       ] },
       { title: 'System', items: [
-        { href: 'email-system.html', icon: '💬', text: 'Email System', permission: 'send_emails' },
-        { href: 'admin-users.html', icon: '👥', text: 'User Management', permission: 'manage_users' },
-        { href: '#', icon: '⚙️', text: 'Settings', permission: null, id: 'settingsMenuItem' }
+        { href: 'email-system.html', icon: 'mail', text: 'Email System', permission: 'send_emails' },
+        { href: 'admin-users.html', icon: 'userSettings', text: 'User Management', permission: 'manage_users' },
+        { href: '#', icon: 'gear', text: 'Settings', permission: null, id: 'settingsMenuItem' }
       ] }
     ];
 
@@ -100,7 +142,7 @@
     };
     const itemHTML = (item) => `
         <a href="${item.href}" class="nav-item ${currentPage === item.href ? 'active' : ''}" data-tooltip="${item.text}" ${item.id ? `id="${item.id}"` : ''}>
-          <span class="icon">${item.icon}</span>
+          <span class="icon">${navIcon(item.icon)}</span>
           <span class="text">${item.text}</span>
           ${item.href === 'admin-forms.html' ? '<span class="nav-badge" id="formsNavBadge" style="display:none">0</span>' : ''}
         </a>`;
@@ -115,7 +157,7 @@
 
     const logoSrc = window.ACNHS_LOGO_DATA_URL
       || window.ACNHS_LOGO_EMAIL_URL
-      || (window.ACNHS_LOGO_BASE64 ? `data:image/png;base64,${window.ACNHS_LOGO_BASE64}` : '');
+      || (window.ACNHS_LOGO_BASE64 ? `data:image/png;base64,${window.ACNHS_LOGO_BASE64}` : 'assets/acnhs-seal.png');
 
     const sidebarHTML = `
       <!-- Mobile Menu Button -->
@@ -128,7 +170,7 @@
       <aside class="admin-sidebar" id="adminSidebar">
         <button class="sidebar-toggle" id="sidebarToggle">◀</button>
         
-        <div class="sidebar-logo">
+        <div class="sidebar-logo" data-tooltip="Open menu">
           <img src="${logoSrc}" alt="ACNHS Logo" data-acnhs-logo>
           <h2>ACNHS Admin</h2>
         </div>
@@ -138,15 +180,15 @@
         </nav>
         
         <div class="sidebar-footer">
-          <div class="admin-info">
+          <div class="admin-info" data-tooltip="${userName}">
             <div class="admin-avatar">${initials}</div>
             <div class="admin-details">
               <div class="name">${userName}</div>
               <div class="role">${userRole}</div>
             </div>
           </div>
-          <button class="logout-btn" id="adminLogoutBtn">
-            <span class="icon">🚪</span>
+          <button class="logout-btn" id="adminLogoutBtn" data-tooltip="Logout">
+            <span class="icon">${navIcon('logout')}</span>
             <span class="text">Logout</span>
           </button>
         </div>
@@ -186,7 +228,8 @@
               box-shadow: 0 8px 24px rgba(201,168,76,0.12), 0 0 0 6px rgba(201,168,76,0.05);
               display: flex; align-items: center; justify-content: center;
               font-size: 28px;
-            ">🚪</div>
+            color: #e0c06a;
+            ">${navIcon('logout').replace('width="21" height="21"', 'width="28" height="28"')}</div>
 
             <!-- Institution label -->
             <div style="
@@ -228,7 +271,7 @@
       
       <!-- Settings Modal -->
       <div class="modal" id="settingsModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.7); z-index: 10000; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
-        <div class="modal-content" style="max-width: 520px; border-radius: 12px; overflow: hidden; background: #1e293b; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);">
+        <div class="modal-content" style="max-width: 520px; max-height: calc(100vh - 32px); border-radius: 12px; overflow: hidden auto; background: #1e293b; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);">
           <div class="modal-header" style="border: none; background: transparent; padding: 0; position: relative;">
             <button class="close-btn" id="closeSettingsModal" style="position: absolute; top: 12px; right: 12px; z-index: 10; background: rgba(15, 23, 42, 0.5); width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 20px; line-height: 1; padding: 0; backdrop-filter: blur(10px); border: none; cursor: pointer; transition: all 0.2s;">×</button>
             <div style="text-align: center; padding: 24px 28px 16px 28px; background: linear-gradient(135deg, rgba(99, 102, 241, 0.08), rgba(79, 70, 229, 0.05));">
@@ -277,10 +320,63 @@
     return sidebarHTML;
   }
 
+  // Puts the menu beside a page with its own design (data-beside)
+  function initBeside() {
+    if (document.getElementById('acnhsAdminMenu')) return;
+    const style = document.createElement('style');
+    const ownPadding = getComputedStyle(document.body).paddingLeft;
+    style.textContent = `
+      :root { --acnhs-menu: 70px; }
+      :root.acnhs-menu-open { --acnhs-menu: 280px; }
+      @media screen and (min-width: 769px) {
+        body { padding-left: calc(var(--acnhs-menu) + ${ownPadding}) !important; transition: padding-left 0.3s ease; }
+        header.site-header, #cookie-consent-banner { left: var(--acnhs-menu) !important; right: 0; width: auto !important; transition: left 0.3s ease; }
+      }
+      @media screen and (max-width: 768px) {
+        header.site-header .nav { padding-left: 70px !important; }
+        body:not(:has(header.site-header, .hub-hamburger)) { padding-top: 76px !important; }
+        body:has(.hub-hamburger) .topbar { padding-left: 124px !important; }
+      }
+      @media screen and (max-width: 520px) { header.site-header .acn-logo-text { display: none !important; } }
+      @media print { #acnhsAdminMenu { display: none !important; } }`;
+    document.head.appendChild(style);
+
+    const host = document.createElement('div');
+    host.id = 'acnhsAdminMenu';
+    host.style.visibility = 'hidden';
+    root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `
+      <style>
+        :host { all: initial; position: absolute; width: 0; height: 0; color: #f2f6fc; font: 400 15px/1.55 'Inter', system-ui, sans-serif; --text: #f2f6fc; --text-muted: #a9b8d2; --border: rgba(255,255,255,0.08); }
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        button { font-family: inherit; }
+      </style>
+      <link rel="stylesheet" href="css/admin-sidebar.css">
+      <style>
+        @media (max-width: 768px) {
+          .admin-sidebar { z-index: 5500; } .sidebar-overlay { z-index: 5400; }
+          .mobile-menu-btn { top: 16px; left: 14px; width: 44px; height: 44px; z-index: 5300; }
+          ${beside === 'over' ? '.mobile-menu-btn { top: 14px; left: 68px; z-index: 990; }' : ''}
+        }
+      </style>${createAdminSidebar()}`;
+    const show = () => { host.style.visibility = ''; };
+    root.querySelector('link').addEventListener('load', show);
+    root.querySelector('link').addEventListener('error', show);
+    document.body.appendChild(host);
+
+    const sidebar = byId('adminSidebar');
+    setupSidebarEvents();
+    sidebar.classList.add('collapsed');
+    if (beside !== 'over') new MutationObserver(() => document.documentElement.classList.toggle('acnhs-menu-open', !sidebar.classList.contains('collapsed'))).observe(sidebar, { attributeFilter: ['class'] });
+    initFormsBadge();
+  }
+
   // Initialize sidebar
   function initAdminSidebar() {
+    if (isBeside) { initBeside(); return; }
+
     // Check if sidebar already exists
-    if (document.getElementById('adminSidebar')) {
+    if (byId('adminSidebar')) {
       return;
     }
 
@@ -289,9 +385,9 @@
     document.body.insertAdjacentHTML('afterbegin', sidebarHTML);
 
     // Wrap existing content - find the main content container
-    const sidebar = document.getElementById('adminSidebar');
-    const overlay = document.getElementById('sidebarOverlay');
-    const mobileBtn = document.getElementById('mobileMenuBtn');
+    const sidebar = byId('adminSidebar');
+    const overlay = byId('sidebarOverlay');
+    const mobileBtn = byId('mobileMenuBtn');
     
     // Find existing content wrapper or create one
     let contentWrapper = null;
@@ -339,14 +435,44 @@
     initFormsBadge();
   }
 
+  // While the menu is collapsed, shows the name of the icon under the pointer or with the keyboard focus
+  function setupTooltip(sidebar) {
+    const tip = document.createElement('div');
+    tip.className = 'menu-tooltip';
+    tip.setAttribute('aria-hidden', 'true');   // the links already carry their names
+    sidebar.after(tip);
+    const hide = () => tip.classList.remove('is-shown');
+    const show = item => {
+      if (!sidebar.classList.contains('collapsed')) return;
+      const box = item.getBoundingClientRect();
+      tip.textContent = item.dataset.tooltip;
+      tip.style.left = `${sidebar.getBoundingClientRect().right + 10}px`;
+      tip.style.top = `${box.top + box.height / 2}px`;
+      tip.classList.add('is-shown');
+    };
+    sidebar.querySelectorAll('[data-tooltip]').forEach(item => {
+      item.addEventListener('mouseenter', () => show(item));
+      item.addEventListener('mouseleave', hide);
+      item.addEventListener('focus', () => { if (item.matches(':focus-visible')) show(item); });
+      item.addEventListener('blur', hide);
+      item.addEventListener('click', hide);
+    });
+    // Scrolling moves another icon under the pointer
+    sidebar.addEventListener('scroll', () => {
+      const item = sidebar.querySelector('[data-tooltip]:hover');
+      if (item) show(item); else hide();
+    }, true);
+  }
+
   // Setup event listeners
   function setupSidebarEvents() {
-    const sidebar = document.getElementById('adminSidebar');
-    const toggleBtn = document.getElementById('sidebarToggle');
-    const logoElement = document.querySelector('.sidebar-logo');
-    const logoutBtn = document.getElementById('adminLogoutBtn');
-    const mobileMenuBtn = document.getElementById('mobileMenuBtn');
-    const overlay = document.getElementById('sidebarOverlay');
+    const sidebar = byId('adminSidebar');
+    setupTooltip(sidebar);
+    const toggleBtn = byId('sidebarToggle');
+    const logoElement = root.querySelector('.sidebar-logo');
+    const logoutBtn = byId('adminLogoutBtn');
+    const mobileMenuBtn = byId('mobileMenuBtn');
+    const overlay = byId('sidebarOverlay');
 
     // Toggle sidebar collapse via LOGO click (desktop)
     if (logoElement) {
@@ -376,16 +502,16 @@
     // Logout functionality
     if (logoutBtn) {
       logoutBtn.addEventListener('click', function() {
-        const modal = document.getElementById('logoutModal');
+        const modal = byId('logoutModal');
         if (modal) modal.style.display = 'flex';
       });
     }
     
     // Logout modal event listeners
-    const logoutModal = document.getElementById('logoutModal');
-    const closeLogoutModal = document.getElementById('closeLogoutModal');
-    const cancelLogoutBtn = document.getElementById('cancelLogoutBtn');
-    const confirmLogoutBtn = document.getElementById('confirmLogoutBtn');
+    const logoutModal = byId('logoutModal');
+    const closeLogoutModal = byId('closeLogoutModal');
+    const cancelLogoutBtn = byId('cancelLogoutBtn');
+    const confirmLogoutBtn = byId('confirmLogoutBtn');
     
     // Close modal function
     function hideModal() {
@@ -460,11 +586,11 @@
     });
     
     // Settings modal functionality
-    const settingsMenuItem = document.getElementById('settingsMenuItem');
-    const settingsModal = document.getElementById('settingsModal');
-    const closeSettingsModal = document.getElementById('closeSettingsModal');
-    const bccRecipientsList = document.getElementById('bccRecipientsList');
-    const addBccRecipientBtn = document.getElementById('addBccRecipientBtn');
+    const settingsMenuItem = byId('settingsMenuItem');
+    const settingsModal = byId('settingsModal');
+    const closeSettingsModal = byId('closeSettingsModal');
+    const bccRecipientsList = byId('bccRecipientsList');
+    const addBccRecipientBtn = byId('addBccRecipientBtn');
     
     // Default BCC recipients
     const defaultRecipients = [
@@ -558,7 +684,7 @@
       const recipients = getBccRecipients();
       
       // Toggle switches
-      document.querySelectorAll('.recipient-toggle').forEach(toggle => {
+      root.querySelectorAll('.recipient-toggle').forEach(toggle => {
         toggle.addEventListener('change', function() {
           const index = parseInt(this.dataset.index);
           recipients[index].enabled = this.checked;
@@ -569,7 +695,7 @@
       });
       
       // Email type checkboxes
-      document.querySelectorAll('.email-type-checkbox').forEach(checkbox => {
+      root.querySelectorAll('.email-type-checkbox').forEach(checkbox => {
         checkbox.addEventListener('change', function() {
           const index = parseInt(this.dataset.index);
           const type = this.dataset.type;
@@ -601,7 +727,7 @@
       });
       
       // Email inputs
-      document.querySelectorAll('.recipient-email').forEach(input => {
+      root.querySelectorAll('.recipient-email').forEach(input => {
         input.addEventListener('blur', function() {
           const index = parseInt(this.dataset.index);
           const email = this.value.trim();
@@ -617,7 +743,7 @@
       });
       
       // Label inputs
-      document.querySelectorAll('.recipient-label').forEach(input => {
+      root.querySelectorAll('.recipient-label').forEach(input => {
         input.addEventListener('blur', function() {
           const index = parseInt(this.dataset.index);
           recipients[index].label = this.value.trim();
@@ -626,7 +752,7 @@
       });
       
       // Delete buttons
-      document.querySelectorAll('.delete-recipient-btn').forEach(btn => {
+      root.querySelectorAll('.delete-recipient-btn').forEach(btn => {
         btn.addEventListener('click', function() {
           const index = parseInt(this.dataset.index);
           if (confirm(`Remove ${recipients[index].email} from BCC recipients?`)) {
@@ -669,7 +795,7 @@
         
         // Focus on the new email input
         setTimeout(() => {
-          const emailInputs = document.querySelectorAll('.recipient-email');
+          const emailInputs = root.querySelectorAll('.recipient-email');
           if (emailInputs.length > 0) {
             emailInputs[emailInputs.length - 1].focus();
           }
@@ -799,7 +925,7 @@
     if (currentPage === 'admin-forms.html') {
       // Mark seen and hide badge
       localStorage.setItem('formsLastSeen', new Date().toISOString());
-      const badge = document.getElementById('formsNavBadge');
+      const badge = byId('formsNavBadge');
       if (badge) badge.style.display = 'none';
       return;
     }
@@ -827,7 +953,7 @@
       const { count, error } = await query;
       if (error) return;
 
-      const badge = document.getElementById('formsNavBadge');
+      const badge = byId('formsNavBadge');
       if (!badge) return;
 
       if (count && count > 0) {
