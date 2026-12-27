@@ -4654,7 +4654,7 @@
     });
   }
 
-  // The complete print page for the PDF and Word buttons and for the page preview
+  // The complete print page for the PDF button (the Word button builds its file from the same marked layout, see buildWordFile)
   async function buildExportHtml(contentHtml, refNo) {
     const m = await ensureMeasurer();
     const { surplus, marked } = await layoutInFrame(m, contentHtml, content => ({ surplus: surplusHeight(content), marked: content.innerHTML }));
@@ -4701,28 +4701,9 @@
   /* ── Page preview ──
      The pages are drawn in the browser, from the same print layout that decides the page cuts (measureWith), with the print
      stylesheet and the print fonts. Nothing is sent anywhere, so they follow every edit at once. The cloud is only used when the
-     PDF or the Word button is pressed. Only the pages near the screen are drawn, so long documents stay light. */
+     PDF button is pressed. Only the pages near the screen are drawn, so long documents stay light. */
   let _pvMode = (() => { try { return localStorage.getItem('acnhs-preview-mode') === 'live' ? 'live' : 'pages'; } catch (_) { return 'pages'; } })();
-  let _pvPromise = null, _pvLastPdf = null;
-
-  function loadPdfJs() {
-    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
-    if (_pvPromise) return _pvPromise;
-    _pvPromise = new Promise((resolve, reject) => {
-      const el = document.createElement('script');
-      el.src = 'js/vendor/pdfjs/pdf.min.js';
-      el.onload = () => {
-        const lib = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
-        if (!lib) return reject(new Error('pdf.js did not load'));
-        lib.GlobalWorkerOptions.workerSrc = new URL('js/vendor/pdfjs/pdf.worker.min.js', location.href).href;
-        window.pdfjsLib = lib;
-        resolve(lib);
-      };
-      el.onerror = () => reject(new Error('Could not load js/vendor/pdfjs/pdf.min.js'));
-      document.head.append(el);
-    });
-    return _pvPromise;
-  }
+  let _pvLastPdf = null;
 
   function setPreviewMode(mode) {
     _pvMode = mode === 'live' ? 'live' : 'pages';
@@ -4736,7 +4717,7 @@
     if (_pvMode === 'live') document.getElementById('previewWrapper').classList.remove('paged');
   }
 
-  // The PDF of the document as it is now. PDF and then Word (or the same button twice) without a change in between is one rendering.
+  // The PDF of the document as it is now. The PDF button twice without a change in between is one rendering.
   async function renderExportPdf(payload) {
     const html = await buildExportHtml(document.getElementById('docContent').innerHTML, payload.refNo);
     const key = html + '|' + payload.refNo + '|' + payload.pageNumbers + '|' + payload.lang;
@@ -5670,187 +5651,6 @@ ${contentHtml}
 </html>`;
   }
 
-  function extractEditableWordContent(contentHtml) {
-    const wrap = document.createElement('div');
-    wrap.innerHTML = contentHtml || '';
-
-    // Keep only body text editable in Word; remove non-editable chrome from body.
-    wrap.querySelectorAll('.doc-header, .doc-microtext').forEach(el => el.remove());
-    return wrap.innerHTML;
-  }
-
-  /**
-   * Build an absolutely crash-free Word-compatible HTML (.doc)
-   */
-  function buildWordHtml(contentHtml, logoDataUrl, refNo) {
-    const safeRef = escHtml(refNo || '');
-    const safeIssued = escHtml(todayRef()).toUpperCase();
-
-    const logoBlock = logoDataUrl
-      ? `<img src="${logoDataUrl}" alt="ACNHS Seal" width="94" height="94" style="width:94px;height:94px;display:block;margin:0 auto;">`
-      : '';
-
-    return `<!DOCTYPE html>
-<html xmlns:o="urn:schemas-microsoft-com:office:office"
-      xmlns:w="urn:schemas-microsoft-com:office:word"
-      xmlns="http://www.w3.org/TR/REC-html40">
-<head>
-  <meta charset="UTF-8">
-  <title>${safeRef}</title>
-  <style>
-    @page Section1 {
-      size: 210mm 297mm;
-      margin: 25mm 18mm 25mm 18mm;
-      mso-header-margin: 10mm;
-      mso-footer-margin: 10mm;
-      mso-header: h1;
-      mso-footer: f1;
-    }
-    div.Section1 { page: Section1; }
-
-    p.MsoHeader, li.MsoHeader, div.MsoHeader, table.MsoHeader { margin:0; padding:0; }
-    p.MsoFooter, li.MsoFooter, div.MsoFooter, table.MsoFooter { margin:0; padding:0; }
-
-    html, body {
-      margin: 0; padding: 0; background: #fff;
-      color: #0a0f1e;
-      font-family: 'EB Garamond', 'Times New Roman', Georgia, serif;
-      font-size: 11pt; line-height: 1.65;
-    }
-
-    .doc-title-block { text-align: center; margin: 0 0 5mm; }
-    .doc-title-block h1 {
-      font-family: Arial, sans-serif;
-      font-size: 13.5pt; font-weight: 800; text-transform: uppercase;
-      color: #0a0f1e; margin: 0 0 3mm 0;
-    }
-    .doc-title-block .doc-parties {
-      font-size: 10pt; font-family: Georgia, serif; color: #3a4a6b; line-height: 1.6;
-    }
-    .doc-title-block .doc-parties strong { color: #0a0f1e; font-weight: 600; }
-
-    .doc-body { line-height: 1.75; }
-    .doc-body p { margin: 0 0 3.5mm 0; text-align: justify; }
-    .doc-letter { font-size: 11pt; line-height: 1.75; color: #000; }
-    .doc-letter p, .doc-letter div { margin: 0 0 4mm 0; text-align: justify; }
-    .doc-letter ul, .doc-letter ol { margin: 0 0 4mm 0; padding-left: 9mm; }
-    .doc-letter ul { list-style: disc; }
-    .doc-letter hr { border: 0; border-top: 0.3mm solid #999; margin: 4mm 0; height: 0; break-after: avoid; page-break-after: avoid; }
-    .doc-letter ol { list-style: decimal; }
-    .doc-letter li { margin-bottom: 1.5mm; text-align: justify; }
-    .doc-letter table { width: 100%; border-collapse: collapse; margin: 0 0 4mm 0; font-size: 10pt; line-height: 1.4; color: #000; }
-    .doc-letter th, .doc-letter td { border: 0.25mm solid #777; padding: 1.5mm 2.2mm; text-align: left; vertical-align: middle; overflow-wrap: break-word; }
-    .doc-letter th { background: #eceff4; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .doc-letter thead { display: table-header-group; }
-    .doc-letter tr { break-inside: avoid; page-break-inside: avoid; }
-    .doc-letter strong, .doc-letter b { font-weight: 700; }
-    .doc-letter em, .doc-letter i { font-style: italic; }
-    .doc-letter a { color: inherit; text-decoration: none; }
-
-    .doc-rule { border-top: 1pt solid #d0d0d8; margin: 3.5mm 0; }
-    .doc-rule.gold { border-top: 1pt solid #c9a84c55; }
-    hr.doc-rule { border: none; border-top: 1pt solid #d0d0d8; }
-    hr.doc-rule.gold { border-top: 1pt solid #c9a84c55; }
-
-    .doc-section { margin: 4mm 0; }
-    .doc-section-heading {
-      font-family: Arial, sans-serif; font-size: 9pt; font-weight: 800;
-      text-transform: uppercase; color: #0a0f1e; margin-bottom: 2mm; display: block;
-    }
-    .doc-section-heading .sec-num { color: #9a7a2c; }
-    .doc-section p { margin-bottom: 2mm; text-align: justify; }
-
-    .doc-highlight {
-      background: #f8f3e8; border-left: 2.5pt solid #9a7a2c;
-      padding: 2.5mm 4mm; margin: 2mm 0; font-size: 10.5pt;
-    }
-
-    .doc-list { list-style: none; padding: 0; margin: 1.5mm 0; }
-    .doc-list li { margin-bottom: 1.5mm; padding-left: 8mm; }
-    .doc-list li::before { content: "\\2014  "; color: #9a7a2c; font-weight: bold; }
-    .doc-list.numbered { counter-reset: doclist; }
-    .doc-list.numbered li { counter-increment: doclist; }
-    .doc-list.numbered li::before { content: counter(doclist) ".  "; color: #9a7a2c; font-weight: bold; }
-
-    .doc-parties-grid { display: table; width: 100%; border-collapse: collapse; margin: 2mm 0; }
-    .doc-party-box {
-      display: table-cell; width: 50%;
-      border: 1pt solid #d0d0d8; padding: 3mm 4mm; font-size: 10pt; vertical-align: top;
-    }
-    .doc-party-box strong {
-      display: block; font-family: Arial, sans-serif; font-size: 8pt; font-weight: bold;
-      text-transform: uppercase; color: #9a7a2c; margin-bottom: 2mm;
-    }
-
-    .signature-block, .doc-signature-section { margin-top: 18mm; }
-    .doc-sig-wrapper { display: block; }
-    .doc-sig-heading {
-      font-family: Arial, sans-serif; font-size: 9pt; font-weight: bold;
-      text-transform: uppercase; color: #0a0f1e; text-align: center; margin-bottom: 4mm;
-    }
-    .doc-sig-grid { display: table; width: 100%; border-collapse: collapse; }
-    .doc-sig-block {
-      display: table-cell; width: 50%;
-      border-top: 1.5pt solid #c8c8d0; padding-top: 3mm; padding-right: 8mm;
-      vertical-align: top;
-    }
-    .doc-sig-block h4 {
-      font-family: Arial, sans-serif; font-size: 8.5pt; font-weight: bold;
-      color: #0a0f1e; margin-bottom: 4mm;
-    }
-    .doc-sig-line { margin-bottom: 3mm; font-size: 9.5pt; }
-    .doc-sig-line .lbl {
-      font-family: Arial, sans-serif; font-size: 8pt; font-weight: bold;
-      text-transform: uppercase; color: #3a4a6b;
-    }
-    .doc-sig-line .val {
-      border-bottom: 0.75pt solid #a0a0b0;
-      display: inline-block; min-width: 120pt;
-      padding-bottom: 2px; padding-left: 4px; font-size: 10pt;
-    }
-  </style>
-</head>
-<body lang="EN-US">
-  <div class="Section1">
-    ${contentHtml}
-  </div>
-
-  <table id="h1" style="mso-element:header;width:100%;border-collapse:collapse;table-layout:fixed;border-bottom:1.5pt solid #c8c8d0;margin-bottom:6pt;" cellpadding="0" cellspacing="0" border="0">
-    <tr>
-      <td style="vertical-align:middle;text-align:left;width:38%;padding-right:8pt;">
-        <div style="font-family:Georgia,'Times New Roman',serif;font-size:10pt;font-weight:bold;line-height:1.35;text-transform:uppercase;color:#0a0f1e;">ARMENIAN COLLEGE OF<br>NURSING &amp; HEALTH SCIENCES</div>
-        <div style="font-family:Arial,sans-serif;font-size:7.5pt;line-height:1.35;text-transform:uppercase;color:#3a4a6b;">ACADEMIC AFFAIRS &amp; PARTNERSHIPS OFFICE</div>
-        <div style="font-family:Arial,sans-serif;font-size:7.5pt;line-height:1.35;text-transform:uppercase;color:#3a4a6b;">YEREVAN, REPUBLIC OF ARMENIA</div>
-      </td>
-      <td style="vertical-align:middle;text-align:center;width:94pt;">${logoBlock}</td>
-      <td style="vertical-align:middle;text-align:right;width:38%;padding-left:8pt;">
-        <div style="font-family:Arial,sans-serif;font-size:8.5pt;font-weight:bold;line-height:1.35;text-transform:uppercase;color:#0a0f1e;">REF: ${safeRef}</div>
-        <div style="font-family:Arial,sans-serif;font-size:7.5pt;line-height:1.35;text-transform:uppercase;color:#3a4a6b;">DATE: ${safeIssued}</div>
-        <div style="font-family:Arial,sans-serif;font-size:7.5pt;font-weight:bold;line-height:1.35;text-transform:uppercase;color:#9a7a2c;">WWW.ACNHS.AM</div>
-      </td>
-    </tr>
-    <tr>
-      <td colspan="3" style="font-family:Arial,sans-serif;font-size:5pt;text-align:center;color:#c0c0cc;line-height:1.2;letter-spacing:0.04em;text-transform:uppercase;padding-top:4pt;">
-        ARMENIAN COLLEGE OF NURSING &amp; HEALTH SCIENCES • OFFICIAL INSTITUTIONAL DOCUMENT • DO NOT ALTER OR REPRODUCE WITHOUT AUTHORIZATION
-      </td>
-    </tr>
-  </table>
-
-  <table id="f1" style="mso-element:footer;width:100%;border:none;margin-top:10pt;" cellpadding="0" cellspacing="0" border="0">
-    <tr>
-      <td style="text-align:center;font-family:Arial,sans-serif;font-size:8pt;color:#3a4a6b;line-height:1.25;">
-        <strong style="color:#0a0f1e;">www.acnhs.am</strong>
-        &nbsp;•&nbsp;info@acnhs.am
-        &nbsp;•&nbsp;Ref:&nbsp;${safeRef}
-        &nbsp;•&nbsp;Page&nbsp;<span style='mso-field-code:" PAGE "'></span>
-      </td>
-    </tr>
-  </table>
-
-</body>
-</html>`;
-  }
-
   function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -5864,7 +5664,29 @@ ${contentHtml}
     }, 1500);
   }
 
-  /* ── Word Document Export ────────────────────────────────────────────────── */
+  /* ── Word Document Export ──
+     A native .docx, made in the browser from the very layout the page preview shows (see js/word-export.js). */
+  let _wordExport = null;
+  function loadWordExport() {
+    return _wordExport ||= new Promise((resolve, reject) => {
+      const el = document.createElement('script');
+      el.src = 'js/word-export.js';
+      el.onload = () => resolve(window.ACNHSWord);
+      el.onerror = () => { _wordExport = null; el.remove(); reject(new Error('js/word-export.js could not be loaded')); };
+      document.head.append(el);
+    });
+  }
+
+  async function buildWordFile(contentHtml, meta) {
+    const [word, m, printFonts] = await Promise.all([loadWordExport(), ensureMeasurer(), loadPrintFonts()]);
+    const faces = await word.loadFaces(printFonts);
+    const model = await layoutInFrame(m, contentHtml, content => {
+      setColumns(content, false);   // one long column: the distances between the blocks, without page cuts
+      try { return word.read(m.doc, content, faces); } finally { setColumns(content, true); }
+    });
+    return word.build(model, faces, { ...meta, total: _pbTotal });
+  }
+
   async function exportToWord() {
     const btns = document.querySelectorAll('.word-btn');
     btns.forEach(b => {
@@ -5880,16 +5702,7 @@ ${contentHtml}
       }
 
       const { refNo, filename, pageNumbers, lang } = getExportMeta('docx');
-
-      // Exact Word export: the same cloud-rendered PDF as the PDF button, one full-page image per page
-      const pdfBytes = await renderExportPdf({ filename, refNo, pageNumbers, lang });
-      const lib = await loadPdfJs();
-      const pdfDoc = await lib.getDocument({ data: pdfBytes }).promise;
-      try {
-        downloadBlob(await ACNHSRender.pdfDocToDocx(pdfDoc), filename);
-      } finally {
-        pdfDoc.destroy();
-      }
+      downloadBlob(await buildWordFile(contentEl.innerHTML, { refNo, pageNumbers, labels: docLabels(lang) }), filename);
     } catch (err) {
       console.error('[exportToWord]', err);
       alert('⚠️ Word export failed.\n\n' + (err.message || err));

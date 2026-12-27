@@ -1,6 +1,6 @@
 # Cloud PDF rendering (Supabase Edge Function + Browserless)
 
-PDF exports and Word exports are rendered in the cloud, so nothing depends on `localhost:8001` or on
+PDF exports are rendered in the cloud, so nothing depends on `localhost:8001` or on
 running `pdf-server.js` any more.
 
 ```
@@ -10,7 +10,7 @@ documents.html  ──►  js/pdf-render.js  ──►  Supabase Edge Function `
 
 * **Editing, live page cuts, undo, "Pages" and "Live" preview**: client side only, instant, no cost.
 * **PDF button**: the print HTML is rendered by Browserless and the returned PDF is downloaded.
-* **Word button**: built in the browser from that same PDF (one full-page image per page).
+* **Word button**: built in the browser as a native, editable `.docx` (`js/word-export.js`). Nothing is sent anywhere; see *Word export* below.
 * The Browserless token only exists as a Supabase secret. It is never sent to, or stored in, any page or script.
 
 ## One-time setup (run on your own computer, in this folder)
@@ -44,7 +44,7 @@ supabase functions deploy render-pdf --project-ref eyhksbiceueoiamwnqpr
 1. Open `documents.html` locally (`python3 start-server.py`, or the file directly).
 2. In the browser console force cloud-only (no silent local fallback):
    `localStorage.setItem('acnhs-render-backend', 'cloud')`
-3. Press **PDF** and **Word**. Compare with a PDF made the old way
+3. Press **PDF**. Compare with a PDF made the old way
    (`localStorage.setItem('acnhs-render-backend', 'local')` + `node pdf-server.js`): page count, text and layout should match.
 4. Check logs if something fails: `supabase functions logs render-pdf --project-ref eyhksbiceueoiamwnqpr`
 
@@ -66,15 +66,14 @@ Error messages are shown in the page: *not set up yet* (secret/function missing)
 ## Verified against the real Browserless
 
 Tested on `production-sfo` with a 4-page Armenian/English document: same page count and identical text on every page as the old local
-export; Pages preview, PDF and Word all work. Known, harmless differences from a local Playwright export:
+export; Pages preview and PDF work. Known, harmless differences from a local Playwright export:
 the cloud Chromium is newer (page height differs by about 1 pt), and the footer's Latin text uses Liberation Sans, the metric-compatible
 stand-in for Arial on Linux. The Armenian page label «Էջ» in the footer is drawn as vector outlines of Noto Sans Armenian so it never
 depends on font loading.
 
 ## Cost and behaviour to know
 
-* Only the PDF and Word buttons use a Browserless render (the browser time counts against your plan). Pressing Word after PDF, with no
-  change in between, reuses the same file.
+* Only the PDF button uses a Browserless render (the browser time counts against your plan). The Word button costs nothing.
 * The live page cuts inside the editors are measured by the browser you are using; the PDF is always made by the same cloud
   Chromium, so exports look identical on every device.
 * The print fonts travel inside the request (`js/print-fonts.js`, loaded only when a document is exported or previewed), so a PDF looks the
@@ -88,11 +87,27 @@ All document types use the same code in `documents.html`, so a new template need
 * `buildPrintHtml()` holds the page style: margins, repeated space at the top and bottom, and the "keep together" rules.
 * `prepareForPages()` measures the content in a hidden frame and marks what CSS alone cannot know: short paragraphs and clauses that stay whole,
   tables that are too wide, and the closing text that travels with the signature (`.sig-group`).
-* `buildExportHtml()` produces the one print file used by the PDF button and the Word button.
+* `buildExportHtml()` produces the print file used by the PDF button.
 * `showPages()` draws the Pages preview from the same measured layout, in a frame that has the print stylesheet and the print fonts.
   Its footer copies `buildFooterTemplate()` in `supabase/functions/render-pdf/handler.ts`: change both together.
 * The text area is exactly 210 mm wide in both, and font sizes go through `printSize()`, so lines break at the same word everywhere.
 * `settlePages()` applies the same rules to the preview and the live page cuts in Safari, whose own column layout ignores some of them. It never changes an export.
+
+## Word export
+
+`js/word-export.js` turns the same laid-out content into Office Open XML. It reads computed styles and positions, never document types, so a new
+template built from the same classes is exported without any change there.
+
+* Word divides the pages itself, by paragraph properties (keep with next, keep lines together, widow control, repeated table header rows,
+  rows that are not divided), which come from the same break rules as the PDF. Edits in Word therefore repaginate the document.
+* The letterhead is the header of the first page; page frame, security lines and watermark are drawings in the header of every page;
+  the footer has real `PAGE` and `NUMPAGES` fields and repeats the text of `buildFooterTemplate()` (change it there, in `showPages()` and in `footerXml()` together).
+* The print fonts are embedded. Word for Mac ignores an embedded bold face when the regular one is embedded too, so bold text uses a family of
+  its own ("Noto Serif Armenian Bold").
+* The file uses the Word 2010 layout rules (`compatibilityMode` 14, shown as "Compatibility Mode" in the title bar). The newer rules squeeze the
+  spaces of justified lines and would break lines differently from the preview.
+* The constants in `dropIn()`, `rowPadding()` and `fitBottom()` were measured in Word for Mac 16. After changing them, print an exported file from
+  Word and compare it with the preview, page by page.
 
 ## Local development without the cloud
 
