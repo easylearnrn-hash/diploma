@@ -21,30 +21,28 @@
       <li>Monthly tuition payments must be made on the first day of each month.</li>
       <li>Each monthly payment is considered due between the 1st and the 5th day of the month.</li>
     </ul>
-    <h4>Late payment policy</h4>
-    <ul><li>If a monthly payment is not received by the 5th day of the month, a late fee of <strong>1% per day</strong> will be applied starting on the 6th day and will continue to accrue daily until the balance is paid in full.</li></ul>
+    <h4>Late payment</h4>
+    <ul>
+      <li>If a monthly payment is not received by the 5th day of the month, a late payment charge of <strong>0.07% per day</strong> of the overdue amount may be added from the 6th day until it is paid.</li>
+      <li>The charge never exceeds the maximum permitted by the Civil Code of the Republic of Armenia (Article 372), and all late charges together never exceed the overdue amount.</li>
+      <li>No charge is added while an agreed payment plan is followed, while the amount is under dispute, or if the delay was caused by the College or the payment provider.</li>
+    </ul>
     <h4>Example</h4>
     <ul>
-      <li>February tuition payment is due February 1–5.</li>
-      <li>Beginning February 6, a 1% daily late fee will be added until payment is received.</li>
+      <li>February tuition of $450 is due February 1–5.</li>
+      <li>From February 6 the charge is about $0.32 per day until payment is received.</li>
     </ul>
-    <p>Failure to comply with the payment schedule may result in restricted access to academic materials, records, or services, in accordance with institutional policy.</p>`;
+    <p>If a payment is difficult, write to financial@acnhs.am before the due date to request a payment plan.</p>`;
   const POLICY = `
-    <p><strong>All tuition payments made to ARNOMA / ACNHS are final and non-refundable.</strong></p>
-    <p>By submitting payment, the student acknowledges and agrees that <strong>no refunds, credits, or reversals will be issued under any circumstances</strong>, including but not limited to the following:</p>
+    <p>A student may withdraw at any time by written notice to registrar@acnhs.am and pays only for:</p>
     <ul>
-      <li>Failure of exams, assessments, quizzes, simulations, or clinical requirements</li>
-      <li>Academic probation, dismissal, suspension, or withdrawal</li>
-      <li>Voluntary discontinuation or decision not to continue the program</li>
-      <li>Absence from classes, simulations, or clinical sessions</li>
-      <li>Personal, medical, family, financial, or immigration-related reasons</li>
-      <li>Schedule changes, time conflicts, or inability to attend classes</li>
-      <li>Transfer requests or non-completion of the program</li>
-      <li>Delays in progress, repetition of coursework, or extended time to graduate</li>
-      <li>Denial of licensure, certification, or examination eligibility by any authority</li>
+      <li>the teaching provided up to the effective date of withdrawal;</li>
+      <li>documented expenses which the College has already incurred specifically for that student and cannot recover.</li>
     </ul>
-    <p>All payments are applied toward educational services, instructional resources, faculty time, administrative costs, and program infrastructure, and are therefore <strong>non-refundable once processed</strong>.</p>
-    <p>Submission of payment constitutes full acceptance of this policy. This policy applies regardless of payment method, date of payment, or amount paid.</p>`;
+    <p><strong>Refund = tuition paid − (tuition of the paid period × sessions held ÷ sessions scheduled) − documented expenses.</strong> An enrollment payment or deposit is an advance on tuition and is treated in the same way.</p>
+    <p>Example: tuition of $450 was paid for a month with 20 scheduled sessions. The student withdraws after 8 sessions. $180 is retained and $270 is refunded.</p>
+    <p>Teaching that the College cancels and does not replace, and payments made twice or in error, are refunded in full. The calculation is sent within 10 working days and the refund is paid within 30 calendar days to the original payment method.</p>
+    <p>The full rules are in the <a href="help-handbook.html#policy-finance" target="_blank" rel="noopener">Student Handbook</a>. A decision about a refund may be appealed within 10 working days.</p>`;
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const round = n => Math.round(n * 100) / 100;
@@ -208,7 +206,7 @@
       </div>
 
       <div class="inv-policies">
-        <details><summary><span>Non-refundable payment policy<small>All tuition payments are final and non-refundable under any circumstances.</small></span>${ICONS.open}</summary><div>${POLICY}</div></details>
+        <details><summary><span>Withdrawal and refunds<small>Tuition for teaching not yet provided is refunded when a student withdraws.</small></span>${ICONS.open}</summary><div>${POLICY}</div></details>
         <details><summary><span>Payment terms and late fees<small>Monthly tuition is due from the 1st to the 5th day of each month.</small></span>${ICONS.open}</summary><div>${TERMS}</div></details>
       </div>
     </section>`;
@@ -238,7 +236,7 @@
       <div class="paper-box"><h3>${view.balance ? 'How to pay' : 'Contact'}</h3>${view.balance ? `<p>Sign in to the student portal at www.acnhs.am and open the Financial tab. Pay with a credit or debit card, or by bank transfer from a U.S. bank account, processed by Stripe.</p><p><b>Bank transfer:</b> ${PROOF} ${SETTLING}</p>` : ''}<p>528 E San Jose Ave # 106, Burbank, CA 91501, USA · Customer service: ${PHONES.map(phone => phone[1]).join(' or ')} · financial@acnhs.am</p></div>
       <div class="paper-text"><h3>Payment terms and schedule</h3>${TERMS}</div>
       <div class="paper-text"><h3>Tuition and payment disclaimer</h3>${POLICY}</div>
-      <footer>${esc(COLLEGE)} · Official invoice ${esc(view.number)} · All tuition payments are final and non-refundable under any circumstances.</footer>`;
+      <footer>${esc(COLLEGE)} · Official invoice ${esc(view.number)} · Refunds: see the Student Handbook, Tuition, Payments and Refunds.</footer>`;
   }
 
   // Printed from the page itself (no extra window or frame), which also works on phones and inside the admin pop-up

@@ -327,7 +327,7 @@
         + details([['Invoice Number', invoiceNumber], ['Status', 'Ready for Payment']])
         + button(`${SITE}/Student-page.html`, 'View Invoice in the Student Portal')
         + p(`After signing in, open the ${strong('Financial')} tab. The invoice may also be viewed directly at the address below; you will be asked to sign in.<br>${link(invoiceUrl)}`)
-        + notice('Payment policy', 'All tuition payments to ACNHS are final and non-refundable under any circumstances. Please review your invoice carefully before submitting payment.')
+        + notice('Payment policy', 'If a student withdraws, tuition for teaching not yet provided is refunded. The full rules are in the Student Handbook under Tuition, Payments and Refunds. Please review the invoice before submitting payment.')
     }),
 
     certificate: ({ name, certificateNumber, exam, issued }) => message({
